@@ -33,6 +33,24 @@ async function check({browser,devices,url}, phone, folder) {
     await page.waitForFunction(()=>cardRoute?.geometryAvailable);
     await page.locator("#postcardStyle").selectOption("stock-receipt");
     const read = id => page.locator("#"+id).inputValue();
+    const usage = page.getByLabel("票面用语", {exact:true});
+    const custom = page.getByLabel("自定义用语", {exact:true});
+    const usageFromQR = () => page.evaluate(() =>
+      RailwayTicketFace.ticketText(cardRoute).split("\n").find(line => line.startsWith("票面用语：")));
+    assert.equal(await usage.inputValue(), "仅供报销使用");
+    assert.equal(await usageFromQR(), "票面用语：仅供报销使用");
+    await usage.selectOption({label:"自定义"});
+    assert.equal(await usageFromQR(), undefined);
+    await custom.fill("陇南出发，广元留念");
+    await usage.selectOption({label:"限乘当日当次车"});
+    assert.equal(await usageFromQR(), "票面用语：限乘当日当次车");
+    assert.equal(await custom.isVisible(), false);
+    await page.locator("#postcardStyle").selectOption("stock-blue");
+    assert.equal(await usage.isVisible(), false);
+    assert.ok(!await page.evaluate(() => RailwayTicketFace.ticketText(cardRoute,false).includes("票面用语：")));
+    await page.locator("#postcardStyle").selectOption("stock-receipt");
+    await usage.selectOption({label:"自定义"});
+    assert.equal(await custom.inputValue(), "陇南出发，广元留念");
     await page.locator("#postcardSeat").selectOption("03F");
     await page.locator("#postcardPassenger").fill("保留旅客");
     await page.locator("#randomTicketNumbers").click();
@@ -59,6 +77,7 @@ async function check({browser,devices,url}, phone, folder) {
     await page.locator('#postcardMarks input[value="惠"]').check();
     assert.equal(await page.evaluate(()=>RailwayTicketFace.readData(cardRoute).idNoDisplay),"RA99****0027");
     const ticketText = await page.evaluate(() => RailwayTicketFace.ticketText(cardRoute));
+    assert.match(ticketText, /^票面用语：陇南出发，广元留念$/m);
     assert.match(ticketText,/标记：学惠/);
     assert.match(ticketText,/席位：03下铺/);
     assert.match(ticketText,/下票号：ATLAS-971A000007/);

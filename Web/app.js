@@ -1999,7 +1999,7 @@ function setupPanels() {
     "postcardDeparture","postcardArrival","postcardCar","postcardSeat",
     "postcardSeatClass","postcardSeatClassOther","postcardSeatOther","postcardCarOther","postcardGate","postcardMark","postcardIssuer",
     "postcardFromLatin","postcardToLatin","postcardBottomNo","postcardNotice",
-    "postcardNotice2","postcardWatermark","postcardCaption","postcardStyle"
+    "postcardNotice2","postcardWatermark","postcardCaption","postcardStyle","postcardUsage","postcardUsageOther"
   ]) {
     $(id).addEventListener("input", drawPostcard);
     $(id).addEventListener("change", drawPostcard);
@@ -2572,6 +2572,8 @@ function drawPostcard() {
   const canvas = $("postcardPreview");
   if (!canvas) return;
   const style = $("postcardStyle").value;
+  $("postcardUsageFields").hidden = style !== "stock-receipt";
+  $("postcardUsageCustomField").hidden = $("postcardUsage").value !== "__other";
   $("ticketQRNote").hidden = !style.startsWith("stock-") || $("printRideQR").checked;
   $("downloadPostcard").disabled = !canExportPostcard();
   $("manualReceiptNote").hidden = Boolean(cardRoute?.geometryAvailable) || !canExportPostcard();

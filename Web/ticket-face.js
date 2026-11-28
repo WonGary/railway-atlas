@@ -1316,7 +1316,7 @@
       ["席别",data.seatClass],["车厢",data.car],["席位",stock.seat],["票价",data.price],["标记",data.mark],
       ["检票",data.gate],["上票号",stock.top],["下票号",stock.bottom],["乘车人",data.passenger],["证件",data.idNoDisplay],
       ["发售处",stock.issuer],["出发站拼音",data.fromLatin === "ORIGIN" ? "" : data.fromLatin],
-      ["到达站拼音",data.toLatin === "DESTINATION" ? "" : data.toLatin],["说明",stock.notice],["补充",stock.notice2]
+      ["到达站拼音",data.toLatin === "DESTINATION" ? "" : data.toLatin],["票面用语",stock.usage],["说明",stock.notice],["补充",stock.notice2]
     ];
     return ["铁路图鉴 · 收藏样张", ...fields.filter(([,v]) => v).map(([k,v]) => k+"："+v.replace(/[\r\n]+/g," ")),
       "https://wongary.github.io/railway-atlas"].join("\n");
@@ -1328,6 +1328,7 @@
       bottom: receipt ? (element("postcardBottomNo")?.value.trim() ?? data.bottomNo) : data.bottomNo,
       seat: /号$|铺$|^无座$/.test(data.seat) ? data.seat : data.seat+"号",
       issuer: receipt ? field("postcardIssuer",`${data.from} · 收藏`) : data.issuer,
+      usage: receipt ? inputValue(["postcardUsage"]) : "",
       notice: receipt ? field("postcardNotice","仅供个人旅程收藏") : data.notice,
       notice2: receipt ? field("postcardNotice2","铁路图鉴祝您旅途愉快") :
         field("postcardNotice2","铁路旅程收藏")
@@ -1395,9 +1396,7 @@
     } else row(data.mark,320,192,19,103,"center");
     row(data.seatClass,480,192,23,190,"center");
     if (receipt) {
-      // Keep the collection mark on the paper, independent of the two editable lines.
-      roundedRect(ctx,24,235,257,34,1,null,"#a4474e",1.4);
-      row("收藏样张 · 不可乘车或报销",32,259,18,241,"left",SERIF,700);
+      row(stock.usage,27,259,18,435);
     } else {
       row("铁路图鉴 · 纪念样张",320,230,22,350,"center",SANS,700,blue?"#81a9af":"#bd8c86");
       row(data.notice,27,267,18,445,"left",SANS);

@@ -10,7 +10,7 @@ extension RailwayPostcardTicket {
             ("标记", displayedMark), ("检票", checkNumber), ("上票号", ticketNumber), ("下票号", serialNumber),
             ("乘车人", passengerName), ("证件", TicketText.maskedIdentityNumber(identityNumber, placeholder:"")),
             ("发售处", issuer), ("出发站拼音", originLatin), ("到达站拼音", destinationLatin),
-            ("说明", notice), ("补充", receipt ? secondNotice : "")
+            ("票面用语", receipt ? usageText : ""), ("说明", notice), ("补充", receipt ? secondNotice : "")
         ]
         let rows = fields.compactMap { key, raw -> String? in
             let value = raw.split(whereSeparator: \.isNewline).joined(separator:" ").trimmingCharacters(in:.whitespaces)
@@ -104,9 +104,7 @@ struct ReferenceTicketFace: View {
             }
             label(ticket.seatClass,380,192,202,23,.center)
             if receipt {
-                Rectangle().stroke(Color(red:0.64,green:0.28,blue:0.30),lineWidth:1.4)
-                    .frame(width:257,height:34).position(x:152.5,y:252)
-                label("收藏样张 · 不可乘车或报销",32,262,241,18)
+                label(ticket.usageText,27,262,435,18)
             } else {
                 label("铁路图鉴 · 纪念样张",160,232,320,21,.center,tint.opacity(0.77))
                 label(ticket.notice,27,267,435,18)

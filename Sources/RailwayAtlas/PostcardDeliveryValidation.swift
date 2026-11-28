@@ -49,10 +49,18 @@ enum PostcardDeliveryValidation {
         ticket.passengerName = "样张旅客"; ticket.identityNumber = "RA99123456780027"
         ticket.checkNumber = "7、8"; ticket.marks = ["惠","学"]; ticket.customMark = ""; ticket.fare = "68.50"
         ticket.notice = "陇南至广元"; ticket.secondNotice = "留作旅途纪念"; ticket.issuer = "陇南 · 收藏"
+        guard ticket.usageText == "仅供报销使用" else { throw DataError.invalid("蓝票默认用语错误") }
+        ticket.usage = .custom
+        guard !ticket.qrText(for: journey, receipt:true).contains("票面用语：") else { throw DataError.invalid("自定义用语留空失效") }
+        ticket.customUsage = "陇南出发，广元留念"
+        ticket.usage = .sameDayTrain
+        guard ticket.usageText == "限乘当日当次车", !ticket.qrText(for:journey, receipt:false).contains("票面用语：")
+        else { throw DataError.invalid("蓝票用语切换错误") }
+        ticket.usage = .custom
         guard TicketText.maskedIdentityNumber(ticket.identityNumber, placeholder:"") == "RA99****0027"
         else { throw DataError.invalid("票面证件号脱敏有误") }
         let text = ticket.qrText(for: journey, receipt:true)
-        guard ["席位：03下铺","标记：学惠","下票号：ATLAS-971A000007","证件：RA99****0027"].allSatisfy(text.contains),
+        guard ["席位：03下铺","标记：学惠","下票号：ATLAS-971A000007","证件：RA99****0027","票面用语：陇南出发，广元留念"].allSatisfy(text.contains),
               text.hasSuffix("https://wongary.github.io/railway-atlas"), !text.contains(ticket.identityNumber), !text.contains(journey.note)
         else { throw DataError.invalid("票面文字码有误") }
         try Data(text.utf8).write(to:directory.appendingPathComponent("ticket-text.txt"))

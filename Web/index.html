@@ -198,6 +198,14 @@
               <label>径路说明<input id="postcardRoute" type="text" placeholder="可留空，自动使用径路或站点摘要"></label>
               <label class="toggle-row"><input id="linkTicketNumbers" type="checkbox" checked>下票号末七位跟随上票号</label>
               <label>下票号<input id="postcardBottomNo" type="text" value="ATLAS-R000000" readonly></label>
+              <div id="postcardUsageFields" class="two-fields">
+                <label><span id="postcardUsageLabel">票面用语</span><select id="postcardUsage" aria-labelledby="postcardUsageLabel">
+                  <option>仅供报销使用</option>
+                  <option>限乘当日当次车</option>
+                  <option value="__other">自定义</option>
+                </select></label>
+                <label id="postcardUsageCustomField" hidden>自定义用语<input id="postcardUsageOther" type="text" placeholder="可留空"></label>
+              </div>
               <label>票面提示<input id="postcardNotice" type="text" placeholder="纪念样张 · 不可乘车或报销"></label>
               <label>补充说明<input id="postcardNotice2" type="text" placeholder="仅供收藏，未生成真实官方信息"></label>
               <label>水印文字<input id="postcardWatermark" type="text" placeholder="纪念图 / SAMPLE"></label>

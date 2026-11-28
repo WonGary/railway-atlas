@@ -59,6 +59,12 @@ struct PostcardMapLayers: OptionSet, Hashable, Sendable {
 }
 
 struct RailwayPostcardTicket: Equatable, Sendable {
+    enum Usage: String, CaseIterable, Sendable {
+        case reimbursement = "仅供报销使用"
+        case sameDayTrain = "限乘当日当次车"
+        case custom = "自定义"
+    }
+
     static let markOptions = ["学", "惠", "儿", "折", "优"]
     static let classes = ["二等座", "一等座", "商务座", "特等座", "硬座", "软座", "硬卧", "软卧", "高级软卧", "动卧", "一等卧", "二等卧", "无座"]
     static let coaches = (1...24).map { String(format: "%02d", $0) }
@@ -116,6 +122,12 @@ struct RailwayPostcardTicket: Equatable, Sendable {
             serialPrefix = number.isEmpty ? "ATLAS-" : (number.count >= 7 ? String(number.dropLast(7)) : number)
         } else { manualSerial = serialNumber }
         linksNumbers = linked
+    }
+    var usage: Usage = .reimbursement
+    var customUsage = ""
+    var usageText: String {
+        usage == .custom ? customUsage.split(whereSeparator: \.isNewline).joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces) : usage.rawValue
     }
     var notice = "仅供收藏使用"
     var secondNotice = "铁路图鉴祝您旅途愉快"
@@ -433,7 +445,7 @@ struct RailwayPostcardView: View {
                 .textFieldStyle(.roundedBorder)
                 .font(.subheadline)
 
-                PostcardTicketEditor(ticket: $ticket)
+                PostcardTicketEditor(ticket: $ticket, showUsage: style == .stockReceipt)
 
                 if preparing {
                     ProgressView("正在匹配并截取乘车区间…")
@@ -574,6 +586,7 @@ struct RailwayPostcardView: View {
 
 struct PostcardTicketEditor: View {
     @Binding var ticket: RailwayPostcardTicket
+    let showUsage: Bool
 
     private func choices(_ title: String, values: [String], field: Binding<String>, apply: ((String) -> Void)? = nil) -> some View {
         HStack(spacing: 3) {
@@ -593,6 +606,18 @@ struct PostcardTicketEditor: View {
                 Button("随机上下票号") { ticket.randomizeNumbers() }
                 Button("随机乘车人和证件") { ticket.randomizePassenger() }
             }.buttonStyle(.bordered)
+            if showUsage {
+                Picker("票面用语", selection: $ticket.usage) {
+                    ForEach(RailwayPostcardTicket.Usage.allCases, id: \.self) { usage in
+                        Text(usage.rawValue).tag(usage)
+                    }
+                }
+                .pickerStyle(.menu)
+                if ticket.usage == .custom {
+                    TextField("自定义用语（可留空）", text: $ticket.customUsage)
+                        .textFieldStyle(.roundedBorder)
+                }
+            }
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
                 GridRow {
                     Text("票号（样张）")
