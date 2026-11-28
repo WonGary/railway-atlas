@@ -49,8 +49,7 @@ withBrowser(async ({browser,url}) => {
   assert.equal(await page.evaluate(()=>LineFocus.active===window.testSelectedLine && LineFocus.active.backing.length===13 &&
     state.map.getPane("lineFocus").querySelector('path[stroke="#b58b00"]')!==null),true);
   if(process.env.ATLAS_LINE_SCREENSHOT) await page.screenshot({path:process.env.ATLAS_LINE_SCREENSHOT});
-  await page.locator("#infoContent .rail-sequence button").getByText("庆城",{exact:true}).or(
-    page.getByRole("button",{name:"庆城",exact:true}).first()).first().click();
+  await page.locator("#infoContent .rail-sequence").getByRole("button",{name:"庆城",exact:true}).click();
   await page.waitForFunction(()=>$("infoTitle").textContent==="庆城" && document.querySelector('[data-station-directory="庆城"]'));
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify(summary),"庆城站表 PASS");
