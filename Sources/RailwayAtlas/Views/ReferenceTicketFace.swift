@@ -7,10 +7,11 @@ extension RailwayPostcardTicket {
             ("车次", journey.train), ("出发站", journey.from), ("到达站", journey.to),
             ("乘车日期", date.isEmpty ? journey.date : date), ("发车时间", departureTime.isEmpty ? journey.departure : departureTime),
             ("席别", seatClass), ("车厢", coachNumber), ("席位", seatLabel), ("票价", fare),
-            ("标记", displayedMark), ("检票", checkNumber), ("上票号", ticketNumber), ("下票号", serialNumber),
-            ("乘车人", passengerName), ("证件", TicketText.maskedIdentityNumber(identityNumber, placeholder:"")),
+            ("标记", ticketMark), ("检票", checkNumber), ("上票号", ticketNumber), ("下票号", serialNumber),
+            ("乘车人", shownPassenger), ("证件", maskedID), ("证件类型", documentLabel),
             ("发售处", issuer), ("出发站拼音", originLatin), ("到达站拼音", destinationLatin),
-            ("票面用语", receipt ? usageText : ""), ("说明", notice), ("补充", receipt ? secondNotice : "")
+            ("票种",kind.rawValue), ("票面用语", usageText), ("补充用语", fifth.isEmpty ? "" : sixth),
+            ("说明", notice), ("补充", secondNotice)
         ]
         let rows = fields.compactMap { key, raw -> String? in
             let value = raw.split(whereSeparator: \.isNewline).joined(separator:" ").trimmingCharacters(in:.whitespaces)
@@ -26,16 +27,17 @@ struct ReferenceTicketFace: View {
     let ticket: RailwayPostcardTicket
     let journey: RailJourney
     let shareCode: CGImage?
+    @AppStorage(PaperType.key) private var savedType = Data()
+    var typeOverride: PaperType?
+    private var type: PaperType { typeOverride ?? .read(savedType) }
 
     private var tint: Color { blue ? Color(red:0.26,green:0.54,blue:0.58) : Color(red:0.64,green:0.35,blue:0.34) }
     private var ink: Color { Color(red:0.13,green:0.15,blue:0.13) }
     private func label(_ value: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ size: CGFloat,
-                       _ alignment: Alignment = .leading, _ colour: Color? = nil, digits: Bool = false) -> some View {
-        Text(verbatim:value)
-            .font(digits ? TicketTypography.digits(size) : TicketTypography.chinese(.redReplica,size:size))
-            .foregroundStyle(colour ?? ink)
-            .lineLimit(1).minimumScaleFactor(0.45)
-            .frame(width:width,height:size*1.4,alignment:alignment)
+                       _ alignment: Alignment = .leading, _ colour: Color? = nil, train: Bool = false, latin: String? = nil) -> some View {
+        PaperInkText(text:value,size:size,alignment:alignment,colour:colour ?? ink,type:type,
+                     group:train ? "train" : "body",latinFace:train ? "TimesNewRomanPSMT" : latin)
+            .frame(width:width,height:size*1.4)
             .position(x:x+width/2,y:y-size/2)
     }
     private func station(_ name: String, _ latin: String, _ x: CGFloat) -> some View {
@@ -43,12 +45,35 @@ struct ReferenceTicketFace: View {
         let spaced = clean.count == 2 ? clean.map(String.init).joined(separator:"　") : clean
         return ZStack(alignment:.topLeading) {
             HStack(alignment:.firstTextBaseline,spacing:3) {
-                Text(verbatim:spaced).font(TicketTypography.chinese(.redReplica,size:38))
-                Text("站").font(TicketTypography.chinese(.redReplica,size:19))
+                Text(verbatim:spaced).font(type.font(38))
+                Text("站").font(type.font(19))
             }.foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.45)
                 .frame(width:200,height:51).position(x:x,y:77)
-            label(latin,x-97,117,194,16,.center)
+            label(latin,x-97,117,194,16,.center,latin:"TimesNewRomanPSMT")
         }
+    }
+    private var back: some View {
+        let guidance = ticket.kind.travel ? "请按票面记载的日期、车次和区间乘车。\n实名制车票请随身携带购票时使用的有效身份证件。" :
+            "报销凭证请妥善保管，遗失不补。\n退票、改签时请按铁路规定办理。"
+        return ZStack(alignment:.topLeading) {
+            label(ticket.kind.travel ? "乘车须知" : "报销凭证使用须知",30,72,580,31,.center)
+            Text(verbatim:ticket.backText.isEmpty ? guidance : ticket.backText)
+                .font(type.font(17)).foregroundStyle(ink).frame(width:550,height:210,alignment:.topLeading)
+                .minimumScaleFactor(0.45).position(x:320,y:206)
+            if !blue && ticket.stripe { Color(red:0.29,green:0.24,blue:0.22).frame(width:640,height:21).position(x:320,y:342.5) }
+            label("铁路图鉴 · 旅程收藏",40,383,560,14,.center)
+        }
+    }
+    private var cutEdges: some View {
+        Canvas { ctx,_ in
+            var notches=Path()
+            for i in stride(from:9.0,to:blue ? 404.0 : 640.0,by:12) {
+                for side in [0.0,blue ? 640.0 : 404.0] {
+                    notches.addEllipse(in:.init(x:(blue ? side : i)-1.7,y:(blue ? i : side)-1.7,width:3.4,height:3.4))
+                }
+            }
+            ctx.fill(notches,with:.color(.white.opacity(0.85)))
+        }.accessibilityHidden(true)
     }
     var body: some View {
         let rgb = blue ? (0.82,0.91,0.92) : (0.97,0.85,0.81)
@@ -58,6 +83,7 @@ struct ReferenceTicketFace: View {
         ZStack(alignment:.topLeading) {
             LinearGradient(colors:[Color(red:rgb.0,green:rgb.1,blue:rgb.2),Color(red:0.95,green:0.94,blue:0.89),Color(red:rgb.0,green:rgb.1,blue:rgb.2)],
                            startPoint:.topLeading,endPoint:.bottomTrailing)
+            if ticket.back { back } else {
             if receipt {
                 Canvas { context, _ in
                     var train = Path()
@@ -77,42 +103,37 @@ struct ReferenceTicketFace: View {
                     context.fill(windows,with:.color(tint.opacity(0.20)))
                 }.accessibilityHidden(true)
             }
-            label(TicketText.displayed(ticket.ticketNumber, placeholder:"R000000"),24,36,235,24,.leading,Color(red:0.66,green:0.19,blue:0.23))
-            label(ticket.checkNumber.hasPrefix("检票") ? ticket.checkNumber : "检票：\(TicketText.displayed(ticket.checkNumber, placeholder:"—"))",358,36,255,19,.trailing)
+            label(ticket.ticketNumber,24,36,235,24,.leading,Color(red:0.66,green:0.19,blue:0.23))
+            if !ticket.checkNumber.isEmpty {
+                label(ticket.checkNumber.hasPrefix("检票") ? ticket.checkNumber : "检票：\(ticket.checkNumber)",358,36,255,19,.trailing)
+            }
             station(journey.from,ticket.originLatin,140)
             station(journey.to,ticket.destinationLatin,494)
-            label(journey.train,253,89,134,30,.center,digits:true)
+            label(journey.train,253,89,134,30,.center,train:true)
             Path { p in p.move(to:.init(x:260,y:98));p.addLine(to:.init(x:380,y:98));p.addLine(to:.init(x:372,y:93)) }.stroke(ink,lineWidth:1.6)
             label("\(dateText) \(time) 开",26,155,365,23)
             label("\(ticket.coachNumber)车 \(ticket.seatLabel)",380,155,202,22,.center)
-            label("¥ \(TicketText.displayed(ticket.fare,placeholder:"—")) 元",26,192,195,24)
-            if receipt {
-                let diameter: CGFloat = ticket.marks.count > 3 || !ticket.customMark.isEmpty ? 19 : 24
-                let visibleMarks = ticket.orderedMarks.isEmpty && ticket.customMark.isEmpty ? ["成人"] : ticket.orderedMarks
+            if !ticket.fare.isEmpty { label("¥ \(ticket.fare) 元",26,192,195,24) }
+            Group {
+                let diameter: CGFloat = min(24,(ticket.customMark.isEmpty ? 145.0 : 105.0)/CGFloat(max(1,ticket.orderedMarks.count))-2)
                 HStack(spacing:2) {
-                    ForEach(visibleMarks, id:\.self) { mark in
-                        Text(mark).font(TicketTypography.chinese(.redReplica,size:diameter-5))
+                    ForEach(ticket.orderedMarks, id:\.self) { mark in
+                        Text(mark).font(type.font(diameter-5))
                             .frame(width:diameter,height:diameter).overlay(Circle().stroke(ink,lineWidth:1))
                     }
                     if !ticket.customMark.isEmpty {
-                        Text(verbatim: ticket.customMark).font(TicketTypography.chinese(.redReplica,size:16))
+                        Text(verbatim: ticket.customMark).font(type.font(16))
                             .lineLimit(1).minimumScaleFactor(0.5)
                     }
                 }.foregroundStyle(ink).frame(width:158).position(x:310,y:182)
-            } else {
-                label(ticket.ticketMark,260,192,120,19,.center)
             }
             label(ticket.seatClass,380,192,202,23,.center)
-            if receipt {
-                label(ticket.usageText,27,262,435,18)
-            } else {
-                label("铁路图鉴 · 纪念样张",160,232,320,21,.center,tint.opacity(0.77))
-                label(ticket.notice,27,267,435,18)
-            }
-            label("\(TicketText.maskedIdentityNumber(ticket.identityNumber, placeholder:"SAMPLE-ID"))　\(ticket.passengerName)",27,293,442,19)
-            Rectangle().stroke(tint,style:.init(lineWidth:1,dash:[4,3])).frame(width:420,height:52).position(x:242,y:333)
-            label(receipt ? ticket.notice : journey.from+" → "+journey.to,38,330,408,15,.center)
-            label(receipt ? ticket.secondNotice : "纪念样张 · 不可乘车或报销",38,351,408,16,.center)
+            label(ticket.fifth,27,230,435,18)
+            label(ticket.sixth,27,259,435,18)
+            label([ticket.maskedID,ticket.shownPassenger].filter{!$0.isEmpty}.joined(separator:"　"),27,293,442,19)
+            if ticket.framed { Rectangle().stroke(tint,style:.init(lineWidth:1,dash:[4,3])).frame(width:420,height:52).position(x:242,y:333) }
+            label(ticket.notice,38,330,408,15,.center)
+            label(ticket.secondNotice,38,351,408,16,.center)
             if let code = shareCode ?? PostcardRouteShare.ticketCode(ticket.qrText(for: journey, receipt: receipt)) {
                 Image(decorative:code,scale:1).interpolation(.none).resizable()
                     .frame(width:134,height:134).position(x:547.5,y:295)
@@ -120,8 +141,11 @@ struct ReferenceTicketFace: View {
                 label("文字过长，无法编码",478,304,137,13,.center)
             }
             tint.opacity(0.38).frame(width:640,height:34).position(x:320,y:387)
-            label(ticket.serialNumber,27,394,315,16,.leading,digits:true)
-            label(TicketText.displayed(ticket.issuer,placeholder:receipt ? journey.from+" · 收藏" : "铁路图鉴"),354,394,260,16,receipt ? .leading : .trailing)
+            label(ticket.serialNumber,27,394,315,16,latin:"Cambria")
+            label(ticket.issuer,350,394,ticket.documentLabel.isEmpty ? 260 : 179,16)
+            label(ticket.documentLabel,536,394,79,16,.trailing)
+            }
+            cutEdges
         }
         .frame(width:640,height:404)
         .scaleEffect(440/404.0)

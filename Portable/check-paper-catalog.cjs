@@ -1,0 +1,112 @@
+const assert = require("node:assert/strict");
+const {withBrowser} = require("./check-history-network.cjs");
+const fs = require("node:fs");
+const path = require("node:path");
+
+withBrowser(async ({browser,url}) => {
+  const ctx=await browser.newContext({serviceWorkers:"block",viewport:{width:1360,height:950},acceptDownloads:true});
+  // Repeated pixel reads may switch Chromium from GPU to CPU antialiasing.
+  // Use its readback surface from the first draw so the comparison measures glyphs.
+  await ctx.addInitScript(()=>{
+    const get=HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext=function(kind,options){
+      return get.call(this,kind,this.id==="postcardPreview" && kind==="2d" ? {...options,willReadFrequently:true} : options);
+    };
+  });
+  const page=await ctx.newPage();
+  const errors=[];
+  page.on("pageerror",e=>errors.push(e.message));
+  const id=name=>page.locator("#"+name);
+  async function editor() {
+    await page.evaluate(()=>{setWorkspaceOpen(true);setWorkspaceView("experiences");setExperiencePage("postcard");});
+    for (const [key,val] of Object.entries({From:"陇南",To:"广元",Train:"D174",Date:"2025-09-17",Price:"77.70"}))
+      await id("postcard"+key).fill(val);
+  }
+  async function search(term,expected) {
+    await id("ticketSeatSearch").fill(term);
+    await id("ticketSeatResults").getByRole("button",{name:expected,exact:true}).click();
+    assert.equal(await id("postcardSeatClass").inputValue(),expected);
+  }
+  const payload=()=>page.evaluate(()=>RailwayTicketFace.ticketText(null));
+  const ink=()=>page.evaluate(()=>{
+    const canvas=document.getElementById("postcardPreview");
+    const c=canvas.getContext("2d");
+    return [[256,49,127,46],[25,165,165,31]].map(([x,y,w,h])=>{
+      const a=c.getImageData(x*2,y*2,w*2,h*2).data;
+      let hash=0;for(const b of a) hash=(Math.imul(hash,31)+b)|0;return hash;
+    });
+  });
+  try {
+    await page.goto(url,{waitUntil:"domcontentloaded"});
+    await editor();
+    await search("ＹＷ","硬卧");
+    await id("postcardSeat").selectOption("03中铺");
+    assert.ok((await payload()).includes("席位：03中铺"));
+    await search("gaobao","高级软卧");
+    await search("天山号","高级软卧双人间");
+    await search("D","优选一等座");
+    await search("自由席","自由席");
+    assert.ok((await payload()).includes("席位：不对号入座\n"));
+    await search("WZ","无座");
+    await id("ticketSeatSearch").fill("我的旧票席别");
+    await id("ticketSeatResults").getByRole("button").click();
+    assert.ok((await payload()).includes("席别：我的旧票席别\n"));
+    const catalog=await page.evaluate(()=>({codes:TicketStockCatalog.codes,entries:TicketStockCatalog.seats,
+      options:Array.from(document.querySelector("#postcardSeatClass").options,o=>o.value)}));
+    for(const name of Object.values(catalog.codes)) assert.ok(catalog.options.includes(name),name);
+    assert.equal(new Set(catalog.entries.map(x=>x[1])).size,catalog.entries.length);
+    assert.equal(await id("postcardNotice").inputValue(),"买票请到12306 发货请到95306");
+    assert.equal(await id("postcardNotice2").inputValue(),"中国铁路祝您旅途愉快");
+    await id("paperDocument").selectOption("JM");await id("postcardIdNo").fill("123456789012345678");
+    assert.match(await payload(),/证件：1234567890\*\*\*\*5678/);
+    await id("paperDocument").selectOption("HZ");await id("paperRegion").fill("hkg");await id("postcardIdNo").fill("E12345678");
+    assert.match(await payload(),/证件：E123456\*\*\n证件类型：HZHKG/);
+    await id("paperNamed").uncheck();assert.doesNotMatch(await payload(),/证件：|证件类型：|乘车人：/);
+    assert.doesNotMatch(await payload(),/检票：/);
+    for(const [kind,phrase] of [["乘车票","限乘当日当次车"],["退票费凭证","退票费"],["报销凭证","仅供报销使用"],["通票",""],["中转签证",""]]){
+      await id("paperKind").selectOption(kind);
+      assert.equal((await payload()).split("\n").find(l=>l.startsWith("票面用语：")) || "",phrase ? "票面用语："+phrase : "");
+      assert.equal(await page.locator('#postcardMarks input[value="网"]').isEnabled(),["乘车票","通票","中转签证"].includes(kind));
+    }
+    await id("postcardTicketNo").fill("9");assert.ok((await id("postcardBottomNo").inputValue()).endsWith("9"));
+    await id("paperSuffix").selectOption("full");await id("postcardTicketNo").fill("ABC123456789");
+    assert.ok((await id("postcardBottomNo").inputValue()).endsWith("ABC123456789"));
+    await id("paperNoticePreset").selectOption("ferry");assert.ok(!await id("paperFrame").isChecked());
+    await id("paperKind").selectOption("报销凭证");await id("paperNoticePreset").selectOption("classic");
+    await id("postcardSeatClass").selectOption("硬卧");await id("postcardSeat").selectOption("07下铺");
+    const original=await ink();
+    async function fonts() {
+      await page.evaluate(()=>{setWorkspaceView("settings");document.getElementById("ticketTypeSettings").open=true;});
+      await id("ticketDigit").selectOption("7");
+    }
+    async function deform(group) {
+      await id("ticketDigitGroup").selectOption(group);
+      const [x,y]=await page.evaluate(g=>TicketStockCatalog.digits[g]["7"][0][0],group);
+      const canvas=id("ticketDigitCanvas");await canvas.scrollIntoViewIfNeeded();
+      const box=await canvas.boundingBox();
+      await page.mouse.move(box.x+(x+10)*box.width/100,box.y+(y+6)*box.height/112);
+      await page.mouse.down();await page.mouse.move(box.x+box.width*.65,box.y+box.height*.53,{steps:5});await page.mouse.up();
+    }
+    await fonts();await deform("train");
+    const trainChanged=await ink();assert.notEqual(trainChanged[0],original[0]);assert.equal(trainChanged[1],original[1]);
+    await id("ticketDigitReset").click();assert.deepEqual(await ink(),original);
+    await deform("body");
+    const bodyChanged=await ink();assert.equal(bodyChanged[0],original[0]);assert.notEqual(bodyChanged[1],original[1]);
+    await page.reload({waitUntil:"domcontentloaded"});await editor();
+    assert.deepEqual(await ink(),bodyChanged);
+    await fonts();await id("ticketDigitReset").click();assert.deepEqual(await ink(),original);
+    await id("ticketBodyFont").selectOption("kai");await page.reload({waitUntil:"domcontentloaded"});
+    assert.equal(await id("ticketBodyFont").inputValue(),"kai");
+    await editor();
+    const dir=process.env.ATLAS_CARD_QA;
+    if(dir) {
+      await id("postcardStyle").selectOption("stock-red");await id("paperSide").selectOption("back");
+      await id("paperStripe").check();
+      const start=page.waitForEvent("download");await id("downloadPostcard").click();
+      await (await start).saveAs(path.join(dir,"red-back.png"));
+      fs.writeFileSync(path.join(dir,"seat-catalog-check.json"),JSON.stringify({entries:catalog.entries.length,codes:Object.keys(catalog.codes).length,original,trainChanged,bodyChanged},null,2));
+    }
+    assert.deepEqual(errors,[]);
+    console.log(`PASS ${catalog.entries.length} 席别、${Object.keys(catalog.codes).length} 代码、票种、实名、单字编辑、跨刷新及背面导出`);
+  } finally { await ctx.close(); }
+}).catch(e=>{console.error(e);process.exitCode=1;});

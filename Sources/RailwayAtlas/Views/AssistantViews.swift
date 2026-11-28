@@ -70,6 +70,8 @@ struct AtlasSettingsView: View {
                     PanelSettingsView()
                     #else
                     InterfaceSurfaceSettingsView()
+                    Divider()
+                    PaperTypeSettings()
                     MapOpacitySlider(title: "探索与要素面板背景透明度", opacity: $map.panelBackgroundOpacity)
                     MapOpacitySlider(title: "地图助手面板背景透明度", opacity: $map.inspectorBackgroundOpacity)
                     #endif
@@ -144,6 +146,7 @@ struct AtlasSettingsView: View {
             Text("新加坡车站出口 · [Land Transport Authority](https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view) · [Singapore Open Data Licence](https://data.gov.sg/open-data-licence)")
             Text("车次与径路 · [中国铁路地图](https://cnrail.geogv.com/) · [Jeremy Gao](https://github.com/wensimehrp/chinese-railway-gtfs)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。本机时刻库 · [路路通](http://www.lltskb.com/)")
             Text("沿线地理 · [Natural Earth](https://www.naturalearthdata.com/) · 天地图 / 干旱区生态与资源科学数据中心")
+            Text("票面排字与 CRTicket Digits · 感谢 [Xulostinty / make_ticket](https://github.com/Xulostinty/make_ticket)。车次数字参考 Liberation Serif。")
             Text("城轨配色 · [RMG Palette](https://github.com/railmapgen/rmg-palette)（[GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html)）· [Wikidata](https://www.wikidata.org/) · [Wikipedia](https://www.wikipedia.org/)")
         }
         .atlasFont(.caption).foregroundStyle(.secondary).textSelection(.enabled)

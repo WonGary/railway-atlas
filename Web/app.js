@@ -2540,7 +2540,7 @@ function routeDescription(route) {
 }
 function canExportPostcard() {
   if (cardRoute?.geometryAvailable) return true;
-  return $("postcardStyle").value === "stock-receipt" &&
+  return $("postcardStyle").value.startsWith("stock-") &&
     ["postcardFrom","postcardTo","postcardTrain","postcardDate"].every(id => $(id).value.trim());
 }
 async function refreshPostcard() {
@@ -2572,9 +2572,13 @@ function drawPostcard() {
   const canvas = $("postcardPreview");
   if (!canvas) return;
   const style = $("postcardStyle").value;
-  $("postcardUsageFields").hidden = style !== "stock-receipt";
+  $("postcardUsageFields").hidden = $("paperFormatFields").hidden = !style.startsWith("stock-");
+  $("paperHistory").hidden = !style.startsWith("stock-");
   $("postcardUsageCustomField").hidden = $("postcardUsage").value !== "__other";
-  $("ticketQRNote").hidden = !style.startsWith("stock-") || $("printRideQR").checked;
+  $("paperRegionField").hidden = !$("paperNamed").checked || $("paperDocument").value!=="HZ";
+  $("postcardPassenger").disabled=$("postcardIdNo").disabled=$("paperDocument").disabled=!$("paperNamed").checked;
+  $("paperStripeField").hidden=style!=="stock-red" || $("paperSide").value!=="back";
+  $("ticketQRNote").hidden = !style.startsWith("stock-") || $("paperSide").value==="back" || $("printRideQR").checked;
   $("downloadPostcard").disabled = !canExportPostcard();
   $("manualReceiptNote").hidden = Boolean(cardRoute?.geometryAvailable) || !canExportPostcard();
   const height = style.startsWith("stock-") ? 404 : 360;

@@ -54,16 +54,17 @@ enum PostcardDeliveryValidation {
         guard !ticket.qrText(for: journey, receipt:true).contains("票面用语：") else { throw DataError.invalid("自定义用语留空失效") }
         ticket.customUsage = "陇南出发，广元留念"
         ticket.usage = .sameDayTrain
-        guard ticket.usageText == "限乘当日当次车", !ticket.qrText(for:journey, receipt:false).contains("票面用语：")
+        guard ticket.usageText == "限乘当日当次车", ticket.qrText(for:journey, receipt:false).contains("票面用语：限乘当日当次车")
         else { throw DataError.invalid("蓝票用语切换错误") }
         ticket.usage = .custom
-        guard TicketText.maskedIdentityNumber(ticket.identityNumber, placeholder:"") == "RA99****0027"
+        guard TicketText.maskedIdentityNumber(ticket.identityNumber, placeholder:"") == "RA991234567800**"
         else { throw DataError.invalid("票面证件号脱敏有误") }
         let text = ticket.qrText(for: journey, receipt:true)
-        guard ["席位：03下铺","标记：学惠","下票号：ATLAS-971A000007","证件：RA99****0027","票面用语：陇南出发，广元留念"].allSatisfy(text.contains),
+        guard ["席位：03下铺","标记：学惠","下票号：ATLAS-971A000007","证件：RA991234567800**","票面用语：陇南出发，广元留念"].allSatisfy(text.contains),
               text.hasSuffix("https://wongary.github.io/railway-atlas"), !text.contains(ticket.identityNumber), !text.contains(journey.note)
         else { throw DataError.invalid("票面文字码有误") }
         try Data(text.utf8).write(to:directory.appendingPathComponent("ticket-text.txt"))
+        try verifyPaperCatalog(journey:journey,directory:directory)
         for style in [PostcardStyle.stockRed, .stockBlue, .stockReceipt] {
             let renderer = ImageRenderer(content:TicketPostcardArt(style:style, journey:journey,
                 caption:"",legs:route.legs,stations:route.stations,ticket:ticket,
@@ -82,6 +83,68 @@ enum PostcardDeliveryValidation {
             }
         }
         try Data(("PASS\n"+share.absoluteString+"\n").utf8).write(to:directory.appendingPathComponent("postcard-delivery.txt"))
+    }
+
+    private static func verifyPaperCatalog(journey: RailJourney, directory: URL) throws {
+        var sample=RailwayPostcardTicket.forJourney(journey)
+        guard PaperCatalog.codes.count == 28, Set(PaperCatalog.codes.values).isSubset(of:Set(RailwayPostcardTicket.classes)),
+              PaperCatalog.matches("ＹＷ").first?[1] == "硬卧", PaperCatalog.matches("D").first?[1] == "优选一等座",
+              PaperCatalog.matches("天山号").count == 4, PaperCatalog.matches("gaobao").first?[1]=="高级软卧",
+              sample.notice == "买票请到12306 发货请到95306", sample.secondNotice == "中国铁路祝您旅途愉快"
+        else { throw DataError.invalid("随包席别、别名或默认提示有误") }
+        for name in RailwayPostcardTicket.classes {
+            sample.selectClass(name)
+            guard !sample.seatLabel.isEmpty, sample.qrText(for:journey,receipt:true).contains("席别："+name+"\n")
+            else { throw DataError.invalid("席别未印入票面文字码：\(name)") }
+        }
+        sample.selectClass("自由席")
+        guard sample.seatLabel=="不对号入座" else { throw DataError.invalid("自由席座号错误") }
+        sample.ticketNumber="AB123456789"; sample.fullSuffix=true
+        guard sample.serialNumber.hasSuffix("AB123456789") else { throw DataError.invalid("完整上票号未联动") }
+        sample.ticketNumber="17";sample.fullSuffix=false
+        guard sample.serialNumber.hasSuffix("17") else { throw DataError.invalid("短票号未联动") }
+        sample.marks=["网","孩"]
+        for kind in RailwayPostcardTicket.Kind.allCases {
+            sample.selectKind(kind)
+            guard sample.orderedMarks.contains("网")==kind.travel else { throw DataError.invalid("购票标记适用范围错误") }
+        }
+        sample.selectKind(.refund)
+        guard sample.fifth=="退票费",sample.sixth=="仅供报销使用" else { throw DataError.invalid("退票费用语行位错误") }
+        sample.document="JM";sample.identityNumber="123456789012345678"
+        guard sample.maskedID=="1234567890****5678" else { throw DataError.invalid("居民身份证遮挡位置错误") }
+        sample.named=false
+        guard !sample.qrText(for:journey,receipt:true).contains("证件："), sample.documentLabel.isEmpty else {
+            throw DataError.invalid("非实名票含证件")
+        }
+        // Exercise independent edits on the same ticket. Compare drawn pixels by
+        // region so QR, train, and regular numerals cannot mask a wiring error.
+        sample.selectKind(.receipt);sample.fare="77.70";sample.checkNumber="7"
+        var normal=PaperType(), train=normal
+        guard let square = PaperCatalog.digits["body"]?["0"], PaperCatalog.digits["train"]?.count==10,
+              PaperCatalog.digits["body"]?.count==10 else { throw DataError.invalid("缺少数字字形") }
+        normal.overrides["body7"]=square;train.overrides["train7"]=square
+        func render(_ type: PaperType, _ sample:RailwayPostcardTicket) throws -> CGImage {
+            let art=ReferenceTicketFace(blue:true,receipt:true,ticket:sample,journey:journey,shareCode:nil,typeOverride:type)
+            let renderer=ImageRenderer(content:art.environment(\.colorScheme,.light));renderer.scale=2
+            guard let image=renderer.cgImage else { throw DataError.invalid("字形测试渲染失败") };return image
+        }
+        func region(_ image:CGImage,_ x:CGFloat,_ y:CGFloat,_ w:CGFloat,_ h:CGFloat) throws -> Data {
+            let scale=CGFloat(image.height)/404
+            guard let crop=image.cropping(to:CGRect(x:x*scale,y:y*scale,width:w*scale,height:h*scale).integral)
+            else { throw DataError.invalid("数字检查区域越界") }
+            return try PostcardOutput.png.encode(crop)
+        }
+        let original=try render(PaperType(),sample),regular=try render(normal,sample),service=try render(train,sample)
+        guard try region(original,25,165,160,35) != region(regular,25,165,160,35),
+              try region(original,25,165,160,35) == region(service,25,165,160,35),
+              try region(original,250,45,140,52) == region(regular,250,45,140,52),
+              try region(original,250,45,140,52) != region(service,250,45,140,52),
+              PaperType.read(try JSONEncoder().encode(train))==train else { throw DataError.invalid("两组数字未独立生效") }
+        try PostcardOutput.png.encode(original).write(to:directory.appendingPathComponent("default-paper.png"))
+        sample.back=true;sample.stripe=true
+        let back=ImageRenderer(content:ReferenceTicketFace(blue:false,receipt:false,ticket:sample,journey:journey,shareCode:nil))
+        back.scale=2
+        if let image=back.cgImage { try PostcardOutput.png.encode(image).write(to:directory.appendingPathComponent("red-back.png")) }
     }
 
     private static func checkScan(_ image: CGImage, expected: URL, label: String) throws {

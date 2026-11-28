@@ -13,3 +13,5 @@
 .ticket-marks { display: flex; flex-wrap: wrap; gap: 6px 14px; min-width: 0; margin: 4px 0; padding: 6px 10px; }
 .ticket-marks label { display: inline-flex; align-items: center; gap: 4px; }
 .ticket-marks input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.ticket-seat-results { display: flex; flex-wrap: wrap; gap: .3rem; }
+#ticketDigitCanvas { width: 150px; height: 168px; background: #f5f4ed; border-radius: 5px; touch-action: none; cursor: crosshair; }

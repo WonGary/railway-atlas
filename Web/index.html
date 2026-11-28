@@ -164,13 +164,22 @@
             </div>
             <details class="postcard-fields" open>
               <summary>票面字段（可手填或填充空白样张）</summary>
+              <div id="paperFormatFields" class="two-fields">
+                <label>票种<select id="paperKind"><option>报销凭证</option><option>乘车票</option><option>退票费凭证</option><option>中转签证</option><option>通票</option></select></label>
+                <label>票面<select id="paperSide"><option value="front">正面</option><option value="back">背面</option></select></label>
+              </div>
               <div class="two-fields">
                 <label>上票号<input id="postcardTicketNo" type="text" value="R000000"></label>
                 <label>旅客<input id="postcardPassenger" type="text" placeholder="旅客姓名或样张姓名"></label>
               </div>
               <div class="two-fields">
-                <label>证件号<input id="postcardIdNo" type="text" placeholder="默认生成脱敏样张号"></label>
+                <label>证件号<input id="postcardIdNo" type="text" placeholder="可留空，票面自动脱敏"></label>
                 <label>票价<input id="postcardPrice" type="text" inputmode="decimal" placeholder="票价"></label>
+              </div>
+              <label class="toggle-row"><input id="paperNamed" type="checkbox" checked>实名票</label>
+              <div class="two-fields">
+                <label>证件类型<select id="paperDocument"><option value="">不印类型</option><option value="JM">JM 居民身份证</option><option value="HZ">HZ 护照</option><option value="other">其他证件</option></select></label>
+                <label id="paperRegionField" hidden>护照地区码<input id="paperRegion" type="text" maxlength="3" placeholder="可留空"></label>
               </div>
               <div class="two-fields">
                 <label>发车时间<input id="postcardDeparture" type="text" placeholder="09:00"></label>
@@ -184,8 +193,10 @@
                 <label>席别
                   <select id="postcardSeatClass"></select><input id="postcardSeatClassOther" aria-label="自填席别" hidden>
                 </label>
-                <label>检票信息<input id="postcardGate" type="text" placeholder="检票：样张"></label>
+                <label>检票口<input id="postcardGate" type="text" placeholder="可留空"></label>
               </div>
+              <label>搜索席别<input id="ticketSeatSearch" type="search" placeholder="席别、简称或拼音，如高包、YW"></label>
+              <div id="ticketSeatResults" class="ticket-seat-results" aria-live="polite"></div>
               <fieldset id="postcardMarks" class="ticket-marks"><legend>票面标记（可多选）</legend></fieldset>
               <div class="two-fields">
                 <label>其他标记<input id="postcardMark" type="text" placeholder="可留空"></label>
@@ -197,17 +208,27 @@
               </div>
               <label>径路说明<input id="postcardRoute" type="text" placeholder="可留空，自动使用径路或站点摘要"></label>
               <label class="toggle-row"><input id="linkTicketNumbers" type="checkbox" checked>下票号末七位跟随上票号</label>
+              <label>联动方式<select id="paperSuffix"><option value="tail">末七位（短票号取全部）</option><option value="full">完整上票号</option></select></label>
+              <details><summary>下票号前缀</summary>
+                <label>打印站及窗口代码<input id="paperStationPrefix" type="text" placeholder="照原票填写"></label>
+                <label>票上四位购票日期码<input id="paperDateCode" inputmode="numeric" maxlength="4" placeholder="照原票填写"></label>
+              </details>
               <label>下票号<input id="postcardBottomNo" type="text" value="ATLAS-R000000" readonly></label>
               <div id="postcardUsageFields" class="two-fields">
                 <label><span id="postcardUsageLabel">票面用语</span><select id="postcardUsage" aria-labelledby="postcardUsageLabel">
                   <option>仅供报销使用</option>
                   <option>限乘当日当次车</option>
+                  <option>退票费</option><option value="blank">留空</option>
                   <option value="__other">自定义</option>
                 </select></label>
                 <label id="postcardUsageCustomField" hidden>自定义用语<input id="postcardUsageOther" type="text" placeholder="可留空"></label>
               </div>
-              <label>票面提示<input id="postcardNotice" type="text" placeholder="纪念样张 · 不可乘车或报销"></label>
-              <label>补充说明<input id="postcardNotice2" type="text" placeholder="仅供收藏，未生成真实官方信息"></label>
+              <label>背面须知<textarea id="paperBackText" rows="3" placeholder="留空使用票种对应的收藏说明"></textarea></label>
+              <label class="toggle-row" id="paperStripeField" hidden><input id="paperStripe" type="checkbox">背面磁条</label>
+              <label>说明预设<select id="paperNoticePreset"><option value="classic">经典两行</option><option value="refund">遗失不补</option><option value="ferry">琼州海峡提示</option><option value="custom">自定义</option></select></label>
+              <label class="toggle-row"><input id="paperFrame" type="checkbox" checked>说明加虚线框</label>
+              <label>票面提示<input id="postcardNotice" type="text" value="买票请到12306 发货请到95306"></label>
+              <label>补充说明<input id="postcardNotice2" type="text" value="中国铁路祝您旅途愉快"></label>
               <label>水印文字<input id="postcardWatermark" type="text" placeholder="纪念图 / SAMPLE"></label>
               <div class="two-fields">
                 <button id="randomTicketNumbers" class="text-button" type="button">随机上下票号</button>
@@ -234,6 +255,9 @@
             </label>
             <canvas id="postcardPreview" class="postcard-preview" width="1280" height="720"></canvas>
             <p id="ticketQRNote" class="panel-note">票面二维码含这张票的文字和项目网址。扫码可读票面姓名和脱敏证件号。</p>
+            <details id="paperHistory"><summary>关于历史纸票</summary>
+              <p>自 2025 年 10 月 1 日起，境内铁路客运普遍使用电子发票。当时，跨境车票、应急纸质车票及通过铁路客票系统以外渠道办理的非实名制车票沿用原报销凭证。这里可按任意乘车日期制作旅程收藏。<a href="https://www.12306.cn/mormhweb/zxdt/202410/t20241023_43048.html">铁路公告</a></p>
+            </details>
             <p id="postcardStatus" role="status" class="panel-note"></p>
             <p id="manualReceiptNote" class="panel-note" hidden>这张收藏票使用手填行程，路线图和区间分享码需要匹配铁路径路。</p>
             <button id="downloadPostcard" class="primary-button wide-button">导出 PNG 明信片</button>
@@ -306,6 +330,15 @@
         </section>
         <section class="workspace-page" data-page="settings" hidden>
           <div id="mapSettings"></div>
+          <details class="postcard-fields" id="ticketTypeSettings">
+            <summary>铁路明信片 · 纸票字体</summary>
+            <label>票面正文<select id="ticketBodyFont"><option value="classic">经典中宋</option><option value="song">宋体</option><option value="hei">黑体</option><option value="kai">楷体</option><option value="core">Core Sans DS（本机字体）</option><option value="custom">自填本机字体名称</option></select></label>
+            <input id="ticketCustomFont" aria-label="本机字体名称" maxlength="80" hidden>
+            <div class="two-fields"><label>字形组<select id="ticketDigitGroup"><option value="body">票面数字</option><option value="train">车次数字</option></select></label><label>编辑数字<select id="ticketDigit"></select></label></div>
+            <svg id="ticketDigitCanvas" viewBox="-10 -6 100 112" tabindex="0" role="group" aria-label="拖动数字轮廓上的点，方向键可微调"></svg>
+            <p class="panel-note" id="ticketFontStatus">拖动轮廓上的点调整这个数字。选中点后可用方向键微调。</p>
+            <button type="button" id="ticketDigitReset" class="text-button">恢复这个数字</button>
+          </details>
           <p id="offlineReady" class="panel-note" role="status" hidden></p>
           <button class="text-button" id="exportMapSettings">导出地图设置</button>
           <label class="file-button">导入地图设置 JSON<input type="file" id="importMapSettings" accept=".json,application/json"></label>
@@ -316,6 +349,7 @@
             <p>底图与瓦片 · <a href="https://openrailwaymap.app/">OpenRailwayMap</a>、<a href="https://versatiles.org/">VersaTiles</a>、<a href="https://openfreemap.org/">OpenFreeMap</a>、<a href="https://openmaptiles.org/">© OpenMapTiles</a>、<a href="https://www.earthdata.nasa.gov/data/tools/gibs">NASA GIBS / Blue Marble</a>、<a href="https://carto.com/attribution/">© CARTO</a></p>
             <p>车次与径路 · <a href="https://cnrail.geogv.com/">中国铁路地图</a>、<a href="https://github.com/wensimehrp/chinese-railway-gtfs">Jeremy Gao</a>（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>）。本机时刻库 · <a href="http://www.lltskb.com/">路路通</a></p>
             <p>沿线地理 · <a href="https://www.naturalearthdata.com/">Natural Earth</a>。本机导入的陆界和省界来源见轮廓文件。</p>
+            <p>感谢 <a href="https://github.com/Xulostinty/make_ticket">Xulostinty / make_ticket</a> 提供票面排字参考与 CRTicket Digits。车次数字参考 <a href="./licenses/TICKET-FONTS.txt">Liberation Serif</a>。</p>
             <p>新加坡车站出口 · <a href="https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view">Land Transport Authority</a>，采用 <a href="https://data.gov.sg/open-data-licence">Singapore Open Data Licence</a>。</p>
             <p><a href="./licenses/NATIONAL-METRO-LICENCE.txt">全国城轨资料</a> · <a href="./licenses/METRO-PALETTE-LICENCE.txt">线路配色许可</a> · <a href="./licenses/components.txt">软件与数据许可</a> · <a href="./licenses/NOTICE.txt">完整来源说明</a></p>
           </footer>
@@ -558,6 +592,7 @@
   <script src="./station-directory/catalog.js"></script>
   <script src="./station-directory/paths/manifest.js"></script>
   <script src="./station-directory/paths.js"></script>
+  <script src="./data/ticket-stock.js"></script><script src="./paper-ticket.js"></script>
   <script src="./ticket-face.js"></script>
   <script src="./data/station-transliterations.js"></script>
   <script src="./card-map.js"></script>

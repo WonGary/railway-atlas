@@ -46,8 +46,8 @@ async function check({browser,devices,url}, phone, folder) {
     assert.equal(await usageFromQR(), "票面用语：限乘当日当次车");
     assert.equal(await custom.isVisible(), false);
     await page.locator("#postcardStyle").selectOption("stock-blue");
-    assert.equal(await usage.isVisible(), false);
-    assert.ok(!await page.evaluate(() => RailwayTicketFace.ticketText(cardRoute,false).includes("票面用语：")));
+    assert.equal(await usage.isVisible(), true);
+    assert.equal(await usageFromQR(),"票面用语：限乘当日当次车");
     await page.locator("#postcardStyle").selectOption("stock-receipt");
     await usage.selectOption({label:"自定义"});
     assert.equal(await custom.inputValue(), "陇南出发，广元留念");
@@ -75,7 +75,7 @@ async function check({browser,devices,url}, phone, folder) {
       await page.locator("#"+id).fill(value);
     await page.locator('#postcardMarks input[value="学"]').check();
     await page.locator('#postcardMarks input[value="惠"]').check();
-    assert.equal(await page.evaluate(()=>RailwayTicketFace.readData(cardRoute).idNoDisplay),"RA99****0027");
+    assert.equal(await page.evaluate(()=>RailwayTicketFace.readData(cardRoute).idNoDisplay),"RA991234567800**");
     const ticketText = await page.evaluate(() => RailwayTicketFace.ticketText(cardRoute));
     assert.match(ticketText, /^票面用语：陇南出发，广元留念$/m);
     assert.match(ticketText,/标记：学惠/);

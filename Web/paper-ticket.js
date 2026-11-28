@@ -1,0 +1,190 @@
+(function () {
+  "use strict";
+  const {seats, codes, digits} = globalThis.TicketStockCatalog;
+  const byID = id => document.getElementById(id);
+  const fontFamilies = {
+    classic: '"STZhongsong","Songti SC","SimSun",serif',
+    song: '"Songti SC","SimSun","Noto Serif CJK SC",serif',
+    hei: '"SimHei","PingFang SC","Microsoft YaHei",sans-serif',
+    kai: '"Kaiti SC","KaiTi","STKaiti",serif',
+    core: '"Core Sans DS 35 Regular","Core Sans DS","PingFang SC",sans-serif'
+  };
+  const key = "railway-atlas-paper-type-v1";
+  const defaultNotices = ["买票请到12306 发货请到95306", "中国铁路祝您旅途愉快"];
+  const notices = {
+    classic: defaultNotices,
+    refund: ["报销凭证 遗失不补", "退票改签请交回车站"],
+    ferry: ["温馨提示：本次列车途经琼州海峡，特殊季节遇台风等恶劣天气，", "轮渡可能停航，敬请关注天气预报。"]
+  };
+  const prefs = {family:"classic", customFont:"", overrides:{}};
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (saved && (fontFamilies[saved.family] || saved.family === "custom")) {
+      prefs.family = saved.family;
+      prefs.customFont = String(saved.customFont || "").slice(0,80);
+      for (const [id,loops] of Object.entries(saved.overrides || {})) {
+        if (/^(body|train)[0-9]$/.test(id) && Array.isArray(loops) && loops.length <= 12 &&
+            loops.every(loop=>Array.isArray(loop) && loop.length >= 3 && loop.length <= 512 &&
+              loop.every(p=>Array.isArray(p) && p.length===2 && p.every(n=>Number.isFinite(n)&&Math.abs(n)<=150))))
+          prefs.overrides[id] = loops;
+      }
+    }
+  } catch {}
+  const family = () => fontFamilies[prefs.family] ||
+    `"${prefs.customFont.replace(/["\\\r\n]/g,"")}",${fontFamilies.classic}`;
+  const outline = (group,digit) => prefs.overrides[group+digit] || digits[group][digit];
+  function path(ctx, loops) {
+    ctx.beginPath();
+    for (const loop of loops) {
+      loop.forEach(([x,y],i)=>i ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
+      ctx.closePath();
+    }
+  }
+  function row(ctx,value,x,y,size,width,align,group,face,weight,color) {
+    const chars = Array.from(String(value ?? ""));
+    if (!chars.length) return;
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+    ctx.font = `${weight} ${size}px ${face || family()}`;
+    const digitScale = size * .76/100;
+    const advances = chars.map(c=>/[0-9]/.test(c) ? digitScale*80 : ctx.measureText(c).width);
+    const total = advances.reduce((a,b)=>a+b,0);
+    const scale = Math.min(1,width/Math.max(total,1));
+    ctx.translate(x-(align==="center" ? total*scale/2 : align==="right" ? total*scale : 0),y);
+    ctx.scale(scale,1);
+    chars.forEach((c,i)=>{
+      if (/[0-9]/.test(c)) {
+        ctx.save(); ctx.translate(0,-100*digitScale); ctx.scale(digitScale,digitScale);
+        path(ctx,outline(group,c)); ctx.fill("evenodd"); ctx.restore();
+      } else ctx.fillText(c,0,0);
+      ctx.translate(advances[i],0);
+    });
+    ctx.restore();
+  }
+  function seatOptions(name) {
+    const type=seats.find(s=>s[1]===name)?.[2];
+    const numbers=(n,w=2)=>Array.from({length:n},(_,i)=>String(i+1).padStart(w,"0"));
+    if (type==="standing") return ["无座"];
+    if (type==="free") return ["不对号入座"];
+    let options;
+    if (["two","three"].includes(type)) {
+      const levels=type==="three"?["上铺","中铺","下铺"]:["上铺","下铺"];
+      options=numbers(40).flatMap(n=>levels.map(l=>n+l));
+    } else if (type==="room" || type==="roomBerth") {
+      options=numbers(24).flatMap(n=>type==="room" ? [n+"包厢"] : [n+"包厢",n+"上铺",n+"下铺"]);
+    }
+    else if (type==="compartmentSeat") options=numbers(16).flatMap(n=>["A","B","C","D","F"].map(c=>n+c));
+    else if (["first","second","business"].includes(type)) {
+      const letters={first:"ACDF",second:"ABCDF",business:"ACF"}[type];
+      options=numbers(32).flatMap(n=>Array.from(letters,c=>n+c));
+    } else options=numbers(128,3);
+    return [...options,"不对号入座","无座"];
+  }
+  function searchSeats(raw) {
+    const query=raw.normalize("NFKC").trim().toLowerCase(), terms=query.split(/\s+/);
+    const exact=codes[query.toUpperCase()] || query;
+    const rank=s=>s[1]===exact?0:s[3].toLowerCase().split(" ").includes(query)?1:2;
+    return seats.filter(s=>s[1]===exact || terms.every(term=>[s[0],s[1],s[3]].join(" ").toLowerCase().includes(term)))
+      .sort((a,b)=>rank(a)-rank(b));
+  }
+  function setupSeatSearch(selectClass) {
+    const select=byID("postcardSeatClass"), search=byID("ticketSeatSearch"), results=byID("ticketSeatResults");
+    const groups=new Map();
+    for(const [group,name] of seats) {
+      if(!groups.has(group)) {
+        const tag=document.createElement("optgroup"); tag.label=group; groups.set(group,tag);
+      }
+      groups.get(group).append(new Option(name,name));
+    }
+    select.replaceChildren(...groups.values(),new Option("其他（手填）","__other"));
+    function pick(value) {
+      select.value=value;
+      if (value==="__other") byID("postcardSeatClassOther").value=search.value.trim();
+      selectClass(); search.value=""; results.replaceChildren();
+    }
+    search.oninput=()=>{
+      results.replaceChildren();
+      if(!search.value.trim()) return;
+      for(const [,name] of searchSeats(search.value)) {
+        const button=document.createElement("button"); button.type="button"; button.className="text-button";
+        button.textContent=name; button.onclick=()=>pick(name); results.append(button);
+      }
+      if (!results.childElementCount) {
+        const button=document.createElement("button"); button.type="button"; button.textContent="采用自填席别";
+        button.onclick=()=>pick("__other"); results.append(button);
+      }
+    };
+    search.onkeydown=e=>{if(e.key==="Enter" && results.firstElementChild){e.preventDefault();results.firstElementChild.click();}};
+  }
+  function mask(value, doc) {
+    const chars=Array.from(String(value || "").trim().replace(/[\s-]/g,""));
+    if(!chars.length) return "";
+    const resident=doc==="JM" || (!doc && /^(?:\d{15}|\d{17}[\dXx])$/.test(chars.join("")));
+    if(resident && chars.length>=14) chars.splice(10,4,"*","*","*","*");
+    else chars.fill("*",Math.max(0,chars.length-2));
+    return chars.join("");
+  }
+  const travelKind = kind => ["乘车票","通票","中转签证"].includes(kind);
+  function setupFonts(redraw) {
+    const canvas=byID("ticketDigitCanvas"), group=byID("ticketDigitGroup"), digit=byID("ticketDigit");
+    const font=byID("ticketBodyFont"), custom=byID("ticketCustomFont");
+    font.value=prefs.family; custom.value=prefs.customFont; custom.hidden=font.value!=="custom";
+    for(let i=0;i<10;i++)digit.add(new Option(String(i),String(i)));
+    const loops=()=>outline(group.value,digit.value);
+    let selected=[0,0], dragging=false;
+    function paint() {
+      const svg = "http://www.w3.org/2000/svg";
+      const outlinePath = document.createElementNS(svg, "path");
+      const contours = loops();
+      outlinePath.setAttribute("d", contours.map(loop => "M"+loop.map(point=>point.join(" ")).join(" L")+" Z").join(" "));
+      outlinePath.setAttribute("fill", "#273b48");
+      outlinePath.setAttribute("fill-rule", "evenodd");
+      const nodes = [outlinePath];
+      contours.forEach((loop,j)=>loop.forEach(([x,y],i)=>{
+        const handle=document.createElementNS(svg,"circle");
+        const active=selected[0]===j && selected[1]===i;
+        handle.setAttribute("cx",x);handle.setAttribute("cy",y);
+        handle.setAttribute("r",active?"2.15":"1.15");
+        handle.setAttribute("fill",active?"#db6900":"#39a7a1");
+        nodes.push(handle);
+      }));
+      canvas.replaceChildren(...nodes);
+    }
+    function persist() {
+      try {localStorage.setItem(key,JSON.stringify(prefs));}
+      catch {byID("ticketFontStatus").textContent="浏览器未能保存字体设置";}
+      redraw();
+    }
+    function point(e) {
+      const r=canvas.getBoundingClientRect();
+      return [(e.clientX-r.left)*100/r.width-10,(e.clientY-r.top)*112/r.height-6];
+    }
+    function move(x,y) {
+      const id=group.value+digit.value;
+      const customLoops=prefs.overrides[id] ||= structuredClone(loops());
+      customLoops[selected[0]][selected[1]]=[Math.max(0,Math.min(80,Math.round(x))),Math.max(0,Math.min(100,Math.round(y)))];
+      paint();
+    }
+    canvas.onpointerdown=e=>{
+      let nearest=Infinity;const [x,y]=point(e);
+      loops().forEach((loop,j)=>loop.forEach(([a,b],i)=>{
+        const ds=(x-a)**2+(y-b)**2;if(ds<nearest){nearest=ds;selected=[j,i];}
+      }));
+      canvas.focus();canvas.setPointerCapture(e.pointerId);dragging=true;paint();
+    };
+    canvas.onpointermove=e=>{if(dragging)move(...point(e));};
+    canvas.onlostpointercapture=()=>{if(dragging){dragging=false;persist();}};
+    canvas.onkeydown=e=>{
+      const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+      if(!delta)return;e.preventDefault();const [x,y]=loops()[selected[0]][selected[1]];
+      move(x+delta[0],y+delta[1]);persist();
+    };
+    digit.onchange=group.onchange=()=>{selected=[0,0];paint();};
+    byID("ticketDigitReset").onclick=()=>{delete prefs.overrides[group.value+digit.value];selected=[0,0];paint();persist();};
+    font.onchange=()=>{prefs.family=font.value;custom.hidden=font.value!=="custom";persist();};
+    custom.oninput=()=>{prefs.customFont=custom.value;persist();};
+    paint();
+  }
+  globalThis.PaperTicket={seatOptions,searchSeats,setupSeatSearch,setupFonts,row,family,mask,travelKind,notices,defaultNotices};
+})();

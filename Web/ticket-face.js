@@ -8,18 +8,14 @@
   const MONO = '"SF Mono","Menlo","Cascadia Mono","Consolas","Liberation Mono",monospace';
   const MEMORIAL_NOTICE = "纪念样张 · 不可乘车或报销";
   let randomizationSerial = 0;
-  const markOptions = ["学","惠","儿","折","优"];
-  const classOptions = ["二等座","一等座","商务座","特等座","硬座","软座","硬卧","软卧","高级软卧","动卧","一等卧","二等卧","无座"];
+  const markOptions = ["学","惠","孩","儿","折","优","网","现","支"];
+  const defaults = () => PaperTicket.defaultNotices;
+  const rawField = (id,fallback="") => element(id)?.value.trim() ?? fallback;
+  const paperKind = () => rawField("paperKind","报销凭证");
+  const saleMarks = ["网","现","支"];
   const numbered = (count, width=2) => Array.from({length: count}, (_, i) => String(i+1).padStart(width,"0"));
   function seatsFor(kind) {
-    if (kind === "无座") return ["无座"];
-    if (kind.includes("卧")) {
-      const levels = ["硬卧","二等卧"].includes(kind) ? ["上铺","中铺","下铺"] : ["上铺","下铺"];
-      return numbered(40).flatMap(n => levels.map(level => n + level));
-    }
-    if (["硬座","软座"].includes(kind)) return numbered(128,3);
-    const letters = kind === "二等座" ? "ABCDF" : ["商务座","特等座"].includes(kind) ? "ACF" : "ACDF";
-    return numbered(20).flatMap(n => Array.from(letters, letter => n + letter));
+    return PaperTicket.seatOptions(kind);
   }
   function setOptions(id, values) {
     const select = element(id), previous = select.value;
@@ -29,10 +25,15 @@
   function syncNumbers() {
     const bottom = element("postcardBottomNo"), top = element("postcardTicketNo").value.trim();
     bottom.readOnly = element("linkTicketNumbers").checked;
-    if (bottom.readOnly) bottom.value = /[a-z0-9]{7}$/i.test(top) ? bottom.dataset.prefix + top.slice(-7) : "";
+    if (bottom.readOnly) {
+      const prefix = rawField("paperStationPrefix") + rawField("paperDateCode") || bottom.dataset.prefix;
+      bottom.value = /^[a-z0-9]+$/i.test(top) ? prefix + (rawField("paperSuffix")==="full" ? top : top.slice(-7)) : "";
+    }
+    element("paperSuffix").disabled=!bottom.readOnly;
   }
   function setupEditor(redraw) {
-    setOptions("postcardSeatClass", classOptions);
+    PaperTicket.setupSeatSearch(()=>element("postcardSeatClass").dispatchEvent(new Event("change")));
+    PaperTicket.setupFonts(redraw);
     setOptions("postcardCar", numbered(24));
     setOptions("postcardSeat", seatsFor(element("postcardSeatClass").value));
     for (const id of ["postcardSeatClass","postcardCar","postcardSeat"]) {
@@ -41,7 +42,7 @@
         if (id === "postcardSeatClass") {
           const seat = element("postcardSeat");
           setOptions(seat.id, seatsFor(inputValue([id])));
-          if (element(id).value === "无座") seat.value = "无座";
+          if (!seatsFor(inputValue([id])).includes(seat.value)) seat.value=seatsFor(inputValue([id]))[0];
           element(seat.id+"Other").hidden = seat.value !== "__other";
         }
         redraw();
@@ -54,10 +55,44 @@
       label.append(check,value); marks.append(label);
     }
     marks.addEventListener("change", redraw);
+    function updateKind(reset) {
+      const kind=paperKind(), usage=element("postcardUsage");
+      if(reset) usage.value=({"乘车票":"限乘当日当次车","报销凭证":"仅供报销使用","退票费凭证":"退票费"})[kind] || "blank";
+      marks.querySelectorAll("input").forEach(input=>{
+        input.disabled=saleMarks.includes(input.value) && !PaperTicket.travelKind(kind);
+        input.parentElement.hidden=input.disabled;
+      });
+    }
+    updateKind(false);
+    element("paperKind").onchange=()=>{updateKind(true);redraw();};
+    element("postcardStyle").addEventListener("change",()=>{
+      const style=rawField("postcardStyle");
+      if (style.startsWith("stock-")) {
+        element("paperKind").value=style==="stock-receipt"?"报销凭证":"乘车票";
+        updateKind(true);
+      }
+    });
+    element("postcardUsage").addEventListener("change",()=>{
+      const kind=({"仅供报销使用":"报销凭证","限乘当日当次车":"乘车票","退票费":"退票费凭证"})[rawField("postcardUsage")];
+      if(kind) element("paperKind").value=kind;
+      updateKind(false);
+    });
+    element("paperNoticePreset").onchange=()=>{
+      const preset=rawField("paperNoticePreset"), lines=PaperTicket.notices[preset];
+      if(lines){[element("postcardNotice").value,element("postcardNotice2").value]=lines;element("paperFrame").checked=preset!=="ferry";}
+      redraw();
+    };
+    for(const id of ["postcardNotice","postcardNotice2"]) element(id).addEventListener("input",()=>{element("paperNoticePreset").value="custom";});
+    for(const id of ["paperSide","paperNamed","paperDocument","paperRegion","paperBackText","paperFrame","paperStripe","paperStationPrefix","paperDateCode","paperSuffix"]) {
+      element(id).addEventListener("input",()=>{ syncNumbers(); redraw(); });
+      element(id).addEventListener("change",()=>{ syncNumbers(); redraw(); });
+    }
     const bottom = element("postcardBottomNo");
     const savePrefix = () => {
       const value = bottom.value.trim();
-      bottom.dataset.prefix = value.length >= 7 ? value.slice(0,-7) : value || "ATLAS-";
+      const top=rawField("postcardTicketNo"), suffix=rawField("paperSuffix")==="full" ? top : top.slice(-7);
+      bottom.dataset.prefix = suffix && value.endsWith(suffix) ? value.slice(0,-suffix.length) :
+        (value.length >= 7 ? value.slice(0,-7) : value || "ATLAS-");
     };
     savePrefix(); syncNumbers();
     element("linkTicketNumbers").addEventListener("change", () => {
@@ -235,13 +270,7 @@
     return `SAMPLE-${raw.replace(/\s+/g, "-")}`;
   }
 
-  function maskedIdentity(value) {
-    const raw = Array.from(String(value || "").trim().replace(/[\s-]/g, ""));
-    if (!raw.length) return "";
-    if (raw.length <= 4) return "*".repeat(raw.length);
-    const side = raw.length >= 12 ? [4,4] : [1,2];
-    return `${raw.slice(0,side[0]).join("")}****${raw.slice(-side[1]).join("")}`;
-  }
+  const maskedIdentity = value => PaperTicket.mask(value,rawField("paperDocument"));
 
   function routeName(journey, data) {
     const explicit = inputValue(["postcardRoute", "postcardPath"], "");
@@ -349,10 +378,10 @@
       ["postcardGate"],
       valueFromJourney(journey, ["gate", "checkIn", "checkin"], "检票：样张")
     );
-    const marks = Array.from(element("postcardMarks")?.querySelectorAll("input:checked") || [], input => input.value);
+    const marks = Array.from(element("postcardMarks")?.querySelectorAll("input:checked:not(:disabled)") || [], input => input.value);
     const customMark = inputValue(
       ["postcardMark"],
-      marks.length ? "" : (element("postcardMarks") ? "样张" : valueFromJourney(journey, ["mark","ticketMark"]))
+      element("postcardMarks") ? "" : valueFromJourney(journey, ["mark","ticketMark"])
     );
     const mark = marks.join("") + customMark;
     const issuer = read(
@@ -385,15 +414,15 @@
       arrival,
       fromLatin,
       toLatin,
-      passenger,
+      passenger: element("paperNamed")?.checked === false ? "" : rawField("postcardPassenger",passenger),
       ticketNo,
       idNo,
-      idNoDisplay: maskedIdentity(idNo),
-      price: price.replace(/^¥\s*/, ""),
+      idNoDisplay: element("paperNamed")?.checked === false ? "" : maskedIdentity(rawField("postcardIdNo",idNo)),
+      price: (rawField("postcardStyle").startsWith("stock-") ? rawField("postcardPrice", price) : price).replace(/^¥\s*/, ""),
       car,
       seat,
       seatClass,
-      gate,
+      gate:rawField("postcardGate",gate),
       mark,
       marks, customMark,
       issuer,
@@ -1315,23 +1344,24 @@
       ["车次",data.train],["出发站",data.from],["到达站",data.to],["乘车日期",data.date],["发车时间",data.departure],
       ["席别",data.seatClass],["车厢",data.car],["席位",stock.seat],["票价",data.price],["标记",data.mark],
       ["检票",data.gate],["上票号",stock.top],["下票号",stock.bottom],["乘车人",data.passenger],["证件",data.idNoDisplay],
-      ["发售处",stock.issuer],["出发站拼音",data.fromLatin === "ORIGIN" ? "" : data.fromLatin],
-      ["到达站拼音",data.toLatin === "DESTINATION" ? "" : data.toLatin],["票面用语",stock.usage],["说明",stock.notice],["补充",stock.notice2]
+      ["证件类型",stock.document],["发售处",stock.issuer],["出发站拼音",data.fromLatin === "ORIGIN" ? "" : data.fromLatin],
+      ["到达站拼音",data.toLatin === "DESTINATION" ? "" : data.toLatin],["票种",stock.kind],
+      ["票面用语",stock.usage],["补充用语",stock.fifth && stock.sixth],["说明",stock.notice],["补充",stock.notice2]
     ];
     return ["铁路图鉴 · 收藏样张", ...fields.filter(([,v]) => v).map(([k,v]) => k+"："+v.replace(/[\r\n]+/g," ")),
       "https://wongary.github.io/railway-atlas"].join("\n");
   }
   function stockFields(data, receipt) {
-    const field = (id, fallback) => inputValue([id],fallback);
+    const kind=paperKind(), doc=rawField("paperDocument");
+    const usage=rawField("postcardUsage")==="blank" ? "" : inputValue(["postcardUsage"]);
+    const fifth=kind==="退票费凭证" || (kind==="乘车票" && usage!=="仅供报销使用");
     return {
-      top: receipt ? (element("postcardTicketNo")?.value.trim() ?? data.ticketNo) : data.ticketNo,
-      bottom: receipt ? (element("postcardBottomNo")?.value.trim() ?? data.bottomNo) : data.bottomNo,
-      seat: /号$|铺$|^无座$/.test(data.seat) ? data.seat : data.seat+"号",
-      issuer: receipt ? field("postcardIssuer",`${data.from} · 收藏`) : data.issuer,
-      usage: receipt ? inputValue(["postcardUsage"]) : "",
-      notice: receipt ? field("postcardNotice","仅供个人旅程收藏") : data.notice,
-      notice2: receipt ? field("postcardNotice2","铁路图鉴祝您旅途愉快") :
-        field("postcardNotice2","铁路旅程收藏")
+      top:rawField("postcardTicketNo",data.ticketNo),bottom:rawField("postcardBottomNo",data.bottomNo),
+      seat: !data.seat || /号$|铺$|包厢$|^无座$|^不对号入座$/.test(data.seat) ? data.seat : data.seat+"号",
+      issuer:rawField("postcardIssuer"),kind,usage,
+      fifth:fifth?usage:"",sixth:fifth?(kind==="退票费凭证"?"仅供报销使用":""):usage,
+      document: element("paperNamed")?.checked===false?"":(doc==="HZ"?"HZ"+rawField("paperRegion").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,3):doc==="JM"?"JM":""),
+      notice:rawField("postcardNotice",defaults()[0]),notice2:rawField("postcardNotice2",defaults()[1])
     };
   }
   function ticketCode(payload) {
@@ -1349,17 +1379,36 @@
     paper.addColorStop(1, blue ? "#bbdce0" : "#edc4bd");
     ctx.fillStyle=paper;ctx.fillRect(0,0,640,404);
     const ink="#212621", tint=blue?"#418995":"#a25857";
-    const row=(v,x,y,size,width,align="left",family=SERIF,weight=600,colour=ink)=>
-      text(ctx,v,x,y,size,{maxWidth:width,align,family,weight,colour});
+    const row=(v,x,y,size,width,align="left",face=null,weight=600,colour=ink,group="body")=>
+      PaperTicket.row(ctx,v,x,y,size,width,align,group,face,weight,colour);
     // Ticket stock has a station suffix in a smaller face on the same baseline.
     function station(value, latin, x) {
       const name=value.replace(/站$/,""), chars=Array.from(name);
-      row(chars.length===2 ? chars.join("　") : name,x-10,95,38,174,"center");
-      const w=Math.min(174,ctx.measureText(chars.length===2 ? chars.join("　") : name).width);
+      const title=chars.length===2 ? chars.join("　") : name;
+      ctx.save(); ctx.font=`600 38px ${PaperTicket.family()}`;
+      const w=Math.min(174,ctx.measureText(title).width);ctx.restore();
+      row(title,x-10,95,38,174,"center");
       row("站",x-7+w/2,94,19,22);
-      row(latin,x,119,17,180,"center",SERIF);
+      row(latin,x,119,17,180,"center",'"Times New Roman",serif');
     }
     paperTexture(ctx,{accent:tint});
+    ctx.save();ctx.fillStyle=blue?"#f6f9f8":"#fff5ef";
+    for(let i=9;i<(blue?404:640);i+=12) for(const side of [0,blue?640:404]){
+      ctx.beginPath();ctx.arc(blue?side:i,blue?i:side,1.7,0,2*Math.PI);ctx.fill();
+    }
+    ctx.restore();
+    if(rawField("paperSide")==="back"){
+      const travel=PaperTicket.travelKind(paperKind());
+      row(travel?"乘车须知":"报销凭证使用须知",320,72,31,580,"center");
+      const copy=rawField("paperBackText") || (travel ?
+        "请按票面记载的日期、车次和区间乘车。\n实名制车票请随身携带购票时使用的有效身份证件。" :
+        "报销凭证请妥善保管，遗失不补。\n退票、改签时请按铁路规定办理。");
+      const lines=Array.from(copy.split(/\r?\n/)).flatMap(l=>l.match(/.{1,33}/gu)||[""]);
+      const step=Math.min(31,200/Math.max(1,lines.length));
+      lines.forEach((l,i)=>row(l,45,112+i*step,Math.min(17,step*.86),550));
+      if(!blue && element("paperStripe").checked){ctx.fillStyle="#493e39";ctx.fillRect(0,332,640,21);}
+      row("铁路图鉴 · 旅程收藏",320,383,14,560,"center");return;
+    }
     if (receipt) {
       // An original train silhouette in the paper tint, behind the printed fields.
       ctx.save();
@@ -1373,17 +1422,17 @@
       ctx.lineTo(247,214);ctx.closePath();ctx.fill();ctx.restore();
     }
     const stock = stockFields(data, receipt);
-    row(stock.top,25,37,24,230,"left",SERIF,600,"#aa3543");
-    row(/^检票[：:]/.test(data.gate)?data.gate:`检票：${data.gate}`,615,37,19,268,"right",SANS);
+    row(stock.top,25,37,24,230,"left",null,600,"#aa3543");
+    if(data.gate)row(/^检票/.test(data.gate)?data.gate:`检票：${data.gate}`,615,37,19,268,"right");
     station(data.fromTicket,data.fromLatin==="ORIGIN" ? "" : data.fromLatin,140);
     station(data.toTicket,data.toLatin==="DESTINATION" ? "" : data.toLatin,494);
-    row(data.train,320,90,32,116,"center",MONO);
+    row(data.train,320,90,32,116,"center",'"Times New Roman",serif',600,ink,"train");
     line(ctx,261,98,379,98,ink,1.6);line(ctx,372,93,379,98,ink,1.6);
     row(`${data.dateText} ${data.departure || "—"} 开`,26,156,23,365);
     row(`${data.car}车 ${stock.seat}`,480,156,22,217,"center");
-    row(`¥ ${data.price} 元`,26,192,24,190,"left",SERIF);
-    if (receipt) {
-      const marks = data.marks, size = marks.length > 3 || data.customMark ? 19 : 24;
+    if(data.price)row(`¥ ${data.price} 元`,26,192,24,190);
+    {
+      const marks = data.marks, size = Math.min(24, Math.floor((145-(data.customMark?40:0))/Math.max(1,marks.length))-2);
       const extra = data.customMark ? Math.min(60,Math.max(22,158-marks.length*(size+2))) : 0;
       const left = 310 - (marks.length*(size+2)+extra)/2;
       marks.forEach((mark, index) => {
@@ -1393,18 +1442,12 @@
         row(mark,x,184+size*.28,size-5,size-2,"center");
       });
       if (extra) row(data.customMark,left+marks.length*(size+2)+extra/2,191,16,extra,"center");
-    } else row(data.mark,320,192,19,103,"center");
-    row(data.seatClass,480,192,23,190,"center");
-    if (receipt) {
-      row(stock.usage,27,259,18,435);
-    } else {
-      row("铁路图鉴 · 纪念样张",320,230,22,350,"center",SANS,700,blue?"#81a9af":"#bd8c86");
-      row(data.notice,27,267,18,445,"left",SANS);
     }
-    row(`${data.idNoDisplay}　${data.passenger}`,27,293,19,448,"left",SANS);
-    ctx.save();ctx.strokeStyle=tint;ctx.setLineDash([4,3]);ctx.strokeRect(32,307,420,53);ctx.restore();
-    row(receipt ? stock.notice : stock.notice2,242,328,15,401,"center");
-    row(receipt ? stock.notice2 : "纪念样张 · 不可乘车或报销",242,351,16,400,"center");
+    row(data.seatClass,480,192,23,190,"center");
+    row(stock.fifth,27,230,18,435);row(stock.sixth,27,259,18,435);
+    row([data.idNoDisplay,data.passenger].filter(Boolean).join("　"),27,293,19,448);
+    if(element("paperFrame")?.checked){ctx.save();ctx.strokeStyle=tint;ctx.setLineDash([4,3]);ctx.strokeRect(32,307,420,53);ctx.restore();}
+    row(stock.notice,242,328,15,401,"center");row(stock.notice2,242,351,16,400,"center");
     const useRide = element("printRideQR")?.checked && !element("rideShareResult")?.hidden;
     const qr = useRide ? element("rideShareQR") : ticketCode(ticketText(data,stock));
     if (qr) {
@@ -1413,9 +1456,9 @@
       row("文字过长，无法编码",547,302,13,134,"center");
     }
     ctx.fillStyle=blue?"#8ac5cb":"#db9d98";ctx.fillRect(0,370,640,34);
-    row(stock.bottom,27,394,17,318,"left",MONO);
-    if (receipt) row(stock.issuer,354,394,17,261);
-    else row(data.issuer,614,394,15,243,"right");
+    row(stock.bottom,27,394,17,315,"left",'"Cambria",serif');
+    row(stock.issuer,350,394,16,stock.document?179:260);
+    row(stock.document,615,394,16,79,"right");
   }
 
   function drawTicketFace(ctx, style, palette, journey) {
@@ -1470,8 +1513,8 @@
         postcardFromLatin: latinStation(from) || "ORIGIN",
         postcardToLatin: latinStation(to) || "DESTINATION",
         postcardIssuer: "铁路图鉴 · 纪念样张",
-        postcardNotice: MEMORIAL_NOTICE,
-        postcardNotice2: "二维码、验证码及官方凭证编号未生成",
+        postcardNotice: defaults()[0],
+        postcardNotice2: defaults()[1],
         postcardBottomNo: prefix + (onlyEmpty ? inputValue(["postcardTicketNo"],top).slice(-7) : top),
         postcardWatermark: "纪念图 / SAMPLE"
       };
@@ -1485,6 +1528,14 @@
           if (id === "postcardBottomNo") field.dataset.prefix = prefix;
         }
         applied[id] = field ? String(field.value ?? field.textContent ?? "").trim() : value;
+      }
+      if (group === "all" && element("postcardSeatClass")) {
+        const available=seatsFor(inputValue(["postcardSeatClass"]));
+        const seat=element("postcardSeat");
+        const previous=seat.value;
+        setOptions("postcardSeat",available);
+        if (previous!=="__other" && !available.includes(previous)) seat.value=available[0];
+        applied.postcardSeat=seat.value;
       }
       if (group !== "identity" && element("linkTicketNumbers")) syncNumbers();
       return applied;
