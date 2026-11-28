@@ -59,7 +59,7 @@ async function main() {
       if (process.env.ATLAS_SIM_EVIDENCE) {
         fs.mkdirSync(process.env.ATLAS_SIM_EVIDENCE, {recursive:true});
         for (const name of [path.basename(receipt),"D174-D176.png","D174-D2236.png",
-          "share-code.png","postcard-delivery.txt","stockReceipt-png.png","stockReceipt-ticketPDF.pdf"]) {
+          "share-code.png","postcard-delivery.txt","ticket-text.txt","stockReceipt-png.png","stockReceipt-ticketPDF.pdf"]) {
           if (fs.existsSync(path.join(folder,name))) fs.copyFileSync(path.join(folder,name), path.join(process.env.ATLAS_SIM_EVIDENCE,name));
         }
       }

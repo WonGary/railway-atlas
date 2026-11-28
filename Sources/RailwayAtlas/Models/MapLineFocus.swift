@@ -86,6 +86,11 @@ struct MapLineFocus {
 }
 
 enum MapContextFiles {
+    struct PhysicalLine: Decodable {
+        let title: String
+        let speed: Int
+        var color: RailColor { RailCategory.classify(["railway":"rail", "maxspeed":String(speed)]).color }
+    }
     static let directory: URL = {
         let bundled = Bundle.main.resourceURL?.appendingPathComponent("station-directory")
         if let bundled, FileManager.default.fileExists(atPath: bundled.appendingPathComponent("national.js").path) { return bundled }
@@ -96,6 +101,13 @@ enum MapContextFiles {
         guard let data = try? Data(contentsOf: directory.appendingPathComponent("lines/index.json")) else { return [:] }
         return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
     }()
+    static let physicalLines: [String: PhysicalLine] = {
+        guard let data = try? Data(contentsOf: directory.appendingPathComponent("lines/physical-lines.json")) else { return [:] }
+        return (try? JSONDecoder().decode([String: PhysicalLine].self, from: data)) ?? [:]
+    }()
+    static func directoryLine(for track: String) -> InspectionLine? {
+        (try? InspectionDirectory.bundled.get())?.byTitle[physicalLines[track]?.title ?? track]
+    }
     static func parts(_ name: String, stops: Set<String>? = nil) -> [[Coordinate]] {
         sections(name, stops: stops).map(\.points)
     }
@@ -105,6 +117,7 @@ enum MapContextFiles {
         let points: [Coordinate]
     }
     static func sections(_ name: String, stops: Set<String>? = nil) -> [Section] {
+        let name = physicalLines[name]?.title ?? name
         guard let file = index[name],
               let data = try? Data(contentsOf: directory.appendingPathComponent("lines").appendingPathComponent(file)),
               let rows = (try? JSONDecoder().decode([String: [[String]]].self, from: data))?[name] else { return [] }

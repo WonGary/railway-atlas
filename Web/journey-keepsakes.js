@@ -145,15 +145,18 @@ const JourneyKeepsakes = (() => {
     $("rideShareLink").removeAttribute("href");
     $("cardExportStatus").textContent = "";
   }
-  function drawQR(url) {
+  function drawQR(text, canvas = document.createElement("canvas")) {
     const code = qrcode(0, "M");
-    code.addData(url,"Byte"); code.make();
+    // The bundled QR library's default byte reader takes one byte per character.
+    code.addData(Array.from(new TextEncoder().encode(text), byte => String.fromCharCode(byte)).join(""), "Byte");
+    code.make();
     const modules = code.getModuleCount(), scale = Math.floor(360 / (modules + 8));
-    const canvas = $("rideShareQR"); canvas.width = canvas.height = (modules + 8) * scale;
+    canvas.width = canvas.height = (modules + 8) * scale;
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "#fff"; ctx.fillRect(0,0,canvas.width,canvas.height); ctx.fillStyle = "#111";
     for (let y = 0; y < modules; y++) for (let x = 0; x < modules; x++)
       if (code.isDark(y,x)) ctx.fillRect((x+4)*scale,(y+4)*scale,scale,scale);
+    return canvas;
   }
   async function share() {
     resetShare();
@@ -168,7 +171,7 @@ const JourneyKeepsakes = (() => {
           !verified.stops.every((s,i) => s.name === route.stops[i].name && s.arrival === route.stops[i].arrival && s.departure === route.stops[i].departure))
         throw Error("公开时刻库与这个区间不符，可导出明信片图片。");
       sharedLink = rideURL(entry, verified.trip);
-      drawQR(sharedLink);
+      drawQR(sharedLink, $("rideShareQR"));
       $("rideShareLink").href = sharedLink;
       $("rideShareResult").hidden = false;
     } catch (err) { if (serial === shareVersion) $("cardExportStatus").textContent = err.message; }
@@ -209,12 +212,7 @@ const JourneyKeepsakes = (() => {
       if (title === name) ids.add(id);
     return ids.size === 1 ? originals.lines[[...ids][0]] : null;
   }
-  function showPublicLine(name) {
-    const line = publicLine(name);
-    if (!line) return showToast("本版资料尚未收录这条线路。");
-    const names = line.map(row=>row[0]), points = names.map(n=>[n,StationMapBoard.coordinate(n)]).filter(([,p])=>p);
-    if (state.playbackVisible) closeJourney();
-    $("infoPanel").hidden=false; $("infoTitle").textContent=name;
+  function stationSequence(line) {
     const list = document.createElement("ol"); list.className="rail-sequence";
     for (const [station,km] of line) {
       const row=document.createElement("li"), select=document.createElement("button");
@@ -222,7 +220,15 @@ const JourneyKeepsakes = (() => {
       if (km != null && km !== "") row.append(document.createTextNode(` ${km} km`));
       list.append(row);
     }
-    $("infoContent").replaceChildren(list);
+    return list;
+  }
+  function showPublicLine(name) {
+    const line = publicLine(name);
+    if (!line) return showToast("本版资料尚未收录这条线路。");
+    const names = line.map(row=>row[0]), points = names.map(n=>[n,StationMapBoard.coordinate(n)]).filter(([,p])=>p);
+    if (state.playbackVisible) closeJourney();
+    $("infoPanel").hidden=false; $("infoTitle").textContent=name;
+    $("infoContent").replaceChildren(stationSequence(line));
     if (matchMedia("(max-width: 900px)").matches) setWorkspaceOpen(false);
     void LineFocus.directory(name,points,names,true);
   }
@@ -302,5 +308,5 @@ const JourneyKeepsakes = (() => {
     $("saveRideShare").onclick=async() => { if (sharedLink) downloadFile("铁路区间分享码.png",await imageBlob($("rideShareQR"))); };
     window.addEventListener("hashchange",openSharedRide);
   }
-  return {setup,remember,refreshPassport,resetShare,openSharedRide,idFor,rideURL,readRide,pdf,copyPlace};
+  return {setup,remember,refreshPassport,resetShare,openSharedRide,idFor,rideURL,readRide,pdf,copyPlace,drawQR,publicLine,stationSequence};
 })();

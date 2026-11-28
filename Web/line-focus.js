@@ -127,7 +127,8 @@ const LineFocus = (() => {
     ink.clearLayers();
     const {parts,stops,selectStop}=current;
     const options={...pathOptions,renderer};
-    tracks(parts,current.styleForPart);
+    if (current.backing) tracks(current.backing,current.backingStyle);
+    tracks(parts,current.directory ? current.backingStyle : current.styleForPart);
     for (const entry of current.extra.values()) drawExtra(entry);
     const drawn=[];
     if (AtlasPrefs.value.showsStations) for (const [name,p,id,source] of stops) {
@@ -162,22 +163,28 @@ const LineFocus = (() => {
   }
   async function addDirectoryTrack(selection,name) {
     try {
-      const index=await read("index.json");
-      if (!index[name] || selection!==current) return;
-      const entries=(await read(index[name]))[name] || [];
+      const [index,physical]=await Promise.all([read("index.json"),read("physical-lines.json").catch(()=>({}))]);
       if (selection!==current) return;
-      // Directory geometry is the continuous backing; local speed colours stay on top.
-      const paths=entries.map(([, ,path])=>RailPaths.decode(path));
-      drawBacking(paths);
-      if (selection.fittedLine && !selection.cameraReleased && paths.length) fitSelection();
+      const title=physical[name]?.title || name;
+      const line=JourneyKeepsakes.publicLine(title);
+      if (line && !state.selectedStation && state.selectedMapFeature?.name===selection.title) {
+        const section=document.createElement("section"), heading=document.createElement("strong");
+        heading.textContent=`${title} · ${line.length} 个站所`;
+        section.append(heading,JourneyKeepsakes.stationSequence(line));
+        $("infoContent").prepend(section);
+        selection.stops=line.map(([n])=>[n,StationMapBoard.coordinate(n)]).filter(([,p])=>p);
+        selection.selectStop=n=>selectStation(n,{pan:false});
+      }
+      if (index[title]) {
+        const entries=(await read(index[title]))[title] || [];
+        if (selection!==current) return;
+        selection.backing=entries.map(([, ,path])=>RailPaths.decode(path));
+      }
+      if (!line && !selection.backing?.length) return;
+      if (selection.backing?.length) selection.note="已载入线路轨迹";
+      paint();
+      if (selection.fittedLine && !selection.cameraReleased) fitSelection();
     } catch { /* The selected source geometry remains available. */ }
-  }
-  function drawBacking(paths) {
-    if (!paths.length) return;
-    const backing=L.layerGroup().addTo(ink);
-    tracks(paths,null,backing);
-    backing.eachLayer(line=>line.bringToBack());
-    current.backing=paths;
   }
   function stopColors(source) {
     const colors=typeof source==="function" ? source() : source;
@@ -269,7 +276,14 @@ const LineFocus = (() => {
     const stationBounds=L.latLngBounds(rows.map(r=>r[1]));
     if (fit) fitFullLine(stationBounds,13);
     try {
-      const index=await read("index.json");
+      const [index,physical]=await Promise.all([read("index.json"),read("physical-lines.json").catch(()=>({}))]);
+      if (current!==selection) return;
+      const profile=Object.entries(physical).find(([,record])=>record.title===title);
+      if (profile) {
+        selection.match={name:profile[0]};
+        selection.backingStyle=()=>({color:AtlasPrefs.categories[AtlasPrefs.classify({railway:"rail",maxspeed:String(profile[1].speed)}).category][1]});
+        RailMapLayers.collectFocus(selection.match);
+      }
       const entries=index[title] ? (await read(index[title]))[title] : [];
       if (current!==selection) return;
       const wanted=new Set(names), covered=new Set(), order=new Map(names.map((n,i)=>[n,i]));
@@ -280,8 +294,7 @@ const LineFocus = (() => {
       }
       selection.note=selection.parts.length ? `已收录 ${covered.size}/${Math.max(0,names.length-1)} 个站间区间` : "仅有站点位置";
     } catch { if (current!==selection) return; selection.note="轨迹未载入，仅显示站点"; }
-    drawBacking(selection.parts);
-    $("lineFocusNote").textContent=selection.note;
+    paint();
     if (fit && selection.parts.length && !selection.cameraReleased) {
       // A bend between stations may extend beyond the preliminary station envelope.
       const bounds=L.latLngBounds(selection.parts);
@@ -293,9 +306,5 @@ const LineFocus = (() => {
   }
   function endDirectory(title) { if(current?.directory && (!title || title===current.title)) clear(); }
   return {setup,clear,set,station,metro,closestPart,directory,endDirectory,addTracks,addTile,fitFullLine,fitSelection,
-    get active(){return current;},refresh:()=>{
-      if (!current) return;
-      paint();
-      if (!current.directory && current.backing) drawBacking(current.backing);
-    }};
+    get active(){return current;},refresh:()=>{if (current) paint();}};
 })();

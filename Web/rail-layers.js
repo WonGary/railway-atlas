@@ -34,7 +34,8 @@ const RailMapLayers = (() => {
 
   function inspect(name, tags, station = false, coordinate=null, focus=null) {
     if (station) LineFocus.station(name,null,coordinate,focus?.stopColors || (()=>[focusStyle(tags).color].filter(Boolean)));
-    else if (focus?.parts?.length || focus?.match) LineFocus.set(name,focus.parts || [],focus.stops || [],{...focus,fittedLine:true});
+    else if (focus?.parts?.length || focus?.match) LineFocus.set(name,focus.parts || [],focus.stops || [],{
+      ...focus,backingStyle:()=>focusStyle(tags),fittedLine:true});
     else LineFocus.clear();
     state.selectedMetroStation = state.selectedMetroRoute = null;
     state.selectedMapFeature={name,tags,station,coordinate:coordinate ? [coordinate.lat,coordinate.lng] : null};

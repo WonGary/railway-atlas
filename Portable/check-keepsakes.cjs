@@ -33,7 +33,7 @@ async function check({browser,devices,url}, phone, folder) {
     await page.waitForFunction(()=>cardRoute?.geometryAvailable);
     await page.locator("#postcardStyle").selectOption("stock-receipt");
     const read = id => page.locator("#"+id).inputValue();
-    await page.locator("#postcardSeat").fill("03F");
+    await page.locator("#postcardSeat").selectOption("03F");
     await page.locator("#postcardPassenger").fill("保留旅客");
     await page.locator("#randomTicketNumbers").click();
     const serial = await read("postcardTicketNo");
@@ -42,12 +42,29 @@ async function check({browser,devices,url}, phone, folder) {
     await page.locator("#randomTicketIdentity").click();
     assert.equal(await read("postcardTicketNo"),serial);
     assert.equal(await read("postcardSeat"),"03F");
+    assert.equal((await read("postcardBottomNo")).slice(-7),serial.slice(-7));
     assert.deepEqual(await Promise.all(["postcardTrain","postcardFrom","postcardTo"].map(read)),["D174","陇南","广元"]);
+    await page.locator("#postcardSeatClass").selectOption("硬卧");
+    await page.locator("#postcardSeat").selectOption("03下铺");
+    await page.locator("#linkTicketNumbers").uncheck();
+    await page.locator("#postcardBottomNo").fill("ATLAS-971X123456");
+    await page.locator("#linkTicketNumbers").check();
+    await page.locator("#postcardTicketNo").fill("A000007");
+    assert.equal(await read("postcardBottomNo"),"ATLAS-971A000007");
     await page.locator("#postcardPassenger").fill("测试旅客");
-    for (const [id,value] of Object.entries({postcardIdNo:"RA99123456780027",postcardGate:"7、8",postcardMark:"学惠",
+    for (const [id,value] of Object.entries({postcardIdNo:"RA99123456780027",postcardGate:"7、8",postcardMark:"",
       postcardIssuer:"陇南 · 收藏",postcardPrice:"68.50",postcardNotice:"陇南至广元",postcardNotice2:"留作旅途纪念"}))
       await page.locator("#"+id).fill(value);
+    await page.locator('#postcardMarks input[value="学"]').check();
+    await page.locator('#postcardMarks input[value="惠"]').check();
     assert.equal(await page.evaluate(()=>RailwayTicketFace.readData(cardRoute).idNoDisplay),"RA99****0027");
+    const ticketText = await page.evaluate(() => RailwayTicketFace.ticketText(cardRoute));
+    assert.match(ticketText,/标记：学惠/);
+    assert.match(ticketText,/席位：03下铺/);
+    assert.match(ticketText,/下票号：ATLAS-971A000007/);
+    assert.match(ticketText,/下票号：.*[A-Z0-9]{7}$/m);
+    assert.match(ticketText,/https:\/\/wongary\.github\.io\/railway-atlas/);
+    assert.ok(!ticketText.includes("RA99123456780027"));
     await page.locator("#cardOutput summary").click();
     await page.locator("#createRideShare").click();
     await page.locator("#rideShareLink").waitFor({state:"visible",timeout:8000}).catch(async e=>{
@@ -61,14 +78,18 @@ async function check({browser,devices,url}, phone, folder) {
     assert.equal(publicData.get("trip"),"880000D17403");
     assert.deepEqual(Array.from(publicData.keys()).sort(),["day","depart","from","ride","to","train","trip"]);
     assert.ok(!decodeURIComponent(link.href).includes("测试"));
-    await page.locator("#printRideQR").check();
     if (!phone) {
       async function save(button, name) {
-        const download = page.waitForEvent("download");
-        await button.click();
-        await (await download).saveAs(path.join(folder,name));
+        try {
+          const [download] = await Promise.all([page.waitForEvent("download",{timeout:10000}), button.click({timeout:9000})]);
+          await download.saveAs(path.join(folder,name));
+        } catch(error) {
+          throw Error(`${name}: ${error.message}; ${failures.join("; ")}; ${await page.locator("#postcardStatus").textContent()}`);
+        }
       }
-      await save(page.locator("#saveRideShare"),"share.png");
+      assert.equal(await page.locator("#printRideQR").isChecked(),false);
+      fs.writeFileSync(path.join(folder,"ticket-text.txt"),ticketText);
+      fs.writeFileSync(path.join(folder,"postcard-delivery.txt"),"PASS\n"+link.href+"\n");
       await save(page.locator("#downloadPostcard"),"receipt.png");
       for (const [format,name] of [["ticket","ticket.pdf"],["a4","sheet.pdf"],["svg","card.svg"],["wallpaper","wallpaper.png"]]) {
         await page.locator("#cardExportFormat").selectOption(format);
@@ -78,11 +99,11 @@ async function check({browser,devices,url}, phone, folder) {
       await save(page.locator("#downloadPostcard"),"blue.png");
       await page.locator("#postcardStyle").selectOption("stock-red");
       await save(page.locator("#downloadPostcard"),"red.png");
-      await page.locator("#postcardTrain").fill("OLD123");
-      await page.waitForFunction(()=>!cardRoute && document.getElementById("downloadPostcard").disabled);
-      await page.locator("#postcardStyle").selectOption("stock-receipt");
-      await save(page.locator("#downloadPostcard"),"handwritten.png");
-      assert.ok(await page.locator("#rideShareResult").isHidden());
+      await page.locator("#printRideQR").check();
+      await save(page.locator("#saveRideShare"),"share.png");
+      await save(page.locator("#downloadPostcard"),"share-receipt.png");
+      await page.locator("#cardExportFormat").selectOption("ticket");
+      await save(page.locator("#exportCardFormat"),"share-ticket.pdf");
     }
     const recipient = await browser.newContext({serviceWorkers:"block"});
     try {
@@ -97,6 +118,17 @@ async function check({browser,devices,url}, phone, folder) {
       await view.getByRole("button",{name:"复制本站链接"}).waitFor();
       await view.goto(url+"#"+new URLSearchParams({atlas:"station",name:"陇南"}));
       await view.waitForFunction(()=>document.querySelector("#infoTitle").textContent==="陇南");
+      if (!phone) {
+        // A fresh session also verifies that manual tickets do not depend on a previous ride.
+        await view.evaluate(()=>{setWorkspaceOpen(true);setExperiencePage("postcard");});
+        await view.locator("#postcardStyle").selectOption("stock-receipt");
+        for (const [field,value] of Object.entries({From:"陇南",To:"广元",Date:"2026-11-26",Train:"OLD123"}))
+          await view.locator("#postcard"+field).fill(value);
+        await view.waitForFunction(()=>!cardRoute && !$("downloadPostcard").disabled && $("postcardStatus").textContent.includes("OLD123"));
+        const [file]=await Promise.all([view.waitForEvent("download"),view.locator("#downloadPostcard").click()]);
+        await file.saveAs(path.join(folder,"handwritten.png"));
+        assert.ok(await view.locator("#rideShareResult").isHidden());
+      }
     } finally { await recipient.close(); }
     assert.deepEqual(failures,[]);
     console.log(`${phone?"手机":"桌面"}：D174 陇南至广元，护照记录、独立足迹、票面及分享接收通过。`);

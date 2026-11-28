@@ -59,28 +59,72 @@ struct PostcardMapLayers: OptionSet, Hashable, Sendable {
 }
 
 struct RailwayPostcardTicket: Equatable, Sendable {
-    var ticketNumber = ""
+    static let markOptions = ["学", "惠", "儿", "折", "优"]
+    static let classes = ["二等座", "一等座", "商务座", "特等座", "硬座", "软座", "硬卧", "软卧", "高级软卧", "动卧", "一等卧", "二等卧", "无座"]
+    static let coaches = (1...24).map { String(format: "%02d", $0) }
+    static func seats(for seatClass: String) -> [String] {
+        if seatClass == "无座" { return ["无座"] }
+        if seatClass.contains("卧") {
+            let berths = ["硬卧", "二等卧"].contains(seatClass) ? ["上铺", "中铺", "下铺"] : ["上铺", "下铺"]
+            return (1...40).flatMap { n in berths.map { String(format: "%02d", n) + $0 } }
+        }
+        if ["软座", "硬座"].contains(seatClass) { return (1...128).map { String(format: "%03d", $0) } }
+        let letters = seatClass == "二等座" ? ["A","B","C","D","F"] :
+            (["商务座","特等座"].contains(seatClass) ? ["A","C","F"] : ["A","C","D","F"])
+        return (1...20).flatMap { n in letters.map { String(format: "%02d", n) + $0 } }
+    }
+    mutating func selectClass(_ value: String) {
+        seatClass = value
+        let options = Self.seats(for: value)
+        if !options.contains(seatNumber) { seatNumber = options[0] }
+    }
+    var ticketNumber = "R000000"
     var passengerName = ""
     var identityNumber = ""
     var fare = ""
     var seatClass = "二等座"
     var coachNumber = "01"
-    var seatNumber = "01A号"
+    var seatNumber = "01A"
     var date = ""
     var departureTime = ""
     var route = ""
     var originLatin = ""
     var destinationLatin = ""
     var checkNumber = ""
-    var ticketMark = "成人"
-    var serialNumber = ""
+    var marks: Set<String> = []
+    var customMark = ""
+    var orderedMarks: [String] { Self.markOptions.filter(marks.contains) }
+    var ticketMark: String { (orderedMarks + [customMark]).joined() }
+    var displayedMark: String { ticketMark.isEmpty ? "成人" : ticketMark }
+    var seatLabel: String {
+        seatNumber.isEmpty || seatNumber == "无座" || seatNumber.hasSuffix("铺") || seatNumber.hasSuffix("号")
+            ? seatNumber : seatNumber + "号"
+    }
+    private(set) var linksNumbers = true
+    private var serialPrefix = "ATLAS-"
+    var manualSerial = ""
+    var serialNumber: String {
+        guard linksNumbers else { return manualSerial }
+        let tail = ticketNumber.trimmingCharacters(in: .whitespacesAndNewlines).suffix(7)
+        guard tail.count == 7, tail.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return "" }
+        return serialPrefix + tail
+    }
+    mutating func linkNumbers(_ linked: Bool) {
+        guard linked != linksNumbers else { return }
+        if linked {
+            let number = manualSerial.trimmingCharacters(in: .whitespacesAndNewlines)
+            serialPrefix = number.isEmpty ? "ATLAS-" : (number.count >= 7 ? String(number.dropLast(7)) : number)
+        } else { manualSerial = serialNumber }
+        linksNumbers = linked
+    }
     var notice = "仅供收藏使用"
     var secondNotice = "铁路图鉴祝您旅途愉快"
     var issuer = ""
 
     mutating func randomizeNumbers() {
         ticketNumber = "R\(String(format: "%06d", Int.random(in: 0...999_999)))"
-        serialNumber = "ATLAS-\(String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)))"
+        serialPrefix = "ATLAS-\(String(format: "%03d", Int.random(in: 0...999)))"
+        manualSerial = serialPrefix + ticketNumber
     }
 
     mutating func randomizePassenger() {
@@ -105,9 +149,9 @@ struct RailwayPostcardTicket: Equatable, Sendable {
         value.fare = String(format: "%.2f", Double.random(in: 12...699))
         value.seatClass = ["二等座", "一等座", "软卧", "硬卧"].randomElement() ?? "二等座"
         value.coachNumber = String(format: "%02d", Int.random(in: 1...16))
-        value.seatNumber = "\(String(format: "%02d", Int.random(in: 1...20)))\(["A", "B", "C", "D", "F"].randomElement() ?? "A")号"
+        value.seatNumber = seats(for: value.seatClass).randomElement() ?? "01A"
         value.checkNumber = "\(Int.random(in: 1...9))A\(Int.random(in: 1...9))"
-        value.ticketMark = ["成人", "学惠", "学生"].randomElement() ?? "成人"
+        value.marks = [Set<String>(), ["学","惠"], ["惠"]].randomElement() ?? []
         value.notice = "仅供收藏使用"
         return value
     }
@@ -334,7 +378,7 @@ struct RailwayPostcardView: View {
                         Image(decorative:shareCode, scale:1).interpolation(.none).resizable().frame(width:120,height:120)
                         ShareLink("分享公开车次区间", item:shareURL)
                         if style.usesTicketStock {
-                            Toggle("印在票面上", isOn: $printShareCode)
+                            Toggle("用区间链接替换票面文字码", isOn: $printShareCode)
                         }
                         Button("保存分享码") {
                             do { format = .png; output = PostcardDocument(try format.encode(shareCode)); exporting = true }
@@ -404,7 +448,7 @@ struct RailwayPostcardView: View {
                     Text("可按手填行程导出收藏票。路线图和区间分享码需要匹配铁路径路。").font(.caption).foregroundStyle(.secondary)
                 }
 
-                Text("分享码打开所选乘车区间。姓名、票号、证件号和备注留在本机。纪念票不可乘车或报销。")
+                Text("参考票面的二维码含本票文字和项目网址，姓名按票面显示，证件号脱敏。单独分享区间时仅包含公开行程。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -531,6 +575,18 @@ struct RailwayPostcardView: View {
 struct PostcardTicketEditor: View {
     @Binding var ticket: RailwayPostcardTicket
 
+    private func choices(_ title: String, values: [String], field: Binding<String>, apply: ((String) -> Void)? = nil) -> some View {
+        HStack(spacing: 3) {
+            TextField(title, text: field)
+            Menu {
+                ForEach(values, id: \.self) { value in
+                    Button(value) { if let apply { apply(value) } else { field.wrappedValue = value } }
+                }
+            } label: { Image(systemName: "chevron.down.circle") }
+            .fixedSize().accessibilityLabel("选择\(title)")
+        }
+    }
+
     var body: some View {
         DisclosureGroup("票面字段") {
             HStack {
@@ -540,7 +596,7 @@ struct PostcardTicketEditor: View {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
                 GridRow {
                     Text("票号（样张）")
-                    TextField("A000000", text: $ticket.ticketNumber)
+                    TextField("R000000", text: $ticket.ticketNumber)
                     Text("乘车人姓名")
                     TextField("可留空或自行填写", text: $ticket.passengerName)
                 }
@@ -552,15 +608,15 @@ struct PostcardTicketEditor: View {
                 }
                 GridRow {
                     Text("席别")
-                    TextField("二等座", text: $ticket.seatClass)
-                    Text("票面标记")
-                    TextField("成人 / 学惠", text: $ticket.ticketMark)
+                    choices("席别", values: RailwayPostcardTicket.classes, field: $ticket.seatClass) { ticket.selectClass($0) }
+                    Text("其他标记")
+                    TextField("可留空", text: $ticket.customMark)
                 }
                 GridRow {
                     Text("车厢号")
-                    TextField("01", text: $ticket.coachNumber)
-                    Text("席位号")
-                    TextField("01A号", text: $ticket.seatNumber)
+                    choices("车厢", values: RailwayPostcardTicket.coaches, field: $ticket.coachNumber)
+                    Text("座位或铺位")
+                    choices("座位或铺位", values: RailwayPostcardTicket.seats(for: ticket.seatClass), field: $ticket.seatNumber)
                 }
                 GridRow {
                     Text("票面日期")
@@ -582,7 +638,9 @@ struct PostcardTicketEditor: View {
                 }
                 GridRow {
                     Text("底部样张流水号")
-                    TextField("ATLAS-SAMPLE", text: $ticket.serialNumber)
+                    if ticket.linksNumbers {
+                        Text(ticket.serialNumber.isEmpty ? "待填七位上票号" : ticket.serialNumber).textSelection(.enabled)
+                    } else { TextField("ATLAS-", text: $ticket.manualSerial) }
                     Text("提示文字")
                     TextField("仅供收藏使用", text: $ticket.notice)
                 }
@@ -596,6 +654,16 @@ struct PostcardTicketEditor: View {
             .textFieldStyle(.roundedBorder)
             .font(.subheadline)
 
+            Toggle("下票号末七位跟随上票号", isOn: Binding(get: { ticket.linksNumbers }, set: { ticket.linkNumbers($0) }))
+            LabeledContent("票面标记（可多选）") {
+                HStack(spacing: 5) {
+                    ForEach(RailwayPostcardTicket.markOptions, id: \.self) { mark in
+                        Toggle(mark, isOn: Binding(get: { ticket.marks.contains(mark) }, set: { selected in
+                            if selected { ticket.marks.insert(mark) } else { ticket.marks.remove(mark) }
+                        })).toggleStyle(.button)
+                    }
+                }
+            }
             Text("票面字段仅用于本机制作。建议直接填写脱敏证件号。")
                 .font(.caption)
                 .foregroundStyle(.secondary)

@@ -1,6 +1,25 @@
 import RailwayCore
 import SwiftUI
 
+extension RailwayPostcardTicket {
+    func qrText(for journey: RailJourney, receipt: Bool) -> String {
+        let fields = [
+            ("车次", journey.train), ("出发站", journey.from), ("到达站", journey.to),
+            ("乘车日期", date.isEmpty ? journey.date : date), ("发车时间", departureTime.isEmpty ? journey.departure : departureTime),
+            ("席别", seatClass), ("车厢", coachNumber), ("席位", seatLabel), ("票价", fare),
+            ("标记", displayedMark), ("检票", checkNumber), ("上票号", ticketNumber), ("下票号", serialNumber),
+            ("乘车人", passengerName), ("证件", TicketText.maskedIdentityNumber(identityNumber, placeholder:"")),
+            ("发售处", issuer), ("出发站拼音", originLatin), ("到达站拼音", destinationLatin),
+            ("说明", notice), ("补充", receipt ? secondNotice : "")
+        ]
+        let rows = fields.compactMap { key, raw -> String? in
+            let value = raw.split(whereSeparator: \.isNewline).joined(separator:" ").trimmingCharacters(in:.whitespaces)
+            return value.isEmpty ? nil : "\(key)：\(value)"
+        }
+        return (["铁路图鉴 · 收藏样张"] + rows + ["https://wongary.github.io/railway-atlas"]).joined(separator:"\n")
+    }
+}
+
 struct ReferenceTicketFace: View {
     let blue: Bool
     let receipt: Bool
@@ -65,15 +84,21 @@ struct ReferenceTicketFace: View {
             label(journey.train,253,89,134,30,.center,digits:true)
             Path { p in p.move(to:.init(x:260,y:98));p.addLine(to:.init(x:380,y:98));p.addLine(to:.init(x:372,y:93)) }.stroke(ink,lineWidth:1.6)
             label("\(dateText) \(time) 开",26,155,365,23)
-            label("\(ticket.coachNumber)车 \(ticket.seatNumber)\(ticket.seatNumber.hasSuffix("号") ? "" : "号")",380,155,202,22,.center)
+            label("\(ticket.coachNumber)车 \(ticket.seatLabel)",380,155,202,22,.center)
             label("¥ \(TicketText.displayed(ticket.fare,placeholder:"—")) 元",26,192,195,24)
-            if receipt && (1...3).contains(ticket.ticketMark.count) && ticket.ticketMark.allSatisfy({ "学惠儿折优".contains($0) }) {
+            if receipt {
+                let diameter: CGFloat = ticket.marks.count > 3 || !ticket.customMark.isEmpty ? 19 : 24
+                let visibleMarks = ticket.orderedMarks.isEmpty && ticket.customMark.isEmpty ? ["成人"] : ticket.orderedMarks
                 HStack(spacing:2) {
-                    ForEach(Array(ticket.ticketMark.enumerated()), id:\.offset) { _, mark in
-                        Text(String(mark)).font(TicketTypography.chinese(.redReplica,size:18))
-                            .foregroundStyle(ink).frame(width:24,height:24).overlay(Circle().stroke(ink,lineWidth:1))
+                    ForEach(visibleMarks, id:\.self) { mark in
+                        Text(mark).font(TicketTypography.chinese(.redReplica,size:diameter-5))
+                            .frame(width:diameter,height:diameter).overlay(Circle().stroke(ink,lineWidth:1))
                     }
-                }.position(x:320,y:182)
+                    if !ticket.customMark.isEmpty {
+                        Text(verbatim: ticket.customMark).font(TicketTypography.chinese(.redReplica,size:16))
+                            .lineLimit(1).minimumScaleFactor(0.5)
+                    }
+                }.foregroundStyle(ink).frame(width:158).position(x:310,y:182)
             } else {
                 label(ticket.ticketMark,260,192,120,19,.center)
             }
@@ -90,16 +115,14 @@ struct ReferenceTicketFace: View {
             Rectangle().stroke(tint,style:.init(lineWidth:1,dash:[4,3])).frame(width:420,height:52).position(x:242,y:333)
             label(receipt ? ticket.notice : journey.from+" → "+journey.to,38,330,408,15,.center)
             label(receipt ? ticket.secondNotice : "纪念样张 · 不可乘车或报销",38,351,408,16,.center)
-            if let shareCode {
-                Image(decorative:shareCode,scale:1).interpolation(.none).resizable()
-                    .frame(width:111,height:111).position(x:547.5,y:300.5)
+            if let code = shareCode ?? PostcardRouteShare.ticketCode(ticket.qrText(for: journey, receipt: receipt)) {
+                Image(decorative:code,scale:1).interpolation(.none).resizable()
+                    .frame(width:134,height:134).position(x:547.5,y:295)
             } else {
-                Rectangle().stroke(tint,lineWidth:2).frame(width:77,height:77).position(x:549,y:298)
-                label("铁路",514,292,70,21,.center,tint)
-                label("纪念",514,321,70,21,.center,tint)
+                label("文字过长，无法编码",478,304,137,13,.center)
             }
             tint.opacity(0.38).frame(width:640,height:34).position(x:320,y:387)
-            label(TicketText.displayed(ticket.serialNumber,placeholder:"ATLAS-SAMPLE"),27,394,315,16,.leading,digits:true)
+            label(ticket.serialNumber,27,394,315,16,.leading,digits:true)
             label(TicketText.displayed(ticket.issuer,placeholder:receipt ? journey.from+" · 收藏" : "铁路图鉴"),354,394,260,16,receipt ? .leading : .trailing)
         }
         .frame(width:640,height:404)

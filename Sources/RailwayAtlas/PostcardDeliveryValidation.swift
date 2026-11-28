@@ -39,21 +39,32 @@ enum PostcardDeliveryValidation {
               route.legs.count == 1 else { throw DataError.invalid("日期和区间不匹配") }
         let w = 1395, h = 880
         var ticket = RailwayPostcardTicket.randomSample(for:journey)
-        ticket.ticketNumber = "R012345"; ticket.serialNumber = "ATLAS-0123456789"
+        ticket.ticketNumber = "R012345"
+        guard ticket.serialNumber.hasSuffix("R012345") else { throw DataError.invalid("随机票号未联动") }
+        ticket.linkNumbers(false); ticket.manualSerial = "ATLAS-971Q001002"; ticket.ticketNumber = "A000007"
+        guard ticket.serialNumber == "ATLAS-971Q001002" else { throw DataError.invalid("手填下票号被覆盖") }
+        ticket.linkNumbers(true)
+        guard ticket.serialNumber == "ATLAS-971A000007" else { throw DataError.invalid("下票号前缀或末七位错误") }
+        ticket.selectClass("硬卧"); ticket.seatNumber = "03下铺"; ticket.coachNumber = "07"
         ticket.passengerName = "样张旅客"; ticket.identityNumber = "RA99123456780027"
-        ticket.checkNumber = "7、8"; ticket.ticketMark = "学惠"; ticket.fare = "68.50"
+        ticket.checkNumber = "7、8"; ticket.marks = ["惠","学"]; ticket.customMark = ""; ticket.fare = "68.50"
         ticket.notice = "陇南至广元"; ticket.secondNotice = "留作旅途纪念"; ticket.issuer = "陇南 · 收藏"
         guard TicketText.maskedIdentityNumber(ticket.identityNumber, placeholder:"") == "RA99****0027"
         else { throw DataError.invalid("票面证件号脱敏有误") }
+        let text = ticket.qrText(for: journey, receipt:true)
+        guard ["席位：03下铺","标记：学惠","下票号：ATLAS-971A000007","证件：RA99****0027"].allSatisfy(text.contains),
+              text.hasSuffix("https://wongary.github.io/railway-atlas"), !text.contains(ticket.identityNumber), !text.contains(journey.note)
+        else { throw DataError.invalid("票面文字码有误") }
+        try Data(text.utf8).write(to:directory.appendingPathComponent("ticket-text.txt"))
         for style in [PostcardStyle.stockRed, .stockBlue, .stockReceipt] {
             let renderer = ImageRenderer(content:TicketPostcardArt(style:style, journey:journey,
                 caption:"",legs:route.legs,stations:route.stations,ticket:ticket,
-                shareCode:style == .stockReceipt ? image : nil).environment(\.colorScheme,.light))
+                shareCode:nil).environment(\.colorScheme,.light))
             renderer.scale = 2
             guard let source = renderer.cgImage, let crop = source.cropping(to:.init(x:(source.width-w)/2,y:0,width:w,height:h))
             else { throw DataError.invalid("参考票面渲染失败") }
             #if !targetEnvironment(simulator)
-            if style == .stockReceipt { try checkScan(crop, expected:share, label:"票面二维码") }
+            if style == .stockReceipt { try checkScan(crop, expected:text, label:"票面文字码") }
             #endif
             for format in PostcardOutput.allCases {
                 let data = try format.encode(crop)
@@ -66,10 +77,13 @@ enum PostcardDeliveryValidation {
     }
 
     private static func checkScan(_ image: CGImage, expected: URL, label: String) throws {
+        try checkScan(image, expected:expected.absoluteString, label:label)
+    }
+    private static func checkScan(_ image: CGImage, expected: String, label: String) throws {
         let request = VNDetectBarcodesRequest()
         request.symbologies = [.qr]
         try VNImageRequestHandler(cgImage:image).perform([request])
-        guard request.results?.contains(where:{ $0.payloadStringValue == expected.absoluteString }) == true
+        guard request.results?.contains(where:{ $0.payloadStringValue == expected }) == true
         else { throw DataError.invalid("\(label)未能读回原行程") }
     }
 }

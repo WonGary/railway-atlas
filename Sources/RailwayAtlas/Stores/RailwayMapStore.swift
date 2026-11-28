@@ -191,8 +191,9 @@ final class RailwayMapStore: ObservableObject {
         if lineFocus?.directory != true || lineFocus?.title != title || lineFocus?.stopNames != stops ||
             (owner != nil && lineFocus?.inspectionOwner != owner) {
             stationBoardPins = pins
-            lineFocus = MapLineFocus(title: title, trackName: title, stopNames: stops,
-                                     paths: paths, directory: true, inspectionOwner: owner,
+            let physical = MapContextFiles.physicalLines.first { $0.value.title == title }
+            lineFocus = MapLineFocus(title: title, trackName: physical?.key ?? title, stopNames: stops,
+                                     paths: paths, pathColor: physical?.value.color, directory: true, inspectionOwner: owner,
                                      inspectionDirectory: inspection, inspectionSummary: inspection.flatMap { drawing?.note(for: $0) })
             labelRevision += 1
         }
@@ -508,12 +509,21 @@ final class RailwayMapStore: ObservableObject {
                 } else {
                     let keys = Set(routes.map(\.visibilityKey))
                     let name = line.tags["name:zh-Hans"] ?? line.tags["name:zh"] ?? line.tags["name"]
+                    let record = line.isUrbanTransit ? nil : name.flatMap(MapContextFiles.directoryLine(for:))
+                    let stops = Set(record?.stops.map(\.name) ?? [])
+                    let color = line.category == .unknown ? name.flatMap { MapContextFiles.physicalLines[$0]?.color }
+                        : appearance(line).focusStrokes(zoom: displayZoom, settings: renderSettings).first?.color
                     let focus = MapLineFocus(title: item.name, featureID: line.id,
                         routeKey: keys.count == 1 ? keys.first : nil,
-                        trackName: name, paths: name.map { MapContextFiles.parts($0) } ?? [])
+                        trackName: name, stopNames: stops, paths: name.map { MapContextFiles.parts($0) } ?? [],
+                        pathColor: color, inspectionDirectory: record)
+                    if let record {
+                        stationBoardPins = record.stops.compactMap { NationalDirectoryPins.byName[$0.name] }
+                        rebuildVisible()
+                    }
                     lineFocus = focus
                     let members = activeLines.filter(focus.includes)
-                    fitLine(focus.paths.flatMap { $0 } + members.flatMap(\.coordinates))
+                    fitLine(focus.paths.flatMap { $0 } + members.flatMap(\.coordinates) + stationBoardPins.map(\.coordinate))
                 }
                 labelRevision += 1
             } else if let id = selection?.id, let station = station(withID: id) {

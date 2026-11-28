@@ -165,7 +165,7 @@
             <details class="postcard-fields" open>
               <summary>票面字段（可手填或填充空白样张）</summary>
               <div class="two-fields">
-                <label>票号<input id="postcardTicketNo" type="text" placeholder="SAMPLE-"></label>
+                <label>上票号<input id="postcardTicketNo" type="text" value="R000000"></label>
                 <label>旅客<input id="postcardPassenger" type="text" placeholder="旅客姓名或样张姓名"></label>
               </div>
               <div class="two-fields">
@@ -177,24 +177,18 @@
                 <label>到达时间<input id="postcardArrival" type="text" placeholder="12:30"></label>
               </div>
               <div class="two-fields">
-                <label>车厢号<input id="postcardCar" type="text" placeholder="01"></label>
-                <label>座位号<input id="postcardSeat" type="text" placeholder="01A"></label>
+                <label>车厢号<select id="postcardCar"></select><input id="postcardCarOther" aria-label="自填车厢" hidden></label>
+                <label>座位或铺位<select id="postcardSeat"></select><input id="postcardSeatOther" aria-label="自填座位或铺位" hidden></label>
               </div>
               <div class="two-fields">
                 <label>席别
-                  <select id="postcardSeatClass">
-                    <option value="">自动生成</option>
-                    <option>二等座</option>
-                    <option>一等座</option>
-                    <option>商务座</option>
-                    <option>硬卧</option>
-                    <option>软卧</option>
-                  </select>
+                  <select id="postcardSeatClass"></select><input id="postcardSeatClassOther" aria-label="自填席别" hidden>
                 </label>
                 <label>检票信息<input id="postcardGate" type="text" placeholder="检票：样张"></label>
               </div>
+              <fieldset id="postcardMarks" class="ticket-marks"><legend>票面标记（可多选）</legend></fieldset>
               <div class="two-fields">
-                <label>票面标记<input id="postcardMark" type="text" placeholder="学惠 / 样张"></label>
+                <label>其他标记<input id="postcardMark" type="text" placeholder="可留空"></label>
                 <label>售票处<input id="postcardIssuer" type="text" placeholder="铁路图鉴·纪念样张"></label>
               </div>
               <div class="two-fields">
@@ -202,7 +196,8 @@
                 <label>到达站拼音<input id="postcardToLatin" type="text" placeholder="可留空"></label>
               </div>
               <label>径路说明<input id="postcardRoute" type="text" placeholder="可留空，自动使用径路或站点摘要"></label>
-              <label>底部编号<input id="postcardBottomNo" type="text" placeholder="SAMPLE-"></label>
+              <label class="toggle-row"><input id="linkTicketNumbers" type="checkbox" checked>下票号末七位跟随上票号</label>
+              <label>下票号<input id="postcardBottomNo" type="text" value="ATLAS-R000000" readonly></label>
               <label>票面提示<input id="postcardNotice" type="text" placeholder="纪念样张 · 不可乘车或报销"></label>
               <label>补充说明<input id="postcardNotice2" type="text" placeholder="仅供收藏，未生成真实官方信息"></label>
               <label>水印文字<input id="postcardWatermark" type="text" placeholder="纪念图 / SAMPLE"></label>
@@ -230,6 +225,7 @@
               </select>
             </label>
             <canvas id="postcardPreview" class="postcard-preview" width="1280" height="720"></canvas>
+            <p id="ticketQRNote" class="panel-note">票面二维码含这张票的文字和项目网址。扫码可读票面姓名和脱敏证件号。</p>
             <p id="postcardStatus" role="status" class="panel-note"></p>
             <p id="manualReceiptNote" class="panel-note" hidden>这张收藏票使用手填行程，路线图和区间分享码需要匹配铁路径路。</p>
             <button id="downloadPostcard" class="primary-button wide-button">导出 PNG 明信片</button>
@@ -244,8 +240,8 @@
                 <a id="rideShareLink" target="_blank" rel="noopener noreferrer">打开公开车次区间</a>
                 <button id="copyRideShare" type="button" class="text-button">复制路线链接</button>
                 <button id="saveRideShare" type="button" class="text-button">保存分享码</button>
-                <label><input id="printRideQR" type="checkbox">在参考票面上印区间分享码</label>
-                <p class="panel-note">扫码可查看车次、乘车日期与上下车站。姓名、票号和备注保存在本机。</p>
+                <label><input id="printRideQR" type="checkbox">用公开区间链接替换票面文字码</label>
+                <p class="panel-note">区间链接只分享车次、乘车日期与上下车站。</p>
               </div>
               <p id="cardExportStatus" class="panel-note" role="status"></p>
             </details>

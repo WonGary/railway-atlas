@@ -120,15 +120,27 @@ enum PostcardRouteShare {
     }
 
     static func qr(_ url: URL) -> CGImage? {
+        qr(text: url.absoluteString)
+    }
+
+    static func qr(text: String) -> CGImage? {
         guard let filter = CIFilter(name:"CIQRCodeGenerator") else { return nil }
-        filter.setValue(Data(url.absoluteString.utf8), forKey:"inputMessage")
+        filter.setValue(Data(text.utf8), forKey:"inputMessage")
         filter.setValue("M", forKey:"inputCorrectionLevel")
         guard let code = filter.outputImage else { return nil }
         let quiet = code.extent.insetBy(dx:-4,dy:-4)
         let white = CIImage(color:CIColor(red:1,green:1,blue:1)).cropped(to:quiet)
         let image = code.composited(over:white).transformed(by:CGAffineTransform(scaleX:6,y:6))
         // A small, one-off bitmap also has to render on a headless simulator.
-        let context = CIContext(options:[.useSoftwareRenderer:true])
         return context.createCGImage(image, from:image.extent, format:.RGBA8, colorSpace:CGColorSpaceCreateDeviceRGB())
+    }
+
+    private static let context = CIContext(options:[.useSoftwareRenderer:true])
+    @MainActor private static var lastTicketCode: (text: String, image: CGImage?)?
+    @MainActor static func ticketCode(_ text: String) -> CGImage? {
+        if let cached = lastTicketCode, cached.text == text { return cached.image }
+        let image = qr(text: text)
+        lastTicketCode = (text, image)
+        return image
     }
 }

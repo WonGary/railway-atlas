@@ -1978,6 +1978,7 @@ function setupPanels() {
   $("exportPassport").addEventListener("click", exportPassportJSON);
   $("exportPassportCSV").addEventListener("click", exportPassportCSV);
   $("downloadPostcard").addEventListener("click", downloadPostcard);
+  RailwayTicketFace.setupEditor(drawPostcard);
   $("postcardRandomize").addEventListener("click", () => {
     globalThis.RailwayTicketFace?.randomizeFields?.({ onlyEmpty: true });
     drawPostcard();
@@ -1996,7 +1997,7 @@ function setupPanels() {
   for (const id of [
     "postcardTicketNo","postcardPassenger","postcardIdNo","postcardPrice",
     "postcardDeparture","postcardArrival","postcardCar","postcardSeat",
-    "postcardSeatClass","postcardGate","postcardMark","postcardIssuer",
+    "postcardSeatClass","postcardSeatClassOther","postcardSeatOther","postcardCarOther","postcardGate","postcardMark","postcardIssuer",
     "postcardFromLatin","postcardToLatin","postcardBottomNo","postcardNotice",
     "postcardNotice2","postcardWatermark","postcardCaption","postcardStyle"
   ]) {
@@ -2571,6 +2572,7 @@ function drawPostcard() {
   const canvas = $("postcardPreview");
   if (!canvas) return;
   const style = $("postcardStyle").value;
+  $("ticketQRNote").hidden = !style.startsWith("stock-") || $("printRideQR").checked;
   $("downloadPostcard").disabled = !canExportPostcard();
   $("manualReceiptNote").hidden = Boolean(cardRoute?.geometryAvailable) || !canExportPostcard();
   const height = style.startsWith("stock-") ? 404 : 360;

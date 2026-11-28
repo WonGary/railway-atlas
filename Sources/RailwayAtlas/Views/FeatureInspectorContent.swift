@@ -204,6 +204,11 @@ struct FeatureInspectorContent: View {
                     !(model.interchange?.documentedRoutes ?? model.routes).contains { $0.id == d.id }
                 }) { direction in focusButton(direction.route, compact: false) }
             }
+            if !model.isStation, let focus = store.lineFocus, focus.featureID == item.id,
+               let line = focus.inspectionDirectory {
+                FeatureInspectorText(value: line.title, font: .subheadline.weight(.semibold))
+                InspectionStationSequence(line: line, map: store)
+            }
             if let group = model.interchange {
                 ForEach(group.documentedRoutes, id: \.visibilityKey) { route in
                     focusButton(route, compact: true)
@@ -226,7 +231,8 @@ struct FeatureInspectorContent: View {
                     FeatureInspectorText(value: color.hex, font: .caption.monospaced())
                         .textSelection(.enabled)
                 }
-            } else if store.directions.byStop[model.item.osmReference ?? ""] == nil {
+            } else if store.directions.byStop[model.item.osmReference ?? ""] == nil &&
+                        (model.isStation || store.lineFocus?.inspectionDirectory == nil) {
                 FeatureInspectorText(value: "未提供线路记录", font: .caption)
                     .foregroundStyle(.secondary)
             }

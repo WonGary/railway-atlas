@@ -11,6 +11,8 @@ guard lines.count == 2, lines[0] == "PASS" else { throw TicketCheck.input }
 let expected = String(lines[1])
 
 func scan(_ image: CGImage, filename: String) throws {
+    let expected = filename.hasPrefix("share-") || filename == "share.png" ? expected :
+        try String(contentsOf:folder.appendingPathComponent("ticket-text.txt"),encoding:.utf8)
     let request = VNDetectBarcodesRequest()
     request.symbologies = [.qr]
     try VNImageRequestHandler(cgImage: image).perform([request])
