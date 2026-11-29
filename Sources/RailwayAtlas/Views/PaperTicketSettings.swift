@@ -3,19 +3,40 @@ import SwiftUI
 
 enum PaperCatalog {
     typealias Loops = [[[Double]]]
-    static func load<T: Decodable>(_ name: String, fallback: T) -> T {
-        var url = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "Resources")
-            ?? Bundle.main.url(forResource: name, withExtension: "json")
+    private static func resourceURL(_ name: String, extension ext: String) -> URL? {
+        var url = Bundle.main.url(forResource: name, withExtension: ext, subdirectory: "Resources")
+            ?? Bundle.main.url(forResource: name, withExtension: ext)
         #if SWIFT_PACKAGE
-        if url == nil { url = Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Resources") }
+        if url == nil { url = Bundle.module.url(forResource: name, withExtension: ext, subdirectory: "Resources") }
         #endif
-        guard let url, let data = try? Data(contentsOf: url),
+        return url
+    }
+    static let registerTicketFaces: Void = {
+        for name in ["AtlasTicketSong", "AtlasTicketHei"] {
+            if let url = resourceURL(name, extension: "otf") {
+                CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+            }
+        }
+    }()
+    static func load<T: Decodable>(_ name: String, fallback: T) -> T {
+        guard let url = resourceURL(name, extension: "json"), let data = try? Data(contentsOf: url),
               let result = try? JSONDecoder().decode(T.self, from: data) else { return fallback }
         return result
     }
     static let seats: [[String]] = load("ticket-seats", fallback: [])
     static let codes: [String:String] = load("ticket-seat-codes", fallback: [:])
     static let digits: [String: [String: Loops]] = load("ticket-digits", fallback: [:])
+    struct DigitMetrics: Decodable {
+        let scale, baseline: CGFloat
+        let advance, origin: [CGFloat]
+    }
+    struct PrintSettings: Decodable {
+        let tracking: [String:CGFloat]
+        let serialWidth, seatLetterSize: CGFloat
+        let families: [String:[String]]
+    }
+    static let metrics: [String:DigitMetrics] = load("ticket-digit-metrics", fallback: [:])
+    static let print = load("ticket-print", fallback: PrintSettings(tracking: [:], serialWidth:1, seatLetterSize:1, families: [:]))
     static let printStationCodes: [String: [String]] = {
         struct Index: Decodable { let stations: [String: [String]] }
         guard let url = Bundle.main.resourceURL?.appendingPathComponent("station-directory/print-station-codes.json"),
@@ -63,30 +84,35 @@ struct PaperType: Codable, Equatable {
     var family = "classic"
     var customFont = ""
     var overrides: [String:PaperCatalog.Loops] = [:]
-    static let families = [("classic","经典中宋"),("song","宋体"),("hei","黑体"),("kai","楷体"),
+    static let families = [("classic","按纸票分配（站名黑体，正文中宋）"),("song","宋体"),("hei","黑体"),("kai","楷体"),
                            ("core","Core Sans DS（本机字体）"),("custom","自填本机字体名称")]
     static func read(_ data: Data) -> Self { (try? JSONDecoder().decode(Self.self,from:data)) ?? Self() }
     func loops(_ group: String, _ digit: String) -> PaperCatalog.Loops {
         overrides[group+digit] ?? PaperCatalog.digits[group]?[digit] ?? []
     }
-    func font(_ size: CGFloat) -> Font {
-        let names: [String]
-        switch family {
-        case "hei": names = ["SimHei","PingFangSC-Medium"]
-        case "kai": names = ["STKaiti","KaitiSC-Regular"]
-        case "core": names = ["CoreSansDS35Regular","Core Sans DS 35 Regular","PingFangSC-Regular"]
-        case "custom": names = [customFont]
-        case "song": names = ["Songti SC","STSongti-SC-Regular"]
-        default: names = ["STZhongsong","Songti SC","STSongti-SC-Regular"]
+    func printFont(_ size: CGFloat, role: String = "body") -> CTFont {
+        _ = PaperCatalog.registerTicketFaces
+        let key: String
+        switch role {
+        case "station" where family == "classic": key = "station"
+        case "station", "body": key = family
+        case "train": key = "times"
+        default: key = role
         }
+        let choices = PaperCatalog.print.families
+        let names = key == "custom" ? [customFont] + (choices["classic"] ?? []) : choices[key] ?? []
         for name in names where !name.isEmpty {
             let f = CTFontCreateWithName(name as CFString,size,nil)
             let aliases = [CTFontCopyPostScriptName(f),CTFontCopyFamilyName(f),CTFontCopyFullName(f)].map { $0 as String }
             if aliases.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
-                return .custom(aliases[0],fixedSize:size)
+                return f
             }
         }
-        return .system(size:size,design:family == "hei" || family == "core" ? .default : .serif)
+        let systemName = ["station","hei","core","punctuation"].contains(key) ? "PingFangSC-Regular" : "STSongti-SC-Regular"
+        return CTFontCreateWithName(systemName as CFString,size,nil)
+    }
+    func font(_ size: CGFloat) -> Font {
+        .custom(CTFontCopyPostScriptName(printFont(size)) as String, fixedSize:size)
     }
     static func path(_ loops: PaperCatalog.Loops) -> Path {
         Path { path in
@@ -165,38 +191,97 @@ struct PaperTypeSettings: View {
     }
 }
 
+struct PaperSpan {
+    var text: String
+    var role = "body"
+    var factor: CGFloat = 1
+    var rise: CGFloat = 0
+    var field = ""
+    var gap: CGFloat = 0
+    init(_ text: String, role: String = "body", factor: CGFloat = 1, rise: CGFloat = 0, field: String = "", gap: CGFloat = 0) {
+        self.text = text; self.role = role; self.factor = factor; self.rise = rise; self.field = field; self.gap = gap
+    }
+    static func unit(_ text: String) -> Self { Self(text, factor:0.59, rise:0.16, gap:0.07) }
+}
+
 struct PaperInkText: View {
-    let text: String
+    let spans: [PaperSpan]
     let size: CGFloat
     let alignment: Alignment
     let colour: Color
     let type: PaperType
-    var group = "body"
-    var latinFace: String?
     var body: some View {
-        Canvas { ctx,box in
-            let digits = Set("0123456789")
-            let scale = size * 0.76/100
-            let font = latinFace.map { Font.custom($0,fixedSize:size) } ?? type.font(size)
-            let chars=Array(text)
-            let runs=chars.map { ctx.resolve(Text(verbatim:String($0)).font(font).foregroundStyle(colour)) }
-            let widths=zip(chars,runs).map { c,r in digits.contains(c) ? scale*80 : r.measure(in:CGSize(width:1000,height:1000)).width }
-            let width=widths.reduce(0,+), squeeze=min(1,box.width/max(1,width))
-            let left=alignment == .center ? (box.width-width*squeeze)/2 : alignment == .trailing ? box.width-width*squeeze : 0
-            ctx.translateBy(x:left,y:0);ctx.scaleBy(x:squeeze,y:1)
-            let baseline=box.height/2+size*0.34
-            for i in chars.indices {
-                let loops = digits.contains(chars[i]) ? type.loops(group,String(chars[i])) : []
-                if !loops.isEmpty {
-                    var digitContext=ctx
-                    digitContext.translateBy(x:0,y:baseline-100*scale);digitContext.scaleBy(x:scale,y:scale)
-                    digitContext.fill(PaperType.path(loops),with:.color(colour),style:.init(eoFill:true))
-                } else {
-                    let reference=runs[i].firstBaseline(in:.init(width:1000,height:1000))
-                    ctx.draw(runs[i],at:.init(x:0,y:baseline-reference),anchor:.topLeading)
+        Canvas { graphics, box in
+            var glyphs: [(CGPoint, CTLine?, CGPath?, CGFloat, CGFloat)] = []
+            var width: CGFloat = 0
+            for span in spans where !span.text.isEmpty {
+                let em = size * span.factor
+                let group = span.role == "train" ? "train" : "body"
+                let metrics = PaperCatalog.metrics[group]
+                let track = (PaperCatalog.print.tracking[span.field] ?? 0) * em
+                let font = type.printFont(em, role:span.role)
+                let widthScale = span.field == "serialNumber" ? PaperCatalog.print.serialWidth : 1
+                var punctuationFont: CTFont?
+                let y = -span.rise * size
+                width += span.gap * size
+                for (index, char) in span.text.enumerated() {
+                    if index > 0 { width += track }
+                    let text = String(char)
+                    if let n = char.asciiValue, (48...57).contains(n),
+                       let m = metrics, m.advance.count == 10, m.origin.count == 10,
+                       span.role == "body" || span.role == "train" || type.overrides[group+text] != nil {
+                        let digit = Int(n-48), loops = type.loops(group,text)
+                        if !loops.isEmpty {
+                            let vectorSlot = em*m.advance[digit]
+                            var slot = vectorSlot
+                            if span.role != "body" && span.role != "train" {
+                                let line = CTLineCreateWithAttributedString(NSAttributedString(string:text,
+                                    attributes:[.init(kCTFontAttributeName as String):font]))
+                                slot = CGFloat(CTLineGetTypographicBounds(line,nil,nil,nil))
+                            }
+                            let sx = widthScale * slot/vectorSlot
+                            glyphs.append((CGPoint(x:width + em*m.origin[digit]*sx, y:y + em*m.baseline),
+                                           nil, PaperType.path(loops).cgPath, em*m.scale, sx))
+                            width += slot*widthScale
+                            continue
+                        }
+                    }
+                    let punct = !span.field.isEmpty && ".:".contains(char)
+                    if punct && punctuationFont == nil { punctuationFont = type.printFont(em, role:"punctuation") }
+                    let seatLetter = span.field == "seat" && char.isASCII && char.isLetter
+                    let letterFont = seatLetter ? CTFontCreateCopyWithAttributes(font,em*PaperCatalog.print.seatLetterSize,nil,nil) : font
+                    let line = CTLineCreateWithAttributedString(NSAttributedString(string:text, attributes:[
+                        .init(kCTFontAttributeName as String): punct ? punctuationFont ?? font : letterFont,
+                        .init(kCTForegroundColorFromContextAttributeName as String): true
+                    ]))
+                    let natural = CGFloat(CTLineGetTypographicBounds(line,nil,nil,nil))
+                    let slot = punct ? (metrics?.advance.first.map { $0*em } ?? natural) : natural
+                    glyphs.append((CGPoint(x:width + (slot-natural)*widthScale/2,y:y),line,nil,1,widthScale))
+                    width += slot*widthScale
                 }
-                ctx.translateBy(x:widths[i],y:0)
             }
-        }.accessibilityLabel(text)
+            let squeeze = min(1,box.width/max(1,width))
+            let remainder = box.width - width*squeeze
+            let left = alignment == .center ? remainder/2 : alignment == .trailing ? remainder : 0
+            graphics.withCGContext { cg in
+                cg.translateBy(x:left,y:size)
+                cg.scaleBy(x:squeeze,y:1)
+                cg.setFillColor(colour.resolve(in:EnvironmentValues()).cgColor)
+                for (point,line,path,scale,widthScale) in glyphs {
+                    cg.saveGState()
+                    cg.translateBy(x:point.x,y:point.y)
+                    cg.scaleBy(x:widthScale,y:1)
+                    if let path {
+                        cg.scaleBy(x:scale,y:scale)
+                        cg.addPath(path); cg.fillPath(using:.evenOdd)
+                    } else if let line {
+                        cg.scaleBy(x:1,y:-1)
+                        cg.textMatrix = .identity; cg.textPosition = .zero
+                        CTLineDraw(line,cg)
+                    }
+                    cg.restoreGState()
+                }
+            }
+        }.accessibilityLabel(spans.map(\.text).joined())
     }
 }

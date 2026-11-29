@@ -2021,7 +2021,10 @@ function setExperiencePage(page) {
   document.querySelectorAll(".experience-tab").forEach(tab => tab.classList.toggle("selected", tab.dataset.experience === page));
   document.querySelectorAll(".experience-page").forEach(panel => { panel.hidden = panel.dataset.experiencePage !== page; });
   if (page === "passport") renderPassport();
-  if (page === "postcard") void refreshPostcard();
+  if (page === "postcard") {
+    void refreshPostcard();
+    void PaperTicket.readyFonts().then(drawPostcard);
+  }
   if (page === "quiz" && !state.quiz) nextQuiz();
   syncConstructionHistory();
 }
@@ -2604,7 +2607,8 @@ function cardMapCredit() {
   return `${CardMap.hasContours?"天地图 / 干旱区生态与资源科学数据中心 · ":""}Natural Earth · Jeremy Gao / © OpenStreetMap contributors`;
 }
 
-function downloadPostcard() {
+async function downloadPostcard() {
+  if ($("postcardStyle").value.startsWith("stock-")) await PaperTicket.readyFonts();
   if (!canExportPostcard()) return;
   drawPostcard();
   $("postcardPreview").toBlob(blob => {

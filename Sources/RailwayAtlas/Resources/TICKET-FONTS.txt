@@ -5,6 +5,15 @@ b79649355d2541e0746e454efdca521e9adac04c 的 README 允许分发这款字体。
 票面布局参照 https://github.com/Xulostinty/make_ticket 。感谢作者。
 Core Sans DS、华文中宋、黑体、Times New Roman 和 Cambria 使用本机字体。
 
+未安装华文中宋或黑体时，纸票使用随包的 AtlasTicketSong 和 AtlasTicketHei。
+两者是 Noto Serif SC Medium 和 Noto Sans SC Regular 的简体字子集。
+来源 https://github.com/notofonts/noto-cjk/tree/f8d157532fbfaeda587e826d4cd5b21a49186f7c
+Serif/SubsetOTF/SC/NotoSerifSC-Medium.otf
+Sans/SubsetOTF/SC/NotoSansSC-Regular.otf
+Noto Serif SC Medium: © 2017–2024 Adobe (http://www.adobe.com/).
+Noto Sans SC Regular: © 2014–2021 Adobe (http://www.adobe.com/).
+两款字体均采用下列 SIL Open Font License 1.1。
+
 车次数字为铁路图鉴使用的轮廓，取自 Liberation Serif。其许可如下。
 https://github.com/liberationfonts/liberation-fonts
 

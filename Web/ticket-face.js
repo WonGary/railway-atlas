@@ -1420,17 +1420,14 @@
     paper.addColorStop(1, blue ? "#bbdce0" : "#edc4bd");
     ctx.fillStyle=paper;ctx.fillRect(0,0,640,404);
     const ink="#212621", tint=blue?"#418995":"#a25857";
-    const row=(v,x,y,size,width,align="left",face=null,weight=600,colour=ink,group="body")=>
-      PaperTicket.row(ctx,v,x,y,size,width,align,group,face,weight,colour);
+    const row=(v,x,y,size,width,align="left",colour=ink)=>
+      PaperTicket.row(ctx,v,x,y,size,width,align,colour);
     // Ticket stock has a station suffix in a smaller face on the same baseline.
     function station(value, latin, x) {
       const name=value.replace(/站$/,""), chars=Array.from(name);
       const title=chars.length===2 ? chars.join("　") : name;
-      ctx.save(); ctx.font=`600 38px ${PaperTicket.family()}`;
-      const w=Math.min(174,ctx.measureText(title).width);ctx.restore();
-      row(title,x-10,95,38,174,"center");
-      row("站",x-7+w/2,94,19,22);
-      row(latin,x,119,17,180,"center",'"Times New Roman",serif');
+      row([{text:title,role:"station"},{text:"站",factor:.53,rise:.12,gap:.08}],x,95,38,198,"center");
+      row([{text:latin,role:"times"}],x,119,17,188,"center");
     }
     paperTexture(ctx,{accent:tint});
     ctx.save();ctx.fillStyle=blue?"#f6f9f8":"#fff5ef";
@@ -1463,15 +1460,25 @@
       ctx.lineTo(247,214);ctx.closePath();ctx.fill();ctx.restore();
     }
     const stock = stockFields(data, receipt);
-    row(stock.top,25,37,24,230,"left",null,600,"#aa3543");
+    row([{text:stock.top,role:"station"}],25,37,24,230,"left","#aa3543");
     if(data.gate)row(/^检票/.test(data.gate)?data.gate:`检票：${data.gate}`,615,37,19,268,"right");
     station(data.fromTicket,data.fromLatin==="ORIGIN" ? "" : data.fromLatin,140);
     station(data.toTicket,data.toLatin==="DESTINATION" ? "" : data.toLatin,494);
-    row(data.train,320,90,32,116,"center",'"Times New Roman",serif',600,ink,"train");
+    row([{text:data.train,role:"train"}],320,90,32,116,"center");
     line(ctx,261,98,379,98,ink,1.6);line(ctx,372,93,379,98,ink,1.6);
-    row(`${data.dateText} ${data.departure || "—"} 开`,26,156,23,365);
-    row(`${data.car}车 ${stock.seat}`,480,156,22,217,"center");
-    if(data.price)row(`¥ ${data.price} 元`,26,192,24,190);
+    const unit = (text,gap=.07) => ({text,factor:.59,rise:.16,gap});
+    const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(data.date);
+    const calendar = date ? [{text:date[1],field:"year"},unit("年"),{text:date[2],field:"month",gap:.12},
+      unit("月"),{text:date[3],field:"day",gap:.12},unit("日")] : [{text:data.dateText}];
+    row([...calendar,{text:data.departure || "—",field:"time",gap:.35},unit("开")],26,156,29,365);
+    const seat = /^([0-9A-Za-z]+)(.*)$/u.exec(stock.seat);
+    row([{text:data.car,field:"coach"},unit("车"), ...(seat ?
+      [{text:seat[1],field:"seat",gap:.31},unit(seat[2])] : [{text:stock.seat,gap:.31}])],480,156,27,217,"center");
+    if(data.price) {
+      const parts=data.price.split(".");
+      row([{text:"¥",factor:.83},{text:parts[0],field:"fare",gap:.15},
+        {text:parts.length>1 ? "."+parts.slice(1).join(".") : "",field:"fraction"},unit("元")],26,192,28,190);
+    }
     {
       const marks = data.marks, size = Math.min(24, Math.floor((145-(data.customMark?40:0))/Math.max(1,marks.length))-2);
       const extra = data.customMark ? Math.min(60,Math.max(22,158-marks.length*(size+2))) : 0;
@@ -1486,7 +1493,7 @@
     }
     row(data.seatClass,480,192,23,190,"center");
     row(stock.fifth,27,230,18,435);row(stock.sixth,27,259,18,435);
-    row([data.idNoDisplay,data.passenger].filter(Boolean).join("　"),27,293,19,448);
+    row([{text:data.idNoDisplay,field:"identity"},{text:data.passenger,gap:data.idNoDisplay ? .8 : 0}],27,293,19,442);
     if(element("paperFrame")?.checked){ctx.save();ctx.strokeStyle=tint;ctx.setLineDash([4,3]);ctx.strokeRect(32,307,420,53);ctx.restore();}
     row(stock.notice,242,328,15,401,"center");row(stock.notice2,242,351,16,400,"center");
     const useRide = element("printRideQR")?.checked && !element("rideShareResult")?.hidden;
@@ -1497,7 +1504,7 @@
       row("文字过长，无法编码",547,302,13,134,"center");
     }
     ctx.fillStyle=blue?"#8ac5cb":"#db9d98";ctx.fillRect(0,370,640,34);
-    row(stock.bottom,27,394,17,315,"left",'"Cambria",serif');
+    row([{text:stock.bottom,role:"serial",field:"serialNumber"}],27,395,26,315);
     row(stock.issuer,350,394,16,stock.document?179:260);
     row(stock.document,615,394,16,79,"right");
   }

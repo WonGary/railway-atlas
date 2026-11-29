@@ -21,6 +21,13 @@ enum PostcardDeliveryValidation {
     }
 
     static func run(in directory: URL) async throws {
+        _ = PaperCatalog.registerTicketFaces
+        for name in ["AtlasTicketSong", "AtlasTicketHei"] {
+            let font = CTFontCreateWithName(name as CFString, 24, nil)
+            guard CTFontCopyPostScriptName(font) as String == name else {
+                throw DataError.invalid("票面字体未载入：\(name)")
+            }
+        }
         let journey = RailJourney(date:"2026-11-26",train:"D174",from:"陇南",to:"广元",departure:"13:22",
                                   status:.travelled,note:"仅作本机验收")
         let share = try await PostcardRouteShare.url(journey)

@@ -70,11 +70,11 @@ struct AtlasSettingsView: View {
                     PanelSettingsView()
                     #else
                     InterfaceSurfaceSettingsView()
-                    Divider()
-                    PaperTypeSettings()
                     MapOpacitySlider(title: "探索与要素面板背景透明度", opacity: $map.panelBackgroundOpacity)
                     MapOpacitySlider(title: "地图助手面板背景透明度", opacity: $map.inspectorBackgroundOpacity)
                     #endif
+                    Divider()
+                    PaperTypeSettings()
                     Toggle("显示地图状态卡", isOn: $map.statusVisible)
                     Button("重置状态卡位置") { map.statusOffset = .zero; map.statusVisible = true }
                     Toggle("随比例尺自动隐藏次要线路", isOn: $map.automaticDetail)

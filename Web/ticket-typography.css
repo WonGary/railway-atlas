@@ -1,3 +1,16 @@
+@font-face {
+  font-family: AtlasTicketSong;
+  src: url("./fonts/AtlasTicketSong.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: AtlasTicketHei;
+  src: url("./fonts/AtlasTicketHei.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
 :root {
   --railway-ticket-serif: "Noto Serif CJK SC", "Songti SC", "STSong", "SimSun", "Noto Serif", serif;
   --railway-ticket-sans: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "Heiti SC", "Noto Sans", sans-serif;

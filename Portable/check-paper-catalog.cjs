@@ -33,12 +33,32 @@ withBrowser(async ({browser,url}) => {
     const c=canvas.getContext("2d");
     return [[256,49,127,46],[25,165,165,31]].map(([x,y,w,h])=>{
       const a=c.getImageData(x*2,y*2,w*2,h*2).data;
-      let hash=0;for(const b of a) hash=(Math.imul(hash,31)+b)|0;return hash;
+      // The pale gradient can differ by one RGB level between readbacks. Hash
+      // printed pixels only, including their positions, to catch outline drift.
+      let hash=0;
+      for(let i=0;i<a.length;i+=4) {
+        const printed=Math.max(a[i],a[i+1],a[i+2])<128;
+        hash=(Math.imul(hash,31)+Number(printed))|0;
+      }
+      return hash;
     });
   });
   try {
     await page.goto(url,{waitUntil:"domcontentloaded"});
     await editor();
+    await page.evaluate(() => PaperTicket.readyFonts());
+    const typography = await page.evaluate(() => {
+      const ctx = document.createElement("canvas").getContext("2d");
+      const width = (text, role, field) => PaperTicket.row(ctx,[{text,role,field}],0,0,100,500,"left","#000");
+      return {
+        loaded:Array.from(document.fonts, f => f.status === "loaded" ? f.family : "").filter(Boolean),
+        year:width("2026","body","year"), train:width("7777","train",""),
+        time:width("7777","body","time"), fare:width("7777","body","fare")
+      };
+    });
+    for (const family of ["AtlasTicketSong","AtlasTicketHei"]) assert.ok(typography.loaded.includes(family),family);
+    assert.equal(typography.year,180); assert.equal(typography.train,200);
+    assert.ok(typography.time < typography.year && typography.fare > typography.year);
     await search("ＹＷ","硬卧");
     await id("postcardSeat").selectOption("03中铺");
     assert.ok((await payload()).includes("席位：03中铺"));

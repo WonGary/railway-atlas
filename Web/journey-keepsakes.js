@@ -300,6 +300,7 @@ const JourneyKeepsakes = (() => {
     return {bytes:rgb,filter:""};
   }
   async function exportFormat() {
+    if ($("postcardStyle").value.startsWith("stock-")) await PaperTicket.readyFonts();
     if (!canExportPostcard()) return showToast("请填写行程。路线图样式还需要匹配实际乘车区间。");
     printedCodes.delete($("postcardPreview"));
     drawPostcard();

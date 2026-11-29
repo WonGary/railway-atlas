@@ -1,14 +1,14 @@
 (function () {
   "use strict";
-  const {seats, codes, digits} = globalThis.TicketStockCatalog;
+  const {seats, codes, digits, metrics, print} = globalThis.TicketStockCatalog;
   const byID = id => document.getElementById(id);
-  const fontFamilies = {
-    classic: '"STZhongsong","Songti SC","SimSun",serif',
-    song: '"Songti SC","SimSun","Noto Serif CJK SC",serif',
-    hei: '"SimHei","PingFang SC","Microsoft YaHei",sans-serif',
-    kai: '"Kaiti SC","KaiTi","STKaiti",serif',
-    core: '"Core Sans DS 35 Regular","Core Sans DS","PingFang SC",sans-serif'
-  };
+  const fontFamilies = print.families;
+  let loadedFaces;
+  function readyFonts() {
+    if (!document.fonts) return Promise.resolve();
+    return loadedFaces ??= Promise.allSettled(["AtlasTicketSong","AtlasTicketHei"].map(
+      name => document.fonts.load(`16px "${name}"`, "站")));
+  }
   const key = "railway-atlas-paper-type-v1";
   const defaultNotices = ["买票请到12306 发货请到95306", "中国铁路祝您旅途愉快"];
   const notices = {
@@ -30,8 +30,13 @@
       }
     }
   } catch {}
-  const family = () => fontFamilies[prefs.family] ||
-    `"${prefs.customFont.replace(/["\\\r\n]/g,"")}",${fontFamilies.classic}`;
+  function family(role = "body") {
+    let key = role === "station" && prefs.family === "classic" ? "station" :
+      role === "body" || role === "station" ? prefs.family : role;
+    const names = key === "custom" ? [prefs.customFont, ...fontFamilies.classic] : fontFamilies[key];
+    return names.filter(Boolean).map(name => `"${name.replace(/["\\\r\n]/g,"")}"`)
+      .concat(["station","hei","core","punctuation"].includes(key) ? "sans-serif" : "serif").join(",");
+  }
   const outline = (group,digit) => prefs.overrides[group+digit] || digits[group][digit];
   function path(ctx, loops) {
     ctx.beginPath();
@@ -40,27 +45,58 @@
       ctx.closePath();
     }
   }
-  function row(ctx,value,x,y,size,width,align,group,face,weight,color) {
-    const chars = Array.from(String(value ?? ""));
-    if (!chars.length) return;
+  // Each span owns its typeface, baseline and digit tracking. Measure once and
+  // position the complete row, including the small station suffix, as a unit.
+  function row(ctx,value,x,y,size,width,align,color) {
+    const spans = Array.isArray(value) ? value : [{text:value}];
+    const glyphs = [];
     ctx.save();
     ctx.fillStyle = color;
     ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
-    ctx.font = `${weight} ${size}px ${face || family()}`;
-    const digitScale = size * .76/100;
-    const advances = chars.map(c=>/[0-9]/.test(c) ? digitScale*80 : ctx.measureText(c).width);
-    const total = advances.reduce((a,b)=>a+b,0);
+    let total = 0;
+    for (const {text,role="body",factor=1,rise=0,field="",gap=0} of spans) {
+      const chars = Array.from(String(text ?? ""));
+      if (!chars.length) continue;
+      const em = size * factor;
+      total += gap * size;
+      const group = role === "train" ? "train" : "body";
+      const m = metrics[group];
+      const track = (print.tracking[field] || 0) * em;
+      chars.forEach((c,i) => {
+        const digit = /^[0-9]$/.test(c);
+        const usePath = digit && (["body","train"].includes(role) || prefs.overrides[group+c]);
+        const punctuation = field && ".:".includes(c);
+        const face = family(punctuation ? "punctuation" : role === "train" ? "times" : role);
+        const letterSize = field === "seat" && /^[A-Z]$/i.test(c) ? print.seatLetterSize : 1;
+        const font = `400 ${em*letterSize}px ${face}`;
+        ctx.font = font;
+        const widthScale = field === "serialNumber" ? print.serialWidth : 1;
+        const vectorSlot = digit && ["train","body"].includes(role);
+        const slot = (vectorSlot || punctuation) ? em * m.advance[digit ? Number(c) : 0] : ctx.measureText(c).width;
+        const glyphScale = usePath && !vectorSlot ? widthScale*slot/(em*m.advance[Number(c)]) : widthScale;
+        const offset = punctuation ? (slot - ctx.measureText(c).width)/2 : 0;
+        glyphs.push({c,font,em,group,m,usePath,glyphScale,x:total + offset*widthScale,y:-rise*size});
+        total += slot*widthScale + (i + 1 < chars.length ? track : 0);
+      });
+    }
     const scale = Math.min(1,width/Math.max(total,1));
     ctx.translate(x-(align==="center" ? total*scale/2 : align==="right" ? total*scale : 0),y);
     ctx.scale(scale,1);
-    chars.forEach((c,i)=>{
-      if (/[0-9]/.test(c)) {
-        ctx.save(); ctx.translate(0,-100*digitScale); ctx.scale(digitScale,digitScale);
-        path(ctx,outline(group,c)); ctx.fill("evenodd"); ctx.restore();
-      } else ctx.fillText(c,0,0);
-      ctx.translate(advances[i],0);
-    });
+    for (const g of glyphs) {
+      ctx.save();
+      ctx.translate(g.x,g.y);
+      ctx.scale(g.glyphScale,1);
+      if (g.usePath) {
+        ctx.translate(g.em*g.m.origin[Number(g.c)], g.em*g.m.baseline);
+        ctx.scale(g.em*g.m.scale,g.em*g.m.scale);
+        path(ctx,outline(g.group,g.c)); ctx.fill("evenodd");
+      } else {
+        ctx.font=g.font; ctx.fillText(g.c,0,0);
+      }
+      ctx.restore();
+    }
     ctx.restore();
+    return total * scale;
   }
   function seatOptions(name) {
     const type=seats.find(s=>s[1]===name)?.[2];
@@ -186,5 +222,5 @@
     custom.oninput=()=>{prefs.customFont=custom.value;persist();};
     paint();
   }
-  globalThis.PaperTicket={seatOptions,searchSeats,setupSeatSearch,setupFonts,row,family,mask,travelKind,notices,defaultNotices};
+  globalThis.PaperTicket={seatOptions,searchSeats,setupSeatSearch,setupFonts,readyFonts,row,family,mask,travelKind,notices,defaultNotices};
 })();

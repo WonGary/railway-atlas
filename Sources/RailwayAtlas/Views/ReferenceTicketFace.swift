@@ -34,23 +34,51 @@ struct ReferenceTicketFace: View {
     private var tint: Color { blue ? Color(red:0.26,green:0.54,blue:0.58) : Color(red:0.64,green:0.35,blue:0.34) }
     private var ink: Color { Color(red:0.13,green:0.15,blue:0.13) }
     private func label(_ value: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ size: CGFloat,
-                       _ alignment: Alignment = .leading, _ colour: Color? = nil, train: Bool = false, latin: String? = nil) -> some View {
-        PaperInkText(text:value,size:size,alignment:alignment,colour:colour ?? ink,type:type,
-                     group:train ? "train" : "body",latinFace:train ? "TimesNewRomanPSMT" : latin)
+                       _ alignment: Alignment = .leading, _ colour: Color? = nil, role: String = "body") -> some View {
+        label([PaperSpan(value,role:role)],x,y,width,size,alignment,colour)
+    }
+    private func label(_ spans: [PaperSpan], _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ size: CGFloat,
+                       _ alignment: Alignment = .leading, _ colour: Color? = nil) -> some View {
+        PaperInkText(spans:spans,size:size,alignment:alignment,colour:colour ?? ink,type:type)
             .frame(width:width,height:size*1.4)
-            .position(x:x+width/2,y:y-size/2)
+            .position(x:x+width/2,y:y-size*0.3)
     }
     private func station(_ name: String, _ latin: String, _ x: CGFloat) -> some View {
         let clean = name.hasSuffix("站") ? String(name.dropLast()) : name
         let spaced = clean.count == 2 ? clean.map(String.init).joined(separator:"　") : clean
         return ZStack(alignment:.topLeading) {
-            HStack(alignment:.firstTextBaseline,spacing:3) {
-                Text(verbatim:spaced).font(type.font(38))
-                Text("站").font(type.font(19))
-            }.foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.45)
-                .frame(width:200,height:51).position(x:x,y:77)
-            label(latin,x-97,117,194,16,.center,latin:"TimesNewRomanPSMT")
+            label([PaperSpan(spaced,role:"station"), PaperSpan("站",factor:0.53,rise:0.12,gap:0.08)],
+                  x-99,95,198,38,.center)
+            label(latin,x-94,119,188,17,.center,role:"times")
         }
+    }
+    private var calendar: [PaperSpan] {
+        let raw = ticket.date.isEmpty ? journey.date : ticket.date
+        let components = raw.split(separator:"-")
+        var spans = [PaperSpan(raw)]
+        if components.count == 3 {
+            spans = [PaperSpan(String(components[0]),field:"year"),.unit("年"),
+                     PaperSpan(String(components[1]),field:"month",gap:0.12),.unit("月"),
+                     PaperSpan(String(components[2]),field:"day",gap:0.12),.unit("日")]
+        }
+        let time = ticket.departureTime.isEmpty ? journey.departure : ticket.departureTime
+        return spans + [PaperSpan(time.isEmpty ? "—" : time,field:"time",gap:0.35),.unit("开")]
+    }
+    private var seat: [PaperSpan] {
+        var spans = [PaperSpan(ticket.coachNumber,field:"coach"),.unit("车")]
+        let raw = ticket.seatLabel
+        let number = raw.prefix { $0.isASCII && ($0.isNumber || $0.isLetter) }
+        if number.isEmpty { spans.append(PaperSpan(raw,gap:0.31)) }
+        else {
+            spans.append(PaperSpan(String(number),field:"seat",gap:0.31))
+            spans.append(.unit(String(raw.dropFirst(number.count))))
+        }
+        return spans
+    }
+    private var fare: [PaperSpan] {
+        let integer = ticket.fare.prefix { $0 != "." }
+        return [PaperSpan("¥",factor:0.83), PaperSpan(String(integer),field:"fare",gap:0.15),
+                PaperSpan(String(ticket.fare.dropFirst(integer.count)),field:"fraction"), .unit("元")]
     }
     private var back: some View {
         let guidance = ticket.kind.travel ? "请按票面记载的日期、车次和区间乘车。\n实名制车票请随身携带购票时使用的有效身份证件。" :
@@ -77,9 +105,6 @@ struct ReferenceTicketFace: View {
     }
     var body: some View {
         let rgb = blue ? (0.82,0.91,0.92) : (0.97,0.85,0.81)
-        let date = (ticket.date.isEmpty ? journey.date : ticket.date).split(separator:"-")
-        let dateText = date.count == 3 ? "\(date[0])年\(date[1])月\(date[2])日" : journey.date
-        let time = ticket.departureTime.isEmpty ? journey.departure : ticket.departureTime
         ZStack(alignment:.topLeading) {
             LinearGradient(colors:[Color(red:rgb.0,green:rgb.1,blue:rgb.2),Color(red:0.95,green:0.94,blue:0.89),Color(red:rgb.0,green:rgb.1,blue:rgb.2)],
                            startPoint:.topLeading,endPoint:.bottomTrailing)
@@ -103,17 +128,17 @@ struct ReferenceTicketFace: View {
                     context.fill(windows,with:.color(tint.opacity(0.20)))
                 }.accessibilityHidden(true)
             }
-            label(ticket.ticketNumber,24,36,235,24,.leading,Color(red:0.66,green:0.19,blue:0.23))
+            label(ticket.ticketNumber,25,37,230,24,.leading,Color(red:0.66,green:0.19,blue:0.23),role:"station")
             if !ticket.checkNumber.isEmpty {
-                label(ticket.checkNumber.hasPrefix("检票") ? ticket.checkNumber : "检票：\(ticket.checkNumber)",358,36,255,19,.trailing)
+                label(ticket.checkNumber.hasPrefix("检票") ? ticket.checkNumber : "检票：\(ticket.checkNumber)",347,37,268,19,.trailing)
             }
             station(journey.from,ticket.originLatin,140)
             station(journey.to,ticket.destinationLatin,494)
-            label(journey.train,253,89,134,30,.center,train:true)
+            label(journey.train,262,90,116,32,.center,role:"train")
             Path { p in p.move(to:.init(x:260,y:98));p.addLine(to:.init(x:380,y:98));p.addLine(to:.init(x:372,y:93)) }.stroke(ink,lineWidth:1.6)
-            label("\(dateText) \(time) 开",26,155,365,23)
-            label("\(ticket.coachNumber)车 \(ticket.seatLabel)",380,155,202,22,.center)
-            if !ticket.fare.isEmpty { label("¥ \(ticket.fare) 元",26,192,195,24) }
+            label(calendar,26,156,365,29)
+            label(seat,371.5,156,217,27,.center)
+            if !ticket.fare.isEmpty { label(fare,26,192,190,28) }
             Group {
                 let diameter: CGFloat = min(24,(ticket.customMark.isEmpty ? 145.0 : 105.0)/CGFloat(max(1,ticket.orderedMarks.count))-2)
                 HStack(spacing:2) {
@@ -130,9 +155,9 @@ struct ReferenceTicketFace: View {
             label(ticket.seatClass,380,192,202,23,.center)
             label(ticket.fifth,27,230,435,18)
             label(ticket.sixth,27,259,435,18)
-            label([ticket.maskedID,ticket.shownPassenger].filter{!$0.isEmpty}.joined(separator:"　"),27,293,442,19)
+            label([PaperSpan(ticket.maskedID,field:"identity"),PaperSpan(ticket.shownPassenger,gap:ticket.maskedID.isEmpty ? 0 : 0.8)],27,293,442,19)
             if ticket.framed { Rectangle().stroke(tint,style:.init(lineWidth:1,dash:[4,3])).frame(width:420,height:52).position(x:242,y:333) }
-            label(ticket.notice,38,330,408,15,.center)
+            label(ticket.notice,41.5,328,401,15,.center)
             label(ticket.secondNotice,38,351,408,16,.center)
             if let code = shareCode ?? PostcardRouteShare.ticketCode(ticket.qrText(for: journey, receipt: receipt)) {
                 Image(decorative:code,scale:1).interpolation(.none).resizable()
@@ -141,7 +166,7 @@ struct ReferenceTicketFace: View {
                 label("文字过长，无法编码",478,304,137,13,.center)
             }
             tint.opacity(0.38).frame(width:640,height:34).position(x:320,y:387)
-            label(ticket.serialNumber,27,394,315,16,latin:"Cambria")
+            label([PaperSpan(ticket.serialNumber,role:"serial",field:"serialNumber")],27,395,315,26)
             label(ticket.issuer,350,394,ticket.documentLabel.isEmpty ? 260 : 179,16)
             label(ticket.documentLabel,536,394,79,16,.trailing)
             }
