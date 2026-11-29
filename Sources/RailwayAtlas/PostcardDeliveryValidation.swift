@@ -159,18 +159,34 @@ enum PostcardDeliveryValidation {
             let renderer=ImageRenderer(content:art.environment(\.colorScheme,.light));renderer.scale=2
             guard let image=renderer.cgImage else { throw DataError.invalid("字形测试渲染失败") };return image
         }
-        func region(_ image:CGImage,_ x:CGFloat,_ y:CGFloat,_ w:CGFloat,_ h:CGFloat) throws -> Data {
+        func ink(_ image:CGImage,_ x:CGFloat,_ y:CGFloat,_ w:CGFloat,_ h:CGFloat) throws -> [UInt8] {
             let scale=CGFloat(image.height)/404
-            guard let crop=image.cropping(to:CGRect(x:x*scale,y:y*scale,width:w*scale,height:h*scale).integral)
+            guard let crop=image.cropping(to:CGRect(x:x*scale,y:y*scale,width:w*scale,height:h*scale).integral),
+                  let ctx = CGContext(data:nil,width:crop.width,height:crop.height,bitsPerComponent:8,
+                    bytesPerRow:crop.width,space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue),
+                  let pixels = ctx.data?.assumingMemoryBound(to:UInt8.self)
             else { throw DataError.invalid("数字检查区域越界") }
-            return try PostcardOutput.png.encode(crop)
+            let box = CGRect(x:0,y:0,width:crop.width,height:crop.height)
+            ctx.setFillColor(gray:1,alpha:1);ctx.fill(box);ctx.draw(crop,in:box)
+            // Compare printed ink only. Gradient dithering and PNG metadata vary by renderer.
+            return UnsafeBufferPointer(start:pixels,count:crop.width*crop.height).map { $0 < 128 ? 1 : 0 }
         }
         let original=try render(PaperType(),sample),regular=try render(normal,sample),service=try render(train,sample)
-        guard try region(original,25,165,160,35) != region(regular,25,165,160,35),
-              try region(original,25,165,160,35) == region(service,25,165,160,35),
-              try region(original,250,45,140,52) == region(regular,250,45,140,52),
-              try region(original,250,45,140,52) != region(service,250,45,140,52),
-              PaperType.read(try JSONEncoder().encode(train))==train else { throw DataError.invalid("两组数字未独立生效") }
+        func countChanges(_ left:[UInt8],_ right:[UInt8]) -> Int {
+            zip(left,right).reduce(0) { $0 + ($1.0 == $1.1 ? 0 : 1) }
+        }
+        for (label,box,changed,unchanged) in [
+            ("票价", CGRect(x:25,y:165,width:160,height:35), regular, service),
+            ("车次", CGRect(x:250,y:45,width:140,height:52), service, regular)
+        ] {
+            let a = try ink(original,box.minX,box.minY,box.width,box.height)
+            let delta = countChanges(a,try ink(changed,box.minX,box.minY,box.width,box.height))
+            let other = countChanges(a,try ink(unchanged,box.minX,box.minY,box.width,box.height))
+            guard delta > 25, other <= 4 else {
+                throw DataError.invalid("\(label)字形检查失败：本组 \(delta) 像素，另一组 \(other) 像素")
+            }
+        }
+        guard PaperType.read(try JSONEncoder().encode(train))==train else { throw DataError.invalid("编辑字形未能序列化") }
         try PostcardOutput.png.encode(original).write(to:directory.appendingPathComponent("default-paper.png"))
         sample.back=true;sample.stripe=true
         let back=ImageRenderer(content:ReferenceTicketFace(blue:false,receipt:false,ticket:sample,journey:journey,shareCode:nil))
