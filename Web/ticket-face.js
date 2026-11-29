@@ -26,12 +26,55 @@
     const bottom = element("postcardBottomNo"), top = element("postcardTicketNo").value.trim();
     bottom.readOnly = element("linkTicketNumbers").checked;
     if (bottom.readOnly) {
-      const prefix = rawField("paperStationPrefix") + rawField("paperDateCode") || bottom.dataset.prefix;
-      bottom.value = /^[a-z0-9]+$/i.test(top) ? prefix + (rawField("paperSuffix")==="full" ? top : top.slice(-7)) : "";
+      const station = rawField("paperStationPrefix"), middle = rawField("paperMiddleCode");
+      const issueDate = rawField("paperIssueDate") || rawField("postcardDate");
+      const dateCode = rawField("paperDateCode") || (/^\d{4}-\d{2}-\d{2}$/.test(issueDate) ? issueDate.slice(5).replace("-", "") : "");
+      let error = "";
+      if (!/^\d{5}$/.test(station)) error = "打印站代码应为五位数字";
+      else if (!/^\d{5}$/.test(middle)) error = "中间代码应为五位数字";
+      else if (!/^\d{4}$/.test(dateCode)) error = "请填写有效发售日期或四位日期码";
+      else if (!/^[a-z0-9]+$/i.test(top)) error = "上票号应填写英文字母或数字";
+      bottom.value = error ? "" : station + middle + dateCode + (rawField("paperSuffix")==="full" ? top : top.slice(-7));
+      element("paperSerialStatus").textContent = error;
+    } else {
+      element("paperSerialStatus").textContent = "";
     }
     element("paperSuffix").disabled=!bottom.readOnly;
   }
   function setupEditor(redraw) {
+    const printStation = element("paperPrintStation"), prefix = element("paperStationPrefix");
+    const stationHint = element("paperStationHint");
+    let stationIndex, lookupRevision = 0;
+    async function applyPrintStation() {
+      const revision = ++lookupRevision;
+      const name = printStation.value.trim().replace(/站$/, "");
+      prefix.value = name ? "" : "00000";
+      stationHint.textContent = "";
+      syncNumbers(); redraw();
+      if (!name) return;
+      try {
+        stationIndex ??= fetch("station-directory/print-station-codes.json").then(async response => {
+          if (!response.ok) throw Error(response.status);
+          return (await response.json()).stations;
+        }).catch(error => { stationIndex = null; throw error; });
+        const index = await stationIndex;
+        if (revision !== lookupRevision) return;
+        const codes = Object.hasOwn(index, name) ? index[name] : [];
+        if (codes.length === 1) prefix.value = codes[0];
+        else stationHint.textContent = codes.length
+          ? `同名或历史站码有 ${codes.join("、")}，请对照原票填写。` : "站码库未收录，请对照原票填写五位站码。";
+      } catch {
+        if (revision !== lookupRevision) return;
+        stationHint.textContent = "站码库未能打开，可手填五位站码。";
+      }
+      syncNumbers(); redraw();
+    }
+    printStation.addEventListener("input", applyPrintStation);
+    prefix.addEventListener("input", () => { ++lookupRevision; stationHint.textContent = ""; });
+    element("paperUseOrigin").onclick = () => {
+      printStation.value = rawField("postcardFrom");
+      void applyPrintStation();
+    };
     PaperTicket.setupSeatSearch(()=>element("postcardSeatClass").dispatchEvent(new Event("change")));
     PaperTicket.setupFonts(redraw);
     setOptions("postcardCar", numbered(24));
@@ -83,20 +126,18 @@
       redraw();
     };
     for(const id of ["postcardNotice","postcardNotice2"]) element(id).addEventListener("input",()=>{element("paperNoticePreset").value="custom";});
-    for(const id of ["paperSide","paperNamed","paperDocument","paperRegion","paperBackText","paperFrame","paperStripe","paperStationPrefix","paperDateCode","paperSuffix"]) {
+    for(const id of ["paperSide","paperNamed","paperDocument","paperRegion","paperBackText","paperFrame","paperStripe","paperStationPrefix","paperMiddleCode","paperIssueDate","paperDateCode","paperSuffix","postcardDate"]) {
       element(id).addEventListener("input",()=>{ syncNumbers(); redraw(); });
       element(id).addEventListener("change",()=>{ syncNumbers(); redraw(); });
     }
     const bottom = element("postcardBottomNo");
-    const savePrefix = () => {
-      const value = bottom.value.trim();
-      const top=rawField("postcardTicketNo"), suffix=rawField("paperSuffix")==="full" ? top : top.slice(-7);
-      bottom.dataset.prefix = suffix && value.endsWith(suffix) ? value.slice(0,-suffix.length) :
-        (value.length >= 7 ? value.slice(0,-7) : value || "ATLAS-");
-    };
-    savePrefix(); syncNumbers();
+    syncNumbers();
+    bottom.addEventListener("input", () => {
+      if (!bottom.readOnly) bottom.dataset.manualValue = bottom.value;
+    });
     element("linkTicketNumbers").addEventListener("change", () => {
-      if (element("linkTicketNumbers").checked) savePrefix();
+      if (element("linkTicketNumbers").checked) bottom.dataset.manualValue = bottom.value;
+      else bottom.value = bottom.dataset.manualValue ?? bottom.value;
       syncNumbers(); redraw();
     });
     element("postcardTicketNo").addEventListener("input", syncNumbers);
@@ -1451,7 +1492,7 @@
     const useRide = element("printRideQR")?.checked && !element("rideShareResult")?.hidden;
     const qr = useRide ? element("rideShareQR") : ticketCode(ticketText(data,stock));
     if (qr) {
-      ctx.save();ctx.imageSmoothingEnabled=false;ctx.drawImage(qr,480,228,134,134);ctx.restore();
+      JourneyKeepsakes.printQR(ctx,qr,480,228,134);
     } else {
       row("文字过长，无法编码",547,302,13,134,"center");
     }
@@ -1488,6 +1529,7 @@
   global.RailwayTicketFace = {
     draw: drawTicketFace,
     setupEditor,
+    syncNumbers,
     ticketText(journey, receipt = true) {
       const data = resolveData(journey);
       return ticketText(data,stockFields(data,receipt));
@@ -1500,7 +1542,7 @@
       const to = inputValue(["postcardTo"], "到达");
       const seed = `${Date.now()}-${++randomizationSerial}-${from}-${to}`;
       const next = random(seed);
-      const top = "R" + randomDigits(next,6), prefix = "ATLAS-" + randomDigits(next,3);
+      const top = "R" + randomDigits(next,6);
       const fields = {
         postcardTicketNo: top,
         postcardPassenger: `旅客${String(Math.floor(next() * 90) + 10)}`,
@@ -1515,17 +1557,15 @@
         postcardIssuer: "铁路图鉴 · 纪念样张",
         postcardNotice: defaults()[0],
         postcardNotice2: defaults()[1],
-        postcardBottomNo: prefix + (onlyEmpty ? inputValue(["postcardTicketNo"],top).slice(-7) : top),
         postcardWatermark: "纪念图 / SAMPLE"
       };
       const applied = {};
-      const groups = {numbers: ["postcardTicketNo","postcardBottomNo"], identity: ["postcardPassenger","postcardIdNo"]};
+      const groups = {numbers: ["postcardTicketNo"], identity: ["postcardPassenger","postcardIdNo"]};
       for (const [id, value] of Object.entries(fields)) {
         if (groups[group] && !groups[group].includes(id)) continue;
         const field = element(id);
         if (field && (!onlyEmpty || !String(field.value ?? field.textContent ?? "").trim())) {
           field.value = value;
-          if (id === "postcardBottomNo") field.dataset.prefix = prefix;
         }
         applied[id] = field ? String(field.value ?? field.textContent ?? "").trim() : value;
       }
@@ -1537,7 +1577,19 @@
         if (previous!=="__other" && !available.includes(previous)) seat.value=available[0];
         applied.postcardSeat=seat.value;
       }
-      if (group !== "identity" && element("linkTicketNumbers")) syncNumbers();
+      if (group !== "identity" && element("linkTicketNumbers")) {
+        const link = element("linkTicketNumbers"), bottom = element("postcardBottomNo");
+        if (!link.checked && !onlyEmpty) {
+          const previous = bottom.value;
+          link.checked = true;
+          syncNumbers();
+          const generated = bottom.value;
+          link.checked = false;
+          bottom.value = generated || previous;
+          bottom.dataset.manualValue = bottom.value;
+        }
+        syncNumbers();
+      }
       return applied;
     }
   };

@@ -129,25 +129,71 @@ struct RailwayPostcardTicket: Equatable, Sendable {
             ? seatNumber : seatNumber + "号"
     }
     private(set) var linksNumbers = true
-    private var serialPrefix = "ATLAS-"
-    var printPrefix = ""
+    var printStationName = ""
+    var printStationCode = "00000"
+    var printStationHint = ""
+
+    mutating func setPrintStation(_ value: String) {
+        printStationName = value
+        var name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.hasSuffix("站") { name.removeLast() }
+        printStationHint = ""
+        guard !name.isEmpty else { printStationCode = "00000"; return }
+        let codes = PaperCatalog.printStationCodes[name] ?? []
+        if codes.count == 1 { printStationCode = codes[0]; return }
+        printStationCode = ""
+        printStationHint = codes.isEmpty ? "站码库未收录，请对照原票填写五位站码。"
+            : "同名或历史站码有 \(codes.joined(separator: "、"))，请对照原票填写。"
+    }
+    var middleCode = "00010"
+    var issueDate = ""
     var dateCode = ""
     var fullSuffix = false
     var manualSerial = ""
-    var serialNumber: String {
-        guard linksNumbers else { return manualSerial }
-        let top = ticketNumber.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !top.isEmpty, top.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return "" }
-        let prefix=printPrefix + dateCode
-        return (prefix.isEmpty ? serialPrefix : prefix) + (fullSuffix ? top : String(top.suffix(7)))
+
+    private static func numericCode(_ value: String, length: Int) -> Bool {
+        value.count == length && value.allSatisfy { $0.isASCII && $0.isNumber }
     }
+
+    private static func codeForDate(_ value: String) -> String? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.isLenient = false
+        guard let parsed = formatter.date(from: value), formatter.string(from: parsed) == value else { return nil }
+        return String(value.dropFirst(5).filter { $0 != "-" })
+    }
+
+    var serialValidationMessage: String? {
+        guard Self.numericCode(printStationCode, length: 5) else { return "打印站代码应为五位数字" }
+        guard Self.numericCode(middleCode, length: 5) else { return "中间代码应为五位数字" }
+        if !dateCode.isEmpty {
+            guard Self.numericCode(dateCode, length: 4) else { return "发售日期码应为四位数字" }
+        } else if Self.codeForDate(issueDate.isEmpty ? date : issueDate) == nil {
+            return "请填写有效发售日期或四位日期码"
+        }
+        let top = ticketNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !top.isEmpty, top.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else {
+            return "上票号应填写英文字母或数字"
+        }
+        return nil
+    }
+
+    private var generatedSerial: String {
+        guard serialValidationMessage == nil else { return "" }
+        let top = ticketNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+        let saleCode = dateCode.isEmpty ? Self.codeForDate(issueDate.isEmpty ? date : issueDate)! : dateCode
+        return printStationCode + middleCode + saleCode + (fullSuffix ? top : String(top.suffix(7)))
+    }
+
+    var serialNumber: String {
+        linksNumbers ? generatedSerial : manualSerial
+    }
+
     mutating func linkNumbers(_ linked: Bool) {
         guard linked != linksNumbers else { return }
-        if linked {
-            let number = manualSerial.trimmingCharacters(in: .whitespacesAndNewlines)
-            let tail = fullSuffix ? ticketNumber : String(ticketNumber.suffix(7))
-            serialPrefix = number.isEmpty ? "ATLAS-" : (!tail.isEmpty && number.hasSuffix(tail) ? String(number.dropLast(tail.count)) : (number.count>=7 ? String(number.dropLast(7)) : number))
-        } else { manualSerial = serialNumber }
+        if !linked && manualSerial.isEmpty { manualSerial = generatedSerial }
         linksNumbers = linked
     }
     var usage: Usage = .reimbursement
@@ -166,8 +212,7 @@ struct RailwayPostcardTicket: Equatable, Sendable {
 
     mutating func randomizeNumbers() {
         ticketNumber = "R\(String(format: "%06d", Int.random(in: 0...999_999)))"
-        serialPrefix = "ATLAS-\(String(format: "%03d", Int.random(in: 0...999)))"
-        manualSerial = serialPrefix + ticketNumber
+        if !linksNumbers && !generatedSerial.isEmpty { manualSerial = generatedSerial }
     }
 
     mutating func randomizePassenger() {
@@ -474,7 +519,7 @@ struct RailwayPostcardView: View {
                 .textFieldStyle(.roundedBorder)
                 .font(.subheadline)
 
-                PostcardTicketEditor(ticket: $ticket, showUsage: style.usesTicketStock, redStock: style == .stockRed)
+                PostcardTicketEditor(ticket: $ticket, origin: journey.from, showUsage: style.usesTicketStock, redStock: style == .stockRed)
                 if style.usesTicketStock {
                     DisclosureGroup("关于历史纸票") {
                         Text("自 2025 年 10 月 1 日起，境内铁路客运普遍使用电子发票。当时，跨境车票、应急纸质车票及通过铁路客票系统以外渠道办理的非实名制车票沿用原报销凭证。这里可按任意乘车日期制作旅程收藏。[铁路公告](https://www.12306.cn/mormhweb/zxdt/202410/t20241023_43048.html)")
@@ -624,6 +669,7 @@ struct RailwayPostcardView: View {
 
 struct PostcardTicketEditor: View {
     @Binding var ticket: RailwayPostcardTicket
+    let origin: String
     let showUsage: Bool
     let redStock: Bool
     @State private var seatSearch = ""
@@ -730,10 +776,10 @@ struct PostcardTicketEditor: View {
                     TextField("1A2A", text: $ticket.checkNumber)
                 }
                 GridRow {
-                    Text("底部样张流水号")
+                    Text("下票号")
                     if ticket.linksNumbers {
-                        Text(ticket.serialNumber.isEmpty ? "待填上票号" : ticket.serialNumber).textSelection(.enabled)
-                    } else { TextField("ATLAS-", text: $ticket.manualSerial) }
+                        Text(ticket.serialNumber.isEmpty ? "请检查下票号组成" : ticket.serialNumber).textSelection(.enabled)
+                    } else { TextField("手填下票号", text: $ticket.manualSerial) }
                     Text("提示文字")
                     TextField("第一行说明", text: $ticket.notice)
                 }
@@ -750,9 +796,24 @@ struct PostcardTicketEditor: View {
             Toggle("下票号末七位跟随上票号", isOn: Binding(get: { ticket.linksNumbers }, set: { ticket.linkNumbers($0) }))
             if ticket.linksNumbers {
                 Toggle("使用完整上票号作为后缀",isOn:$ticket.fullSuffix)
-                DisclosureGroup("下票号前缀") {
-                    TextField("打印站及窗口代码",text:$ticket.printPrefix)
-                    TextField("票上四位日期码",text:$ticket.dateCode)
+                DisclosureGroup("下票号组成") {
+                    TextField("打印站名", text: Binding(get: { ticket.printStationName },
+                        set: { ticket.setPrintStation($0) }))
+                    Button("使用乘车出发站") { ticket.setPrintStation(origin) }
+                        .disabled(origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    TextField("打印站代码（前五位）", text: Binding(get: { ticket.printStationCode },
+                        set: { ticket.printStationCode = $0; ticket.printStationHint = "" }))
+                    if !ticket.printStationHint.isEmpty {
+                        Text(ticket.printStationHint).font(.caption).foregroundStyle(.secondary)
+                    }
+                    TextField("中间代码（五位）",text:$ticket.middleCode)
+                    TextField("发售日期 YYYY-MM-DD（留空采用票面日期）",text:$ticket.issueDate)
+                    TextField("四位日期码（可覆盖发售日期）",text:$ticket.dateCode)
+                    Text("00000 为站码占位值。发售日期按月日写入第 11–14 位，留空时暂用乘车日期。")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if let message = ticket.serialValidationMessage {
+                        Text(message).font(.caption).foregroundStyle(.red)
+                    }
                 }
             }
             if showUsage {

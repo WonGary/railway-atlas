@@ -369,16 +369,16 @@ public actor NationalMetroRepository {
         // Prefer the pre-simplified package. A corrupt cache/package does not
         // prevent trying the next bundled source; no load rewrites user data.
         for ext in ["json", "geojson"] {
-            let urls = [
-                Bundle.main.url(forResource: "china-metro-overview", withExtension: ext, subdirectory: "Resources"),
-                Bundle.module.url(forResource: "china-metro-overview", withExtension: ext)
-            ].compactMap { $0 }
-            for url in urls {
-                guard let data = try? Self.read(url) else { continue }
-                let snapshot = ext == "json" ? try? NationalMetroSnapshot.decode(data) :
+            func decode(_ url: URL?) -> NationalMetroSnapshot? {
+                guard let url, let data = try? Self.read(url) else { return nil }
+                return ext == "json" ? try? NationalMetroSnapshot.decode(data) :
                     try? NationalMetroSnapshot.decodeGeoJSON(data,
                         fetchedAt: (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .now)
-                if let snapshot { current = snapshot; return snapshot }
+            }
+            if let snapshot = decode(Bundle.main.url(forResource: "china-metro-overview", withExtension: ext, subdirectory: "Resources"))
+                ?? decode(Bundle.module.url(forResource: "china-metro-overview", withExtension: ext)) {
+                current = snapshot
+                return snapshot
             }
         }
         throw DataError.invalid("全国轨道概览尚未随附，且没有可用的独立缓存")

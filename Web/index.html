@@ -209,11 +209,18 @@
               <label>径路说明<input id="postcardRoute" type="text" placeholder="可留空，自动使用径路或站点摘要"></label>
               <label class="toggle-row"><input id="linkTicketNumbers" type="checkbox" checked>下票号末七位跟随上票号</label>
               <label>联动方式<select id="paperSuffix"><option value="tail">末七位（短票号取全部）</option><option value="full">完整上票号</option></select></label>
-              <details><summary>下票号前缀</summary>
-                <label>打印站及窗口代码<input id="paperStationPrefix" type="text" placeholder="照原票填写"></label>
-                <label>票上四位购票日期码<input id="paperDateCode" inputmode="numeric" maxlength="4" placeholder="照原票填写"></label>
+              <details open><summary>下票号组成</summary>
+                <label>打印站名<input id="paperPrintStation" type="text" placeholder="按实际取票或打印车站填写"></label>
+                <button id="paperUseOrigin" type="button">使用乘车出发站</button>
+                <label>打印站代码（前五位）<input id="paperStationPrefix" type="text" inputmode="numeric" maxlength="5" value="00000"></label>
+                <span id="paperStationHint" aria-live="polite"></span>
+                <label>中间代码（第六至十位）<input id="paperMiddleCode" type="text" inputmode="numeric" maxlength="5" value="00010"></label>
+                <label>发售日期<input id="paperIssueDate" type="date"></label>
+                <label>四位发售日期码<input id="paperDateCode" inputmode="numeric" maxlength="4" placeholder="可覆盖发售日期"></label>
+                <p>站名可离线查码，也可手填。00000 为占位值。发售日期按月日写入第 11–14 位，留空时暂用乘车日期。</p>
+                <p id="paperSerialStatus" aria-live="polite"></p>
               </details>
-              <label>下票号<input id="postcardBottomNo" type="text" value="ATLAS-R000000" readonly></label>
+              <label>下票号<input id="postcardBottomNo" type="text" readonly></label>
               <div id="postcardUsageFields" class="two-fields">
                 <label><span id="postcardUsageLabel">票面用语</span><select id="postcardUsage" aria-labelledby="postcardUsageLabel">
                   <option>仅供报销使用</option>

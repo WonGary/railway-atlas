@@ -44,7 +44,8 @@ enum PostcardDeliveryValidation {
         ticket.linkNumbers(false); ticket.manualSerial = "ATLAS-971Q001002"; ticket.ticketNumber = "A000007"
         guard ticket.serialNumber == "ATLAS-971Q001002" else { throw DataError.invalid("手填下票号被覆盖") }
         ticket.linkNumbers(true)
-        guard ticket.serialNumber == "ATLAS-971A000007" else { throw DataError.invalid("下票号前缀或末七位错误") }
+        ticket.setPrintStation("陇南站"); ticket.issueDate = "2026-10-15"
+        guard ticket.serialNumber == "45231000101015A000007" else { throw DataError.invalid("下票号各段或末七位错误") }
         ticket.selectClass("硬卧"); ticket.seatNumber = "03下铺"; ticket.coachNumber = "07"
         ticket.passengerName = "样张旅客"; ticket.identityNumber = "RA99123456780027"
         ticket.checkNumber = "7、8"; ticket.marks = ["惠","学"]; ticket.customMark = ""; ticket.fare = "68.50"
@@ -60,7 +61,7 @@ enum PostcardDeliveryValidation {
         guard TicketText.maskedIdentityNumber(ticket.identityNumber, placeholder:"") == "RA991234567800**"
         else { throw DataError.invalid("票面证件号脱敏有误") }
         let text = ticket.qrText(for: journey, receipt:true)
-        guard ["席位：03下铺","标记：学惠","下票号：ATLAS-971A000007","证件：RA991234567800**","票面用语：陇南出发，广元留念"].allSatisfy(text.contains),
+        guard ["席位：03下铺","标记：学惠","下票号：45231000101015A000007","证件：RA991234567800**","票面用语：陇南出发，广元留念"].allSatisfy(text.contains),
               text.hasSuffix("https://wongary.github.io/railway-atlas"), !text.contains(ticket.identityNumber), !text.contains(journey.note)
         else { throw DataError.invalid("票面文字码有误") }
         try Data(text.utf8).write(to:directory.appendingPathComponent("ticket-text.txt"))
@@ -87,6 +88,15 @@ enum PostcardDeliveryValidation {
 
     private static func verifyPaperCatalog(journey: RailJourney, directory: URL) throws {
         var sample=RailwayPostcardTicket.forJourney(journey)
+        sample.setPrintStation("北京西")
+        guard sample.printStationCode == "21152" else { throw DataError.invalid("异地打印站取码错误") }
+        sample.setPrintStation("杭州东")
+        guard sample.printStationCode.isEmpty, sample.printStationHint.contains("32001") else {
+            throw DataError.invalid("同名站带入了未经确认的代码")
+        }
+        sample.setPrintStation("测试未知站")
+        guard sample.printStationCode.isEmpty else { throw DataError.invalid("缺失站码未清空") }
+        sample.setPrintStation("")
         guard PaperCatalog.codes.count == 28, Set(PaperCatalog.codes.values).isSubset(of:Set(RailwayPostcardTicket.classes)),
               PaperCatalog.matches("ＹＷ").first?[1] == "硬卧", PaperCatalog.matches("D").first?[1] == "优选一等座",
               PaperCatalog.matches("天山号").count == 4, PaperCatalog.matches("gaobao").first?[1]=="高级软卧",
@@ -103,6 +113,27 @@ enum PostcardDeliveryValidation {
         guard sample.serialNumber.hasSuffix("AB123456789") else { throw DataError.invalid("完整上票号未联动") }
         sample.ticketNumber="17";sample.fullSuffix=false
         guard sample.serialNumber.hasSuffix("17") else { throw DataError.invalid("短票号未联动") }
+        sample.printStationCode="12345";sample.issueDate="2026-10-15";sample.ticketNumber="A000007"
+        guard sample.serialNumber=="12345000101015A000007" else { throw DataError.invalid("发售日期和乘车日期未区分") }
+        sample.dateCode="1101"
+        guard sample.serialNumber=="12345000101101A000007" else { throw DataError.invalid("发售日期码覆盖失败") }
+        sample.dateCode="";sample.issueDate=""
+        guard sample.serialNumber=="12345000101126A000007" else { throw DataError.invalid("票面日期默认值错误") }
+        sample.printStationCode="1234"
+        guard sample.serialNumber.isEmpty, sample.serialValidationMessage != nil else { throw DataError.invalid("无效站码未提示") }
+        sample.linkNumbers(false);sample.manualSerial="手填原票号";sample.randomizeNumbers()
+        guard sample.serialNumber=="手填原票号" else { throw DataError.invalid("无效组成覆盖手填票号") }
+        sample.linkNumbers(true);sample.printStationCode="12345";sample.middleCode="bad"
+        guard sample.serialNumber.isEmpty else { throw DataError.invalid("无效中间代码未提示") }
+        sample.middleCode="00010";sample.issueDate="2026-02-30"
+        guard sample.serialNumber.isEmpty else { throw DataError.invalid("无效发售日期未提示") }
+        sample.issueDate="";sample.dateCode="123"
+        guard sample.serialNumber.isEmpty else { throw DataError.invalid("无效日期码未提示") }
+        sample.dateCode="";sample.ticketNumber=""
+        guard sample.serialNumber.isEmpty else { throw DataError.invalid("空上票号未提示") }
+        sample.ticketNumber="A000007";sample.linkNumbers(false)
+        guard sample.serialNumber=="手填原票号" else { throw DataError.invalid("切换联动丢失手填票号") }
+        sample.linkNumbers(true)
         sample.marks=["网","孩"]
         for kind in RailwayPostcardTicket.Kind.allCases {
             sample.selectKind(kind)

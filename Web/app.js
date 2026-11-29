@@ -1978,6 +1978,7 @@ function setupPanels() {
   $("exportPassport").addEventListener("click", exportPassportJSON);
   $("exportPassportCSV").addEventListener("click", exportPassportCSV);
   $("downloadPostcard").addEventListener("click", downloadPostcard);
+  $("postcardDate").value=todayLocal();
   RailwayTicketFace.setupEditor(drawPostcard);
   $("postcardRandomize").addEventListener("click", () => {
     globalThis.RailwayTicketFace?.randomizeFields?.({ onlyEmpty: true });
@@ -1989,7 +1990,6 @@ function setupPanels() {
       drawPostcard();
     });
   }
-  $("postcardDate").value=todayLocal();
   ["postcardFrom", "postcardTo", "postcardTrain", "postcardDate"].forEach(id => {
     $(id).addEventListener("input", refreshPostcard);
     $(id).addEventListener("change", refreshPostcard);
@@ -2530,6 +2530,7 @@ async function passengerSection({train,date,from,to,timetable,departure}) {
 function fillPostcard(journey,timetable) {
   cardContext={timetable,departure:journey.departure,train:journey.train,from:journey.from,date:journey.date};
   for (const field of ["From","To","Train","Date"]) $("postcard"+field).value=journey[field.toLowerCase()]||"";
+  RailwayTicketFace.syncNumbers();
   postcardRouteSource="auto";
   $("postcardRoute").value=routeDescription(timetable);
   $("postcardCaption").value=journey.note || "山川迢迢，来日方长。";

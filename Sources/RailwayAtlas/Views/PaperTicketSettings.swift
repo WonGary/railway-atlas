@@ -16,6 +16,13 @@ enum PaperCatalog {
     static let seats: [[String]] = load("ticket-seats", fallback: [])
     static let codes: [String:String] = load("ticket-seat-codes", fallback: [:])
     static let digits: [String: [String: Loops]] = load("ticket-digits", fallback: [:])
+    static let printStationCodes: [String: [String]] = {
+        struct Index: Decodable { let stations: [String: [String]] }
+        guard let url = Bundle.main.resourceURL?.appendingPathComponent("station-directory/print-station-codes.json"),
+              let data = try? Data(contentsOf: url),
+              let index = try? JSONDecoder().decode(Index.self, from: data) else { return [:] }
+        return index.stations
+    }()
     static func matches(_ search: String) -> [[String]] {
         let query = search.folding(options: [.caseInsensitive,.widthInsensitive], locale: nil)
             .lowercased().trimmingCharacters(in:.whitespacesAndNewlines)

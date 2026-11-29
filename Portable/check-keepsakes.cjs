@@ -31,6 +31,7 @@ async function check({browser,devices,url}, phone, folder) {
     assert.match(await page.locator("#footprintStats").textContent(),/0 条记录/);
     await page.locator("#passportList .postcard-from-record").click();
     await page.waitForFunction(()=>cardRoute?.geometryAvailable);
+    assert.equal(await page.locator("#postcardBottomNo").inputValue(),"00000000101126R000000");
     await page.locator("#postcardStyle").selectOption("stock-receipt");
     const read = id => page.locator("#"+id).inputValue();
     const usage = page.getByLabel("票面用语", {exact:true});
@@ -68,7 +69,10 @@ async function check({browser,devices,url}, phone, folder) {
     await page.locator("#postcardBottomNo").fill("ATLAS-971X123456");
     await page.locator("#linkTicketNumbers").check();
     await page.locator("#postcardTicketNo").fill("A000007");
-    assert.equal(await read("postcardBottomNo"),"ATLAS-971A000007");
+    await page.locator("#paperUseOrigin").click();
+    await page.waitForFunction(() => document.getElementById("paperStationPrefix").value==="45231");
+    await page.locator("#paperIssueDate").fill("2026-10-15");
+    assert.equal(await read("postcardBottomNo"),"45231000101015A000007");
     await page.locator("#postcardPassenger").fill("测试旅客");
     for (const [id,value] of Object.entries({postcardIdNo:"RA99123456780027",postcardGate:"7、8",postcardMark:"",
       postcardIssuer:"陇南 · 收藏",postcardPrice:"68.50",postcardNotice:"陇南至广元",postcardNotice2:"留作旅途纪念"}))
@@ -80,7 +84,7 @@ async function check({browser,devices,url}, phone, folder) {
     assert.match(ticketText, /^票面用语：陇南出发，广元留念$/m);
     assert.match(ticketText,/标记：学惠/);
     assert.match(ticketText,/席位：03下铺/);
-    assert.match(ticketText,/下票号：ATLAS-971A000007/);
+    assert.match(ticketText,/下票号：45231000101015A000007/);
     assert.match(ticketText,/下票号：.*[A-Z0-9]{7}$/m);
     assert.match(ticketText,/https:\/\/wongary\.github\.io\/railway-atlas/);
     assert.ok(!ticketText.includes("RA99123456780027"));

@@ -145,11 +145,13 @@ const JourneyKeepsakes = (() => {
     $("rideShareLink").removeAttribute("href");
     $("cardExportStatus").textContent = "";
   }
+  const qrMatrices = new WeakMap(), printedCodes = new WeakMap();
   function drawQR(text, canvas = document.createElement("canvas")) {
     const code = qrcode(0, "M");
     // The bundled QR library's default byte reader takes one byte per character.
     code.addData(Array.from(new TextEncoder().encode(text), byte => String.fromCharCode(byte)).join(""), "Byte");
     code.make();
+    qrMatrices.set(canvas, code);
     const modules = code.getModuleCount(), scale = Math.floor(360 / (modules + 8));
     canvas.width = canvas.height = (modules + 8) * scale;
     const ctx = canvas.getContext("2d");
@@ -157,6 +159,30 @@ const JourneyKeepsakes = (() => {
     for (let y = 0; y < modules; y++) for (let x = 0; x < modules; x++)
       if (code.isDark(y,x)) ctx.fillRect((x+4)*scale,(y+4)*scale,scale,scale);
     return canvas;
+  }
+  function printQR(ctx, qr, x, y, size) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(qr, x, y, size, size);
+    ctx.restore();
+    const transform = ctx.getTransform();
+    printedCodes.set(ctx.canvas, {code:qrMatrices.get(qr), x:(x*transform.a+transform.e)/ctx.canvas.width,
+      top:(y*transform.d+transform.f)/ctx.canvas.height, width:size*transform.a/ctx.canvas.width,
+      height:size*transform.d/ctx.canvas.height});
+  }
+  // Encode the QR's original module grid once. PDF viewers then sample it at
+  // their actual print resolution, independently of the preview bitmap.
+  function pdfQR(mark, frame) {
+    if (!mark?.code) return "";
+    const count = mark.code.getModuleCount(), side = count + 8;
+    const data = new Uint8Array(Math.ceil(side/8)*side).fill(255);
+    for (let y=0; y<count; y++) for (let x=0; x<count; x++) {
+      if (mark.code.isDark(y,x)) data[(y+4)*Math.ceil(side/8)+((x+4)>>3)] &= ~(128>>((x+4)&7));
+    }
+    const hex = Array.from(data, byte => byte.toString(16).padStart(2,"0")).join("");
+    const [x,y,w,h] = frame;
+    return `q\n${mark.width*w} 0 0 ${mark.height*h} ${x+mark.x*w} ${y+(1-mark.top-mark.height)*h} cm\n`
+      + `BI /W ${side} /H ${side} /BPC 1 /CS /G /I false /F /AHx ID\n${hex}>\nEI\nQ\n`;
   }
   async function share() {
     resetShare();
@@ -239,8 +265,8 @@ const JourneyKeepsakes = (() => {
     return copyToClipboard(publicSite+"#"+query,"已复制地图链接。");
   }
 
-  // Single-image PDF. Byte offsets are counted after encoding, including the binary JPEG stream.
-  function pdf(image, page, frame, pixels) {
+  // Single-image PDF. Byte offsets include the binary image stream.
+  function pdf(image, page, frame, pixels, filter = "/DCTDecode", mark) {
     const enc = new TextEncoder(), chunks = [], offsets = [0];
     let length = 0;
     function add(value) { const bytes = typeof value === "string" ? enc.encode(value) : value; chunks.push(bytes); length += bytes.length; }
@@ -249,8 +275,8 @@ const JourneyKeepsakes = (() => {
     object(1,["<</Type /Catalog /Pages 2 0 R>>"]);
     object(2,["<</Type /Pages /Kids [3 0 R] /Count 1>>"]);
     object(3,[`<</Type /Page /Parent 2 0 R /MediaBox [0 0 ${page.join(" ")}] /Resources <</XObject <</Card 4 0 R>>>> /Contents 5 0 R>>`]);
-    object(4,[`<</Type /XObject /Subtype /Image /Width ${pixels[0]} /Height ${pixels[1]} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${image.length}>>\nstream\n`,image,"\nendstream"]);
-    const [x,y,w,h] = frame, commands = `q\n${w} 0 0 ${h} ${x} ${y} cm\n/Card Do\nQ\n`;
+    object(4,[`<</Type /XObject /Subtype /Image /Width ${pixels[0]} /Height ${pixels[1]} /ColorSpace /DeviceRGB /BitsPerComponent 8 ${filter ? "/Filter "+filter : ""} /Length ${image.length}>>\nstream\n`,image,"\nendstream"]);
+    const [x,y,w,h] = frame, commands = `q\n${w} 0 0 ${h} ${x} ${y} cm\n/Card Do\nQ\n` + pdfQR(mark,frame);
     object(5,[`<</Length ${commands.length}>>\nstream\n`,commands,"endstream"]);
     const xref = length;
     add(`xref\n0 6\n0000000000 65535 f \n${offsets.slice(1).map(n => String(n).padStart(10,"0")+" 00000 n \n").join("")}trailer\n<</Size 6 /Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`);
@@ -259,8 +285,23 @@ const JourneyKeepsakes = (() => {
   function imageBlob(canvas,type="image/png") {
     return new Promise((resolve,reject) => canvas.toBlob(b => b ? resolve(b) : reject(Error("图片编码失败。")),type,.98));
   }
+  async function pdfImage(canvas) {
+    const rgba = canvas.getContext("2d").getImageData(0,0,canvas.width,canvas.height).data;
+    const rgb = new Uint8Array(canvas.width * canvas.height * 3);
+    for (let source=0, target=0; source<rgba.length; source+=4) {
+      rgb[target++]=rgba[source];
+      rgb[target++]=rgba[source+1];
+      rgb[target++]=rgba[source+2];
+    }
+    if (typeof CompressionStream === "function") {
+      const stream = new Blob([rgb]).stream().pipeThrough(new CompressionStream("deflate"));
+      return {bytes:new Uint8Array(await new Response(stream).arrayBuffer()),filter:"/FlateDecode"};
+    }
+    return {bytes:rgb,filter:""};
+  }
   async function exportFormat() {
     if (!canExportPostcard()) return showToast("请填写行程。路线图样式还需要匹配实际乘车区间。");
+    printedCodes.delete($("postcardPreview"));
     drawPostcard();
     const canvas = $("postcardPreview"), format = $("cardExportFormat").value;
     try {
@@ -278,9 +319,10 @@ const JourneyKeepsakes = (() => {
         const point = 72/25.4, ticket = [85.6*point,54*point];
         const page = format === "a4" ? [210*point,297*point] : ticket;
         const h = ticket[0]*canvas.height/canvas.width;
-        const bytes = new Uint8Array(await (await imageBlob(canvas,"image/jpeg")).arrayBuffer());
+        const mark = printedCodes.get(canvas);
+        const image = await pdfImage(canvas);
         downloadFile(`路线明信片-${format === "a4" ? "A4" : "票据"}.pdf`,
-          pdf(bytes,page,[(page[0]-ticket[0])/2,(page[1]-h)/2,ticket[0],h],[canvas.width,canvas.height]));
+          pdf(image.bytes,page,[(page[0]-ticket[0])/2,(page[1]-h)/2,ticket[0],h],[canvas.width,canvas.height],image.filter,mark));
       }
     } catch (err) { $("cardExportStatus").textContent=err.message; }
   }
@@ -308,5 +350,5 @@ const JourneyKeepsakes = (() => {
     $("saveRideShare").onclick=async() => { if (sharedLink) downloadFile("铁路区间分享码.png",await imageBlob($("rideShareQR"))); };
     window.addEventListener("hashchange",openSharedRide);
   }
-  return {setup,remember,refreshPassport,resetShare,openSharedRide,idFor,rideURL,readRide,pdf,copyPlace,drawQR,publicLine,stationSequence};
+  return {setup,remember,refreshPassport,resetShare,openSharedRide,idFor,rideURL,readRide,pdf,copyPlace,drawQR,printQR,publicLine,stationSequence};
 })();

@@ -420,10 +420,11 @@ public enum RailExperienceCatalog {
         try RailHistoryArchive.decode(resource("railway-experience-history")).events.sorted { $0.date < $1.date }
     }
     private static func resource(_ name: String) throws -> Data {
-        let urls = [Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "Resources"),
-                    Bundle.module.url(forResource: name, withExtension: "json")].compactMap { $0 }
-        for url in urls {
-            if let data = try? Data(contentsOf: url) { return data }
+        if let url = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "Resources"),
+           let data = try? Data(contentsOf: url) { return data }
+        if let url = Bundle.module.url(forResource: name, withExtension: "json"),
+           let data = try? Data(contentsOf: url) {
+            return data
         }
         throw DataError.invalid("缺少漫游资源：\(name)")
     }
