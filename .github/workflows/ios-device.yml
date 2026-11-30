@@ -4,6 +4,12 @@ on:
     branches: [codex/mobile-map-release]
     paths: ['Sources/**', 'Config/**', 'Design/**', 'RailwayAtlas.xcodeproj/**', 'Mobile/VERSION', '.github/workflows/ios-device.yml']
   workflow_dispatch:
+    inputs:
+      simulator:
+        description: Simulator runtime
+        type: choice
+        options: ['27.2', '26.5']
+        default: '27.2'
 permissions:
   contents: read
 jobs:
@@ -55,10 +61,11 @@ jobs:
           compression-level: 0
           if-no-files-found: error
   simulator:
-    runs-on: xcode-27
+    runs-on: ${{ inputs.simulator == '26.5' && 'macos-26-intel' || 'xcode-27' }}
     timeout-minutes: 45
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      ATLAS_IOS_RUNTIME: ${{ inputs.simulator || '27.2' }}
+      DEVELOPER_DIR: ${{ inputs.simulator == '26.5' && '/Applications/Xcode_26.6.app/Contents/Developer' || '/Applications/Xcode_27.2.app/Contents/Developer' }}
     steps:
       - uses: actions/checkout@v4
       - name: Exercise the installed iPhone app
@@ -73,8 +80,9 @@ jobs:
           from pathlib import Path
           def sim(*args):
               return subprocess.check_output(["xcrun", "simctl", *args], text=True)
+          runtime_suffix = ".iOS-" + os.environ["ATLAS_IOS_RUNTIME"].replace(".", "-")
           runtime = next(r for r in json.loads(sim("list", "runtimes", "--json"))["runtimes"]
-                         if r.get("isAvailable") and r["identifier"].endswith(".iOS-27-2"))
+                         if r.get("isAvailable") and r["identifier"].endswith(runtime_suffix))
           rid = runtime["identifier"]
           model = "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro"
           available = json.loads(sim("list", "devices", "available", "--json"))["devices"].get(rid, [])
