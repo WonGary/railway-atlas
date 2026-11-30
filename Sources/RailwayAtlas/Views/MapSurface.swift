@@ -76,17 +76,6 @@ struct AtlasMapBackdrop: View {
     }
 }
 
-struct AtlasGlassControls<Content: View>: View {
-    @ViewBuilder var content: Content
-    var body: some View {
-        if #available(iOS 26, macOS 26, *) {
-            GlassEffectContainer(spacing: 0) { content }
-        } else {
-            content
-        }
-    }
-}
-
 private struct ConfiguredMapSurface: ViewModifier {
     @EnvironmentObject private var configuration: ConfigurationStore
     let control: MapControl

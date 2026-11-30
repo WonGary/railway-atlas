@@ -105,7 +105,8 @@ struct MapScreen: View {
 
             VStack {
                 if isShowing(.toolbar) {
-                    AtlasGlassControls {
+                    // Each plate draws its own glass behind these controls. A glass
+                    // container around this row also composites the foreground symbols.
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 12 * uiScale) {
                             HStack(spacing: 4 * uiScale) {
@@ -210,7 +211,6 @@ struct MapScreen: View {
                           }
                         }
                         .background(measureControl("navigation"))
-                    }
                     }
                 } else {
                     HStack {
