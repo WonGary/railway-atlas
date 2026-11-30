@@ -1,6 +1,30 @@
 import XCTest
+import UIKit
 
 final class StationBoardUITests: XCTestCase {
+    @MainActor
+    private func assertZoomGlyphIsVisible(in app: XCUIApplication,
+                                          file: StaticString = #filePath, line: UInt = #line) throws {
+        let button = app.buttons["map-zoom-in"]
+        let screenshot = try XCTUnwrap(button.screenshot().image.cgImage, file: file, line: line)
+        let side = 44
+        var gray = [UInt8](repeating: 0, count: side * side)
+        try gray.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: side, height: side,
+                bitsPerComponent: 8, bytesPerRow: side, space: CGColorSpaceCreateDeviceGray(),
+                bitmapInfo: CGImageAlphaInfo.none.rawValue), file: file, line: line)
+            context.draw(screenshot, in: CGRect(x: 0, y: 0, width: side, height: side))
+        }
+        // Five points along the plus strokes and four just inside the clear corners of the glyph.
+        func median(_ points: [(Int, Int)]) -> Int {
+            Int(points.map { gray[$0.1 * side + $0.0] }.sorted()[points.count / 2])
+        }
+        let stroke = median([(22,22), (19,22), (25,22), (22,19), (22,25)])
+        let plate = median([(18,18), (25,18), (18,25), (25,25)])
+        XCTAssertGreaterThan(abs(stroke - plate), 50, "Zoom glyph gray \(stroke), surrounding plate \(plate)",
+                             file: file, line: line)
+    }
+
     @MainActor
     private func tap(_ element: XCUIElement, in app: XCUIApplication, scrolling scroll: XCUIElement? = nil,
                      file: StaticString = #filePath, line: UInt = #line) {
@@ -51,6 +75,7 @@ final class StationBoardUITests: XCTestCase {
         }
         checkMap()
         capture("map-portrait")
+        try assertZoomGlyphIsVisible(in: app)
         func panMap() {
             let map = app.maps.firstMatch
             let start = map.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.58))
@@ -76,6 +101,7 @@ final class StationBoardUITests: XCTestCase {
         tap(app.buttons["完成"], in: app)
         checkMap()
         capture("portrait-glass-adjusted")
+        try assertZoomGlyphIsVisible(in: app)
         tap(launcher, in: app)
         capture("map-explorer")
         tap(app.buttons["sidebar-close"], in: app)
@@ -104,6 +130,7 @@ final class StationBoardUITests: XCTestCase {
             panMap()
             checkMap()
             capture("portrait-\(name)")
+            try assertZoomGlyphIsVisible(in: app)
             tap(app.buttons["map-zoom-in"], in: app)
             tap(app.buttons["map-zoom-out"], in: app)
             tap(gear, in: app)
