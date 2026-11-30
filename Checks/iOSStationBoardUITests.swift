@@ -29,6 +29,8 @@ final class StationBoardUITests: XCTestCase {
         }
         let launcher = app.buttons["map-open-sidebar"], gear = app.buttons["map-toolbar-settings"]
         func checkMap() {
+            // Accessibility converts the frame between coordinate spaces.
+            let minimumHitSize: CGFloat = 44 - 0.000001
             XCTAssertTrue(launcher.waitForExistence(timeout: 20))
             let map = app.maps.firstMatch
             XCTAssertTrue(map.waitForExistence(timeout: 20))
@@ -36,13 +38,13 @@ final class StationBoardUITests: XCTestCase {
             XCTAssertEqual(map.frame.minY, bounds.minY, accuracy: 2)
             XCTAssertEqual(map.frame.maxY, bounds.maxY, accuracy: 2)
             XCTAssertEqual(map.frame.width, bounds.width, accuracy: 2)
-            XCTAssertGreaterThanOrEqual(gear.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(gear.frame.height, minimumHitSize)
             XCTAssertLessThan(launcher.frame.maxY, bounds.maxY)
             for id in ["map-mode","map-zoom-in","map-zoom-out","map-fit"] {
                 let control = app.buttons[id]
                 XCTAssertTrue(control.isHittable, "\(id) \(app.debugDescription)")
-                XCTAssertGreaterThanOrEqual(control.frame.width, 44)
-                XCTAssertGreaterThanOrEqual(control.frame.height, 44)
+                XCTAssertGreaterThanOrEqual(control.frame.width, minimumHitSize)
+                XCTAssertGreaterThanOrEqual(control.frame.height, minimumHitSize)
             }
         }
         checkMap()
