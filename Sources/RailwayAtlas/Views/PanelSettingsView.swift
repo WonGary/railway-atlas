@@ -8,13 +8,11 @@ struct PanelSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16 * scale) {
-            InterfaceSurfaceSettingsView()
-            Divider()
             panelSettings(side: .left, visible: $map.panelVisible, layout: $map.panelLayout,
-                          width: $map.panelWidth, opacity: $map.panelBackgroundOpacity)
+                          width: $map.panelWidth)
             Divider()
             panelSettings(side: .right, visible: $map.inspectorVisible, layout: $map.inspectorLayout,
-                          width: $map.inspectorWidth, opacity: $map.inspectorBackgroundOpacity)
+                          width: $map.inspectorWidth)
             Text("左右面板可分别隐藏、浮动或贴边分屏；拖动面板朝向地图的一侧可调宽度。小、中、大只改变左侧浮窗高度，切换分屏后仍会保留。")
                 .atlasFont(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -26,7 +24,7 @@ struct PanelSettingsView: View {
     }
 
     private func panelSettings(side: DesktopPanelSide, visible: Binding<Bool>, layout: Binding<MapPanelLayout>,
-                               width: Binding<Double>, opacity: Binding<Double>) -> some View {
+                               width: Binding<Double>) -> some View {
         VStack(alignment: .leading, spacing: 10 * scale) {
             Toggle("显示" + side.title, isOn: visible).atlasFont(.headline)
             Picker(side.title + "布局", selection: layout) {
@@ -44,7 +42,6 @@ struct PanelSettingsView: View {
                 .pickerStyle(.segmented)
                 .disabled(layout.wrappedValue != .floating)
             }
-            MapOpacitySlider(title: side.title + "背景透明度", opacity: opacity)
         }
     }
 
@@ -52,6 +49,7 @@ struct PanelSettingsView: View {
 
 struct InterfaceSurfaceSettingsView: View {
     @EnvironmentObject private var configuration: ConfigurationStore
+    @EnvironmentObject private var map: RailwayMapStore
     @Environment(\.atlasUIScale) private var scale
 
     private var controls: [MapControl] {
@@ -64,6 +62,11 @@ struct InterfaceSurfaceSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10 * scale) {
+            Text("部件透明度").atlasFont(.headline)
+            MapOpacitySlider(title: "全部地图部件", opacity: $configuration.interfaceSettings.surfaceGroupOpacity)
+                .accessibilityIdentifier("opacity-surfaceGroupOpacity")
+            Text("向右拖动可让背景变透明，文字和图标保持清晰。")
+                .atlasFont(.caption).foregroundStyle(.secondary)
             Picker("浮窗表面", selection: $configuration.interfaceSettings.surfaceMode) {
                 ForEach(AtlasSurfaceMode.allCases) { mode in
                     Text(mode.title).tag(mode)
@@ -73,10 +76,21 @@ struct InterfaceSurfaceSettingsView: View {
             Text(configuration.interfaceSettings.surfaceMode.detail)
                 .atlasFont(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            ForEach(controls) { control in
+            DisclosureGroup("分别调整部件") {
+              VStack(alignment: .leading, spacing: 10 * scale) {
+                #if os(macOS)
+                MapOpacitySlider(title: "左侧面板", opacity: $map.panelBackgroundOpacity)
+                MapOpacitySlider(title: "右侧面板", opacity: $map.inspectorBackgroundOpacity)
+                #else
+                MapOpacitySlider(title: "探索与要素面板", opacity: $map.panelBackgroundOpacity)
+                MapOpacitySlider(title: "地图助手面板", opacity: $map.inspectorBackgroundOpacity)
+                #endif
+                ForEach(controls) { control in
                 MapOpacitySlider(title: control.title + "背景透明度",
                                  opacity: $configuration.interfaceSettings[dynamicMember: control.opacity])
                     .accessibilityIdentifier("opacity-" + control.rawValue)
+                }
+              }.padding(.vertical, 6)
             }
             Toggle("默认显示顶部地图控件",
                    isOn: $configuration.interfaceSettings.topControlsVisible)
@@ -99,11 +113,13 @@ struct MapOpacitySlider: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4 * scale) {
-            Text("\(title) \(Int(((1 - opacity) * 100).rounded()))%")
-                .monospacedDigit()
-                .accessibilityHidden(true)
+            HStack {
+                Text(title)
+                Spacer()
+                Text("\(Int(((1 - opacity) * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary)
+            }.accessibilityHidden(true)
             Slider(value: Binding(get: { 1 - opacity }, set: { opacity = 1 - $0 }),
-                   in: 0...1, step: 0.05)
+                   in: 0...1, step: 0.01)
                 .accessibilityLabel(title)
         }
     }

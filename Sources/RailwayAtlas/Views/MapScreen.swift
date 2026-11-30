@@ -14,6 +14,20 @@ private struct StatusContentHeight: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
+#if os(iOS)
+private struct MobileMapFrames: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+    static func measure(_ key: String) -> some View {
+        GeometryReader { proxy in
+            Color.clear.preference(key: Self.self, value: [key: proxy.frame(in: .named("mobile-map-window"))])
+        }.allowsHitTesting(false)
+    }
+}
+#endif
+
 struct MapScreen: View {
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
@@ -21,6 +35,7 @@ struct MapScreen: View {
     var onToggleDesktopPanel: ((DesktopPanelSide) -> Void)?
     var onActivateDesktopPanel: ((DesktopPanelSide) -> Void)?
     #else
+    var openExplorer: () -> Void
     var openSettings: () -> Void
     #endif
     @Environment(\.atlasUIScale) private var uiScale
@@ -33,30 +48,59 @@ struct MapScreen: View {
     @State private var statusContentHeight: CGFloat = 120
     @State private var startupCredit = true
     @State private var visibility = MapControlVisibility()
+    #if os(iOS)
+    @State private var mapBottomMargin: CGFloat = 0
+    #endif
     var body: some View {
+        #if os(iOS)
+        ZStack {
+            mapCanvas
+                .background { MobileMapFrames.measure("canvas") }
+                .ignoresSafeArea(.container)
+            workspace
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    MobileMapLauncher(title: store.selection?.name ?? "探索铁道图鉴", open: openExplorer)
+                }
+        }
+        .coordinateSpace(name: "mobile-map-window")
+        .onPreferenceChange(MobileMapFrames.self) { frames in
+            guard let canvas = frames["canvas"], let controls = frames["controls"],
+                  !canvas.isEmpty, !controls.isEmpty else { return }
+            let safe = controls.offsetBy(dx: -canvas.minX, dy: -canvas.minY)
+            let right = max(0, canvas.width - safe.maxX)
+            mapBottomMargin = max(0, canvas.height - safe.maxY)
+            store.updateLineFitViewport(LineFitViewport(size: canvas.size,
+                leftFloat: CGRect(x: 0, y: 0, width: max(0, safe.minX), height: canvas.height),
+                rightFloat: CGRect(x: safe.maxX, y: 0, width: right, height: canvas.height),
+                topInset: max(0, safe.minY), bottomInset: max(0, canvas.height - safe.maxY)))
+        }
+        #else
+        workspace
+        #endif
+    }
+
+    @ViewBuilder private var mapCanvas: some View {
+        if store.mapMode == .apple {
+            #if os(iOS)
+            AppleRailwayMap(store: store, overlayBottomMargin: mapBottomMargin)
+            #else
+            AppleRailwayMap(store: store)
+            #endif
+        }
+        else { OfflineRailwayMap() }
+    }
+
+    private var workspace: some View {
       GeometryReader { geometry in
         #if os(macOS)
         let lineViewport = LineFitViewport(size: geometry.size,
             leftFloat: desktopPanels?.leftFloatingFrame ?? .zero, rightFloat: desktopPanels?.rightFloatingFrame ?? .zero)
         #endif
         ZStack {
-            Group {
-                if store.mapMode == .apple { AppleRailwayMap(store: store) }
-                else { OfflineRailwayMap() }
-            }
             #if os(macOS)
-            .frame(width: geometry.size.width, height: geometry.size.height)
-            .background { if CommandLine.arguments.contains("--line-framing-check") { FramingEventSurface() } }
-            #else
-            .background {
-                GeometryReader { surface in
-                    let frame = surface.frame(in: .named("railwayMapControls"))
-                    let viewport = LineFitViewport(size: frame.size, topInset: max(0, -frame.minY),
-                                                   bottomInset: max(0, frame.maxY - geometry.size.height))
-                    Color.clear.onChange(of: viewport, initial: true) { _, value in store.updateLineFitViewport(value) }
-                }
-            }
-            .ignoresSafeArea(.container, edges: .top)
+            mapCanvas
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .background { if CommandLine.arguments.contains("--line-framing-check") { FramingEventSurface() } }
             #endif
 
             VStack {
@@ -125,7 +169,7 @@ struct MapScreen: View {
                         }
                         .background(measureControl("scale"))
                         Spacer(minLength: 8)
-                        AtlasGlassControls { VStack(spacing: 12 * uiScale) {
+                        VStack(spacing: 8 * uiScale) {
                           if isShowing(.mode) {
                             Menu {
                                 ForEach(MapMode.allCases) { mode in
@@ -145,28 +189,31 @@ struct MapScreen: View {
                                     visibility.set(.status, !isShowing(.status))
                                 }
                                 Button("状态卡回到右上角") { store.statusOffset = .zero; visibility.set(.status, true) }
-                            } label: { Image(systemName: "map").atlasFrame(width: 38, height: 38) }
+                            } label: { mapGlyph("map") }
                             .menuStyle(.borderlessButton)
+                            .tint(.primary)
                             .fixedSize()
-                            .atlasMapControl(.mode, radius: 13 * uiScale)
+                            .mapNavigationTile(.mode, radius: 14 * uiScale)
                             .accessibilityLabel("切换地图模式")
+                            .accessibilityIdentifier("map-mode")
                             .help("全国在线 / 缓存 / 本地地图包")
 
                           }
                           if isShowing(.zoom) {
                             VStack(spacing: 0) {
-                                mapButton("plus", title: "放大") { store.zoom(0.65) }
+                                mapButton("plus", title: "放大") { store.zoom(0.65) }.atlasMapActionID("map-zoom-in")
                                 Divider().atlasFrame(width: 22)
-                                mapButton("minus", title: "缩小") { store.zoom(1.55) }
+                                mapButton("minus", title: "缩小") { store.zoom(1.55) }.atlasMapActionID("map-zoom-out")
                             }
-                            .atlasMapControl(.zoom, radius: 13 * uiScale)
+                            .mapNavigationTile(.zoom, radius: 14 * uiScale)
                           }
                           if isShowing(.fit) {
                             mapButton("arrow.up.left.and.arrow.down.right", title: "显示全国 / 整个地图包") { store.fitDataset() }
-                                .atlasMapControl(.fit, radius: 13 * uiScale)
+                                .atlasMapActionID("map-fit")
+                                .mapNavigationTile(.fit, radius: 14 * uiScale)
                           }
-                        } }
-                        .foregroundStyle(Color.railwayAccent)
+                        }
+                        .mapNavigationBackplates(settings: configuration.interfaceSettings)
                         .background(measureControl("navigation"))
                     }
                 } else {
@@ -224,9 +271,11 @@ struct MapScreen: View {
                     }
                 }
             }
-            .atlasPadding(20)
-            // Reserve the MapKit attribution and compass areas.
-            .atlasPadding(.bottom, store.mapMode == .apple ? 24 : 0)
+            #if os(iOS)
+            .padding(.horizontal, 14).padding(.vertical, 6)
+            #else
+            .atlasPadding(20).atlasPadding(.bottom, store.mapMode == .apple ? 24 : 0)
+            #endif
             #if os(macOS)
             if let panels = desktopPanels {
                 if !panels.leftFloatingFrame.isEmpty {
@@ -234,7 +283,7 @@ struct MapScreen: View {
                     DesktopSidebarPanel(onRequestClose: { onToggleDesktopPanel?(.left) })
                         .frame(width: frame.width, height: frame.height)
                         .modifier(DesktopFloatingPanelSurface(
-                            opacity: store.panelBackgroundOpacity,
+                            opacity: configuration.interfaceSettings.backgroundOpacity(store.panelBackgroundOpacity),
                             surfaceMode: configuration.interfaceSettings.surfaceMode))
                         .overlay(alignment: .trailing) {
                             DesktopPanelResizeHandle(side: .left, displayedWidth: frame.width) {
@@ -251,7 +300,7 @@ struct MapScreen: View {
                     })
                         .frame(width: frame.width, height: frame.height)
                         .modifier(DesktopFloatingPanelSurface(
-                            opacity: store.inspectorBackgroundOpacity,
+                            opacity: configuration.interfaceSettings.backgroundOpacity(store.inspectorBackgroundOpacity),
                             surfaceMode: configuration.interfaceSettings.surfaceMode))
                         .overlay(alignment: .leading) {
                             DesktopPanelResizeHandle(side: .right, displayedWidth: frame.width) {
@@ -296,6 +345,8 @@ struct MapScreen: View {
         .coordinateSpace(name: "railwayMapControls")
         #if os(macOS)
         .onChange(of: lineViewport, initial: true) { _, value in store.updateLineFitViewport(value) }
+        #else
+        .background { MobileMapFrames.measure("controls") }
         #endif
         .onPreferenceChange(MapControlFrames.self) { if controlFrames != $0 { controlFrames = $0 } }
         .onPreferenceChange(StatusContentHeight.self) {
@@ -305,7 +356,9 @@ struct MapScreen: View {
             if height > 0 && statusContentHeight != height { statusContentHeight = height }
         }
       }
+        #if os(macOS)
         .clipped()
+        #endif
         .safeAreaInset(edge: .bottom, spacing: 0) {
             let source = store.mapMode == .apple ? store.activeBasemapSource : nil
             if startupCredit || source == .openStreetMap || source == .openFreeMap || source == .gaode {
@@ -354,8 +407,8 @@ struct MapScreen: View {
                 Toggle(control.title, isOn: Binding(get: { isShowing(control) },
                                                     set: { visibility.set(control, $0) }))
             }
-        } label: { Image(systemName: "rectangle.3.group").atlasFrame(width: 32, height: 38) }
-        .menuStyle(.borderlessButton).fixedSize()
+        } label: { mapGlyph("rectangle.3.group") }
+        .menuStyle(.borderlessButton).tint(.primary).fixedSize()
         .accessibilityLabel("地图浮窗").help("暂时收起或恢复地图浮窗")
     }
 
@@ -454,10 +507,24 @@ struct MapScreen: View {
     }
 
     private func mapButton(_ symbol: String, title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).atlasFrame(width: 38, height: 38).contentShape(Rectangle()) }
+        Button(action: action) { mapGlyph(symbol) }
             .buttonStyle(.plain)
             .accessibilityLabel(title)
             .help(title)
+    }
+
+    private func mapGlyph(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .symbolRenderingMode(.monochrome)
+            #if os(iOS)
+            .font(.system(size: 17 * min(uiScale, 1.3), weight: .semibold))
+            .foregroundStyle(Color(uiColor: .label))
+            .shadow(color: Color(uiColor: .systemBackground).opacity(0.85), radius: 1)
+            .frame(width: max(44, 36 * uiScale), height: max(44, 36 * uiScale))
+            #else
+            .foregroundStyle(.primary).atlasFrame(width: 38, height: 38)
+            #endif
+            .contentShape(Rectangle())
     }
 }
 

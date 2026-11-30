@@ -13,6 +13,13 @@ enum ConfigurationChecks {
          "assistant":{"webSearch":true},
          "layers":{"categories":["speed350","speed300"],"hiddenRoutes":["metro:seoul:2"]}}
         """.utf8))
+        try check(value.interface.surfaceGroupOpacity == 1, "existing configurations retain component alpha")
+        var surfaces = value
+        surfaces.interface.zoomOpacity = 0.8
+        surfaces.interface.surfaceGroupOpacity = 0.5
+        let surface = try AtlasConfiguration.decode(surfaces.encoded()).interface
+        try check(surface.zoomOpacity == 0.8 && surface.backgroundOpacity(surface.zoomOpacity) == 0.4,
+                  "master opacity persists without replacing per-control values")
         try check(value.rendering.stationRadiusMultiplier == 1.5 && value.rendering.railwayWidthScale == 1
                   && value.interface.uiScale == 1
                   && value.map.standardBasemapSource == "apple"

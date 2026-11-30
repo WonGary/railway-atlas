@@ -30,7 +30,7 @@ let package = Package(
             name: "RailwayAtlasCheck",
             dependencies: ["RailwayCore", "CSQLite"],
             path: "Checks",
-            exclude: ["check-rail-games-installed.cjs"]
+            exclude: ["check-rail-games-installed.cjs", "iOSStationBoardUITests.swift"]
         )
     ]
 )

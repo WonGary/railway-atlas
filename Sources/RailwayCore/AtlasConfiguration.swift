@@ -109,6 +109,8 @@ public struct AtlasConfiguration: Codable, Sendable {
         public var inspectorLayout = MapPanelLayout.docked
         public var inspectorBackgroundOpacity = 1.0
         public var surfaceMode = AtlasSurfaceMode.glass
+        public var surfaceGroupOpacity = 1.0
+        public func backgroundOpacity(_ component: Double) -> Double { surfaceGroupOpacity * component }
         public var mapControlsOpacity = 1.0
         public var topControlsOpacity = 1.0
         public var cornerControlsOpacity = 1.0
@@ -303,6 +305,7 @@ public struct AtlasConfiguration: Codable, Sendable {
         try number(interface.inspectorWidth, 200...560, "右侧栏宽度")
         try number(interface.panelBackgroundOpacity, 0...1, "左侧浮窗背景不透明度")
         try number(interface.inspectorBackgroundOpacity, 0...1, "右侧浮窗背景不透明度")
+        try number(interface.surfaceGroupOpacity, 0...1, "全部部件背景不透明度")
         try number(interface.mapControlsOpacity, 0...1, "地图控件背景不透明度")
         for control in MapControl.allCases {
             try number(interface[keyPath: control.opacity], 0...1, control.title + "背景不透明度")

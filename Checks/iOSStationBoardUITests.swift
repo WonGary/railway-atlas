@@ -13,6 +13,70 @@ final class StationBoardUITests: XCTestCase {
     }
 
     @MainActor
+    func testMapFillsScreenAndGlassButtonsRemainUsable() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let directory = try XCTUnwrap(ProcessInfo.processInfo.environment["ATLAS_STATION_TEST_DIR"])
+        app.launchArguments = ["--ui-smoke", directory + "/map-" + UUID().uuidString, "-AppleLanguages", "(zh-Hans)"]
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launch()
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        let launcher = app.buttons["map-open-sidebar"], gear = app.buttons["map-toolbar-settings"]
+        func checkMap() {
+            XCTAssertTrue(launcher.waitForExistence(timeout: 20))
+            let map = app.maps.firstMatch
+            XCTAssertTrue(map.waitForExistence(timeout: 20))
+            let bounds = app.frame
+            XCTAssertEqual(map.frame.minY, bounds.minY, accuracy: 2)
+            XCTAssertEqual(map.frame.maxY, bounds.maxY, accuracy: 2)
+            XCTAssertEqual(map.frame.width, bounds.width, accuracy: 2)
+            XCTAssertGreaterThanOrEqual(gear.frame.height, 44)
+            XCTAssertLessThan(launcher.frame.maxY, bounds.maxY)
+            for id in ["map-mode","map-zoom-in","map-zoom-out","map-fit"] {
+                let control = app.buttons[id]
+                XCTAssertTrue(control.isHittable, "\(id) \(app.debugDescription)")
+                XCTAssertGreaterThanOrEqual(control.frame.width, 44)
+                XCTAssertGreaterThanOrEqual(control.frame.height, 44)
+            }
+        }
+        checkMap()
+        tap(app.buttons["map-zoom-in"], in: app)
+        tap(app.buttons["map-zoom-out"], in: app)
+        tap(app.buttons["map-fit"], in: app)
+        tap(app.buttons["map-mode"], in: app)
+        tap(app.buttons["隐藏状态卡"], in: app)
+        capture("map-portrait")
+        tap(gear, in: app)
+        let master = app.sliders["opacity-surfaceGroupOpacity"]
+        XCTAssertTrue(master.waitForExistence(timeout: 10) && master.isHittable)
+        let before = try XCTUnwrap(master.value as? String)
+        master.adjust(toNormalizedSliderPosition: 0.62)
+        let value = try XCTUnwrap(master.value as? String)
+        XCTAssertNotEqual(value, before)
+        capture("map-settings")
+        tap(app.buttons["完成"], in: app)
+        tap(launcher, in: app)
+        capture("map-explorer")
+        tap(app.buttons["sidebar-close"], in: app)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        checkMap()
+        capture("map-landscape")
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        tap(gear, in: app)
+        XCTAssertTrue(master.waitForExistence(timeout: 10))
+        XCTAssertEqual(master.value as? String, value)
+    }
+
+    @MainActor
     func testMapPanelsKeepSelectionAndAppearanceAfterRelaunch() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -24,6 +88,7 @@ final class StationBoardUITests: XCTestCase {
         let textOnly = app.segmentedControls.buttons["仅文字"]
         func scaleSlider() -> XCUIElement {
             let slider = app.sliders["opacity-scaleOpacity"]
+            if !slider.exists { tap(app.buttons["分别调整部件"], in: app) }
             let scroll = app.scrollViews.containing(.slider, identifier: "opacity-scaleOpacity").firstMatch
             XCTAssertTrue(scroll.waitForExistence(timeout: 10), app.debugDescription)
             for _ in 0..<4 where !slider.isHittable { scroll.swipeUp() }

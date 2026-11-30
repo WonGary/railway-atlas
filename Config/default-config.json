@@ -56,6 +56,7 @@
     "inspectorLayout": "docked",
     "inspectorBackgroundOpacity": 1,
     "surfaceMode": "glass",
+    "surfaceGroupOpacity": 1,
     "mapControlsOpacity": 1,
     "topControlsOpacity": 1,
     "cornerControlsOpacity": 1,

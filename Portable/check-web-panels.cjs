@@ -18,7 +18,7 @@ const surfaces = [
   ["mapError","mapErrorOpacity"], ["toast","toastOpacity"], ["shelf","shelfOpacity"]
 ];
 
-async function exercise({browser,url}, phone) {
+async function exercise({browser,url}, phone, opacityOnly = false) {
   const size = phone ? {width:390,height:844} : {width:1440,height:900};
   const context = await browser.newContext({viewport:size, isMobile:phone, hasTouch:phone, serviceWorkers:"block"});
   const page = await context.newPage();
@@ -75,6 +75,29 @@ async function exercise({browser,url}, phone) {
       assert.equal(migrated[field],expected,field);
     }
     await workspace("settings");
+    const master = page.getByRole("slider",{name:"全部地图部件"});
+    assert.ok(await master.isVisible());
+    // Click/tap the range itself. Both the live CSS and the next page load must reflect it.
+    await master.scrollIntoViewIfNeeded();
+    const range = await master.boundingBox();
+    const position = {x:Math.round(range.width * .62), y:Math.round(range.height / 2)};
+    if (phone) await master.tap({position}); else await master.click({position});
+    const transparency = Number(await master.inputValue());
+    assert.ok(transparency > 0 && transparency < 100);
+    const expected = (await prefs()).topbarOpacity * (1 - transparency / 100);
+    assert.ok(Math.abs(await alpha("#mapTopbar") - expected) < .01);
+    await page.reload({waitUntil:"domcontentloaded"}); await ready();
+    assert.ok(Math.abs(await alpha("#mapTopbar") - expected) < .01);
+    await workspace("settings");
+    assert.equal(Number(await master.inputValue()),transparency);
+    await snap("opacity");
+    await master.press("Home");
+    if (opacityOnly) {
+      assert.deepEqual(errors,[]);
+      console.log(`${size.width}×${size.height}: ${transparency}% transparency, top bar alpha ${expected.toFixed(3)}, retained after reload`);
+      return;
+    }
+    await page.getByText("分别调整部件",{exact:true}).click();
     assert.equal(await $(".surface-item").count(),surfaces.length);
     for (const [group,field] of surfaces) {
       const before=await prefs();
@@ -271,6 +294,11 @@ async function offline({browser,url}) {
 }
 
 withBrowser(async options=>{
+  if (process.argv.includes("--opacity-only")) {
+    await exercise(options,false,true);
+    await exercise(options,true,true);
+    return;
+  }
   if (!process.argv.includes("--offline-only")) {
     await exercise(options,false);
     await exercise(options,true);

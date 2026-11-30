@@ -26,21 +26,18 @@ struct ContentView: View {
             .frame(minWidth: 960, minHeight: 650)
             #else
             AtlasInterface(scale: store.uiScale) {
-                MapScreen(openSettings: {
+                MapScreen(openExplorer: { showPanel = true }, openSettings: {
                     // The map gear remains tappable above the half-height sidebar.
                     if showPanel { showPanelSettings = true }
                     else { store.showSettings = true }
                 })
             }
-                .safeAreaInset(edge: .bottom) {
-                    MobileMapLauncher(title: store.selection?.name ?? "探索铁道图鉴") { showPanel = true }
-                        .environment(\.atlasUIScale, uiScale)
-                }
                 .sheet(isPresented: $showPanel) {
                     AtlasInterface(scale: store.uiScale) {
                         SidebarView(onRequestClose: { showPanel = false }, onSettings: { showPanelSettings = true })
                     }
-                        .atlasMapSheet(mode: configuration.interfaceSettings.surfaceMode, opacity: store.panelBackgroundOpacity)
+                        .atlasMapSheet(mode: configuration.interfaceSettings.surfaceMode,
+                                       opacity: configuration.interfaceSettings.backgroundOpacity(store.panelBackgroundOpacity))
                         .presentationDetents([.medium, .large])
                         .presentationDragIndicator(.visible)
                         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
@@ -67,7 +64,8 @@ struct ContentView: View {
         #if !os(macOS)
         .sheet(isPresented: $store.showAssistant) {
             AtlasAssistantView()
-                .atlasMapSheet(mode: configuration.interfaceSettings.surfaceMode, opacity: store.inspectorBackgroundOpacity)
+                .atlasMapSheet(mode: configuration.interfaceSettings.surfaceMode,
+                               opacity: configuration.interfaceSettings.backgroundOpacity(store.inspectorBackgroundOpacity))
                 .presentationDragIndicator(.visible)
         }
         #endif
@@ -153,6 +151,12 @@ struct MobileMapLauncher: View {
     let open: () -> Void
     @State private var collapsed = false
     @Environment(\.atlasUIScale) private var scale
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    private var compact: Bool { verticalSizeClass == .compact }
+    #else
+    private let compact = false
+    #endif
 
     var body: some View {
         HStack {
@@ -167,27 +171,33 @@ struct MobileMapLauncher: View {
                 HStack(spacing: 4) {
                     Button(action: open) {
                         HStack(spacing: 10 * scale) {
-                            RailwayAtlasMark(size: 36 * scale)
+                            RailwayAtlasMark(size: (compact ? 27 : 34) * scale)
                             VStack(alignment: .leading, spacing: 3 * scale) {
                                 Text(title).atlasFont(.headline).lineLimit(1)
-                                Text("搜索 · 图层 · 离线地图").atlasFont(.caption).foregroundStyle(.secondary)
+                                if !compact {
+                                    Text("搜索 · 图层 · 离线地图").atlasFont(.caption).foregroundStyle(.secondary)
+                                }
                             }
                             Spacer(minLength: 0)
-                            Image(systemName: "chevron.up")
+                            Image(systemName: "chevron.up").font(.subheadline.weight(.semibold))
                         }.contentShape(Rectangle())
                     }
                     .atlasMapActionID("map-open-sidebar")
+                    Divider().frame(height: 20 * scale)
                     Button { collapsed = true } label: {
-                        Image(systemName: "chevron.down").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                        Image(systemName: "chevron.down").font(.subheadline.weight(.semibold))
+                            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                     }
                     .accessibilityLabel("收起探索入口").atlasMapActionID("collapse-map-launcher")
                 }
-                .atlasPadding(.leading, 12).atlasPadding(.vertical, 5)
+                .atlasPadding(.leading, 12).atlasPadding(.vertical, compact ? 0 : 5)
                 .atlasMapControl(.launcher, radius: 22 * scale)
+                .frame(maxWidth: compact ? 320 : 480)
             }
         }
         .buttonStyle(.plain)
-        .atlasPadding(.horizontal, 12).atlasPadding(.bottom, 6)
+        .frame(maxWidth: .infinity, alignment: compact ? .leading : .center)
+        .atlasPadding(.horizontal, 14).padding(.bottom, 4)
     }
 }
 
@@ -218,7 +228,7 @@ struct SidebarView: View {
                         }
                         Divider()
                         Button("隐藏左侧浮窗", action: hidePanel)
-                    } label: {
+                } label: {
                         Label(store.panelSize.title, systemImage: "rectangle.expand.vertical")
                             .atlasFont(.caption)
                     }.menuStyle(.borderlessButton).fixedSize()

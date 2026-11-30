@@ -24,7 +24,7 @@ struct DesktopMapWorkspace: View {
                 ZStack {
                     if layout.leftDockWidth > 0 {
                         DesktopSidebarPanel(onRequestClose: { collapse(.left) })
-                            .modifier(DesktopPanelSurface(cornerRadius: 0, opacity: map.panelBackgroundOpacity,
+                            .modifier(DesktopPanelSurface(cornerRadius: 0, opacity: configuration.interfaceSettings.backgroundOpacity(map.panelBackgroundOpacity),
                                                           mode: configuration.interfaceSettings.surfaceMode))
                             .overlay(alignment: .trailing) {
                                 DesktopPanelResizeHandle(side: .left, displayedWidth: layout.leftWidth) {
@@ -42,7 +42,7 @@ struct DesktopMapWorkspace: View {
                 ZStack {
                     if layout.rightDockWidth > 0 {
                         AtlasInspectorView(onRequestClose: { collapse(.right) })
-                            .modifier(DesktopPanelSurface(cornerRadius: 0, opacity: map.inspectorBackgroundOpacity,
+                            .modifier(DesktopPanelSurface(cornerRadius: 0, opacity: configuration.interfaceSettings.backgroundOpacity(map.inspectorBackgroundOpacity),
                                                           mode: configuration.interfaceSettings.surfaceMode))
                             .overlay(alignment: .leading) {
                                 DesktopPanelResizeHandle(side: .right, displayedWidth: layout.rightWidth) {

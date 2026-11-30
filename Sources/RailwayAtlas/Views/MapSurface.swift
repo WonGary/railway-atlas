@@ -87,13 +87,54 @@ struct AtlasGlassControls<Content: View>: View {
     }
 }
 
+private struct NavigationTileBounds: PreferenceKey {
+    struct Tile {
+        let bounds: Anchor<CGRect>
+        let radius: CGFloat
+    }
+    static let defaultValue: [MapControl: Tile] = [:]
+    static func reduce(value: inout [MapControl: Tile], nextValue: () -> [MapControl: Tile]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+extension View {
+    func mapNavigationTile(_ control: MapControl, radius: CGFloat) -> some View {
+        anchorPreference(key: NavigationTileBounds.self, value: .bounds) {
+            [control: .init(bounds: $0, radius: radius)]
+        }
+    }
+
+    /// Only the plates enter the glass compositor. Menu and button labels stay in the foreground.
+    func mapNavigationBackplates(settings: AtlasConfiguration.InterfaceSettings) -> some View {
+        backgroundPreferenceValue(NavigationTileBounds.self) { tiles in
+            GeometryReader { proxy in
+                AtlasGlassControls {
+                    ZStack(alignment: .topLeading) {
+                        ForEach([MapControl.mode, .zoom, .fit]) { control in
+                            if let tile = tiles[control] {
+                                let rect = proxy[tile.bounds]
+                                AtlasMapBackdrop(mode: settings.surfaceMode,
+                                    opacity: settings.backgroundOpacity(settings[keyPath: control.opacity]),
+                                    cornerRadius: tile.radius)
+                                    .frame(width: rect.width, height: rect.height)
+                                    .position(x: rect.midX, y: rect.midY)
+                            }
+                        }
+                    }
+                }
+            }.allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+}
+
 private struct ConfiguredMapSurface: ViewModifier {
     @EnvironmentObject private var configuration: ConfigurationStore
     let control: MapControl
     let radius: CGFloat
     func body(content: Content) -> some View {
         let settings = configuration.interfaceSettings
-        content.atlasMapSurface(mode: settings.surfaceMode, opacity: settings[keyPath: control.opacity],
+        content.atlasMapSurface(mode: settings.surfaceMode, opacity: settings.backgroundOpacity(settings[keyPath: control.opacity]),
                                 cornerRadius: radius)
     }
 }

@@ -47,8 +47,8 @@ struct RideGuideControls: View {
             .frame(minWidth: 420, idealWidth: 470, minHeight: 390, idealHeight: 500)
             #endif
             .atlasMapSheet(mode: configuration.interfaceSettings.surfaceMode,
-                          opacity: selection == .places ? configuration.interfaceSettings.placesOpacity :
-                            configuration.interfaceSettings.relayOpacity)
+                          opacity: configuration.interfaceSettings.backgroundOpacity(selection == .places ?
+                              configuration.interfaceSettings.placesOpacity : configuration.interfaceSettings.relayOpacity))
         }
     }
 }

@@ -78,7 +78,7 @@ struct FeatureInspectorContent: View {
                             showsStationDirectory = false
                         }
                         .atlasMapSheet(mode: configuration.interfaceSettings.surfaceMode,
-                                      opacity: configuration.interfaceSettings.stationBoardOpacity)
+                                      opacity: configuration.interfaceSettings.backgroundOpacity(configuration.interfaceSettings.stationBoardOpacity))
                     }
                     #endif
                 }

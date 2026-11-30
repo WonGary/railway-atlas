@@ -247,14 +247,16 @@ const AtlasPrefs = (() => {
     search.oninput=()=>{filter=search.value;routeList();};lines.append(search);
     button(lines,"显示全部城市线路",()=>{p.hiddenRoutes=[];p.categories=[...new Set([...p.categories,"urban"])];p.networks=[...new Set([...p.networks,"metro","lightRail","tram"])];persist();controls();apply();});
     const list=make("div");list.id="routeVisibility";lines.append(list);routeList();
-    const surfaces=section(s,"surfaces","浮窗外观");
-    select(surfaces,"surfaceMode","表面模式",surfaceModes);
+    const surfaces=section(s,"componentOpacity","部件透明度");
     const opacityControls=make("fieldset");
     opacityControls.className="surface-ranges";
-    opacityControls.append(make("legend","背景透明度（100%为全透明）"));
+    opacityControls.append(make("legend","背景透明度（100% 为全透明）"));
     const syncRanges=[];
-    const allLabel=make("label","全部地图界面"), allInput=make("input"), allOutput=make("output");
+    const allLabel=make("label","全部地图部件"), allInput=make("input"), allOutput=make("output");
     Object.assign(allInput,{id:"pref-surfaceGroupOpacity",type:"range",min:0,max:100,step:1});
+    allLabel.htmlFor=allInput.id;
+    allOutput.setAttribute("for",allInput.id);
+    allOutput.setAttribute("aria-hidden","true");
     const syncAll=()=>{
       allInput.value=String(Math.round((1-p.surfaceGroupOpacity)*100));
       allOutput.value=allInput.value+"%";
@@ -266,6 +268,10 @@ const AtlasPrefs = (() => {
     };
     allInput.onchange=persist;
     syncAll();allLabel.append(allOutput,allInput);opacityControls.append(allLabel);
+    surfaces.append(opacityControls);
+    select(surfaces,"surfaceMode","表面模式",surfaceModes);
+    const parts=section(surfaces,"individualOpacity","分别调整部件",false);
+    parts.className="surface-ranges";
     for (const [field,group,title] of surfaceGroups) {
       const item=make("div");
       item.className="surface-item";
@@ -297,9 +303,8 @@ const AtlasPrefs = (() => {
       };
       input.onchange=persist;
       sync();syncRanges.push(sync);
-      row.append(output,input);item.append(row,mode);opacityControls.append(item);
+      row.append(output,input);item.append(row,mode);parts.append(item);
     }
-    surfaces.append(opacityControls);
     button(surfaces,"恢复浮窗默认外观",()=>{
       Object.assign(p,surfaceDefaults,{surfaceMode:defaults.surfaceMode,surfaceOverrides:{}});
       p.surfaceGroupOpacity=defaults.surfaceGroupOpacity;

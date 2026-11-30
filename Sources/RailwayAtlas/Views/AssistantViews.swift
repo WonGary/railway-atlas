@@ -9,7 +9,7 @@ import UIKit
 
 struct AtlasSettingsView: View {
     enum Page: String, CaseIterable { case drawing = "绘制", layers = "图层", interface = "界面", gpt = "问答", config = "配置" }
-    var initialPage: Page = .drawing
+    var initialPage: Page = .interface
     private var uiScale: Double { map.uiScale }
     @EnvironmentObject private var map: RailwayMapStore
     @EnvironmentObject private var assistant: AssistantStore
@@ -20,7 +20,7 @@ struct AtlasSettingsView: View {
     @State private var claudeKey = ""
     @State private var compatibleKeys: [AssistantProvider: String] = [:]
     @State private var notice = ""
-    @State private var page = Page.drawing
+    @State private var page = Page.interface
     var body: some View {
         VStack(alignment: .leading, spacing: 16 * uiScale) {
             HStack {
@@ -60,6 +60,8 @@ struct AtlasSettingsView: View {
                   case .layers:
                     LayerControls()
                   case .interface:
+                    InterfaceSurfaceSettingsView()
+                    Divider()
                     Text("界面与布局").atlasFont(.headline)
                     HStack {
                         Text("界面缩放 \(Int(map.uiScale * 100))%")
@@ -68,10 +70,6 @@ struct AtlasSettingsView: View {
                     }
                     #if os(macOS)
                     PanelSettingsView()
-                    #else
-                    InterfaceSurfaceSettingsView()
-                    MapOpacitySlider(title: "探索与要素面板背景透明度", opacity: $map.panelBackgroundOpacity)
-                    MapOpacitySlider(title: "地图助手面板背景透明度", opacity: $map.inspectorBackgroundOpacity)
                     #endif
                     Divider()
                     PaperTypeSettings()
