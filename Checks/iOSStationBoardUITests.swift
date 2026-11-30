@@ -22,7 +22,8 @@ final class StationBoardUITests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         app.launch()
         func capture(_ name: String) {
-            let shot = XCTAttachment(screenshot: app.screenshot())
+            // An element screenshot can crop a rotated window in portrait coordinates.
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             shot.name = name
             shot.lifetime = .keepAlways
             add(shot)
@@ -49,10 +50,10 @@ final class StationBoardUITests: XCTestCase {
             }
         }
         checkMap()
+        capture("map-portrait")
         tap(app.buttons["map-zoom-in"], in: app)
         tap(app.buttons["map-zoom-out"], in: app)
         tap(app.buttons["map-fit"], in: app)
-        capture("map-portrait")
         tap(app.buttons["map-mode"], in: app)
         // The status card behind the menu also has a button with this label.
         tap(app.collectionViews.buttons["隐藏状态卡"], in: app)
