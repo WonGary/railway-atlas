@@ -54,9 +54,11 @@ struct MapScreen: View {
     var body: some View {
         #if os(iOS)
         ZStack {
-            mapCanvas
-                .background { MobileMapFrames.measure("canvas") }
-                .ignoresSafeArea(.container)
+            GeometryReader { screen in
+                mapCanvas.frame(width: screen.size.width, height: screen.size.height)
+                    .background { MobileMapFrames.measure("canvas") }
+            }
+            .ignoresSafeArea(.container)
             workspace
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     MobileMapLauncher(title: store.selection?.name ?? "探索铁道图鉴", open: openExplorer)

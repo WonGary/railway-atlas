@@ -41,8 +41,10 @@ struct AppleRailwayMap: PlatformMapRepresentable {
     func makeUIView(context: Context) -> MKMapView { makeMap(context: context) }
     func updateUIView(_ map: MKMapView, context: Context) {
         // Keep MapKit's legal link above the launcher while tiles extend behind it.
-        let margin = max(8, overlayBottomMargin + 3)
-        if map.layoutMargins.bottom != margin { map.layoutMargins.bottom = margin }
+        if overlayBottomMargin.isFinite, map.bounds.height.isFinite, map.bounds.height > 16 {
+            let margin = min(map.bounds.height / 2, max(8, overlayBottomMargin + 3))
+            if abs(map.layoutMargins.bottom - margin) > 0.5 { map.layoutMargins.bottom = margin }
+        }
         updateMap(map, context: context)
     }
     #endif
@@ -208,6 +210,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             // updateNSView re-enters SwiftUI's layout graph on macOS.
             Task { @MainActor [weak map, weak coordinator] in
                 guard let map, let coordinator, coordinator.cameraRevision == revision else { return }
+                var animated = false
                 if let fittedRect {
                     #if os(macOS)
                     // Commit the dock widths before MapKit converts the target rectangle to a camera distance.
@@ -217,13 +220,18 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                     #endif
                     map.setVisibleMapRect(fittedRect, animated: false)
                 } else {
-                    let nearby = abs(map.region.center.latitude - target.center.latitude) < 3 * target.span.latitudeDelta &&
-                        abs(map.region.center.longitude - target.center.longitude) < 3 * target.span.longitudeDelta
+                    let nearby = map.railViewport.map {
+                        abs($0.center.latitude - target.center.latitude) < 3 * target.span.latitudeDelta &&
+                            abs($0.center.longitude - target.center.longitude) < 3 * target.span.longitudeDelta
+                    } ?? false
                     if !nearby { map.setCenter(target.center, animated: false) }
-                    map.setRegion(target, animated: !firstCamera && nearby)
+                    animated = !firstCamera && nearby
+                    map.setRegion(target, animated: animated)
                 }
                 coordinator.cameraUpdatePending = false
-                if firstCamera || fittedRect != nil { coordinator.updateViewport(map, final: true) }
+                // A non-animated change can deliver its only delegate callback
+                // synchronously inside setRegion, while the update is pending.
+                if !animated { coordinator.updateViewport(map, final: true) }
                 coordinator.scheduleStationLabels(map)
             }
         }
@@ -564,14 +572,22 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             let revision = cameraRevision
             viewportUpdate = Task { @MainActor [weak self, weak mapView] in
                 if !final { try? await Task.sleep(for: .milliseconds(40)) }
-                guard !Task.isCancelled else { return }
-                guard let self, let mapView else { return }
-                defer { self.viewportUpdate = nil }
+                guard !Task.isCancelled, let self, let mapView else { return }
+                defer { if !Task.isCancelled { self.viewportUpdate = nil } }
+                var sample = mapView.railViewport
+                // During layout/rotation the final notification can precede
+                // valid bounds. Retry that notification without another gesture.
+                if final {
+                    for delay in [40, 100, 250] where sample == nil {
+                        try? await Task.sleep(for: .milliseconds(delay))
+                        guard !Task.isCancelled else { return }
+                        sample = mapView.railViewport
+                    }
+                }
                 guard !self.cameraUpdatePending,
                       self.store.mapMode == .apple,
-                      self.cameraRevision == revision, self.store.cameraRevision == revision else { return }
-                var value = mapView.region
-                guard value.usableForRailMap, mapView.bounds.width > 0, mapView.bounds.height > 0 else { return }
+                      self.cameraRevision == revision, self.store.cameraRevision == revision,
+                      var value = sample else { return }
                 value.center = self.store.alignment.original(Coordinate(value.center.latitude, value.center.longitude),
                     near: Coordinate(self.store.region.center.latitude, self.store.region.center.longitude)).location
                 guard value.usableForRailMap else { return }
@@ -747,7 +763,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
         }
         func updateStationLabels(_ map: MKMapView) {
             labelPasses += 1
-            let zoom = RailDisplayPolicy.zoom(longitudeSpan: map.region.span.longitudeDelta, width: map.bounds.width)
+            let zoom = map.railViewport.map { RailDisplayPolicy.zoom(longitudeSpan: $0.span.longitudeDelta, width: map.bounds.width) } ?? store.displayZoom
             let placements = store.layoutLabels(in: store.viewportBounds, zoom: store.displayZoom, screen: map.bounds) {
                 map.convert(store.alignment.display($0).location, toPointTo: map)
             }
@@ -830,7 +846,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                 if let annotation = view as? MKAnnotationView, !(annotation is StationAnnotationView), annotation.isEnabled { return }
                 hit = view.superview
             }
-            let zoom = RailDisplayPolicy.zoom(longitudeSpan: map.region.span.longitudeDelta, width: map.bounds.width)
+            let zoom = map.railViewport.map { RailDisplayPolicy.zoom(longitudeSpan: $0.span.longitudeDelta, width: map.bounds.width) } ?? store.displayZoom
             var pick = MapFeatureHit(point, zoom: zoom, touch: touch)
             for annotation in stations.values {
                 guard let view = map.view(for: annotation) as? StationAnnotationView, !view.isHidden, view.window != nil,

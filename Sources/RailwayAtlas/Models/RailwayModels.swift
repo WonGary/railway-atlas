@@ -67,6 +67,36 @@ extension MKCoordinateRegion {
             && span.latitudeDelta > 0 && span.latitudeDelta <= 180
             && span.longitudeDelta > 0 && span.longitudeDelta <= 360
     }
+
+    /// Both native maps are north-up with pitch disabled. Use the rectangle
+    /// on screen, even while MapKit's geographic `region` is stale or invalid.
+    static func railViewport(in rect: MKMapRect) -> Self? {
+        let world = MKMapRect.world
+        guard !rect.isNull, rect.width.isFinite, rect.width > 0,
+              rect.height.isFinite, rect.height > 0, rect.midX.isFinite,
+              rect.minY.isFinite, rect.maxY.isFinite else { return nil }
+        let top = max(world.minY, rect.minY), bottom = min(world.maxY, rect.maxY)
+        guard bottom > top else { return nil }
+        let x = rect.midX.truncatingRemainder(dividingBy: world.width)
+        let centerX = x < 0 ? x + world.width : x
+        let north = MKMapPoint(x: centerX, y: top).coordinate.latitude
+        let south = MKMapPoint(x: centerX, y: bottom).coordinate.latitude
+        let center = MKMapPoint(x: centerX, y: min(bottom, max(top, rect.midY))).coordinate
+        let region = Self(center: center, span: .init(latitudeDelta: north - south,
+            longitudeDelta: min(rect.width / world.width, 1) * 360))
+        return region.usableForRailMap ? region : nil
+    }
+}
+
+extension MKMapView {
+    @MainActor var railViewport: MKCoordinateRegion? {
+        guard bounds.width.isFinite, bounds.width > 0, bounds.height.isFinite, bounds.height > 0 else { return nil }
+        if let projected = MKCoordinateRegion.railViewport(in: visibleMapRect) { return projected }
+        let converted = convert(bounds, toRegionFrom: self)
+        if converted.usableForRailMap { return converted }
+        let reported = region
+        return reported.usableForRailMap ? reported : nil
+    }
 }
 
 extension MapBounds {

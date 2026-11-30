@@ -3,6 +3,79 @@ import UIKit
 
 final class StationBoardUITests: XCTestCase {
     @MainActor
+    func testBeijingViewportFollowsPinchAndPan() async throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        let dir = try XCTUnwrap(ProcessInfo.processInfo.environment["ATLAS_STATION_TEST_DIR"])
+        app.launchArguments = ["--ui-smoke", dir + "/viewport-" + UUID().uuidString,
+                               "--viewport-gesture-check", "-AppleLanguages", "(zh-Hans)"]
+        app.launch()
+        let probe = app.descendants(matching: .any).matching(identifier: "map-viewport-probe").firstMatch
+        let map = app.maps.firstMatch
+        typealias Sample = [String: String]
+        func number(_ row: Sample, _ field: String) -> Double { Double(row[field] ?? "") ?? .nan }
+        func matchesScreen(_ row: Sample) -> Bool {
+            let span = number(row, "nativeSpan")
+            return span > 0 && abs(number(row, "storeSpan") / span - 1) < 0.06
+                && abs(number(row, "nativeLon") - number(row, "storeLon")) < span * 0.03
+                && abs(number(row, "nativeLat") - number(row, "storeLat")) < span * 0.05
+                && row["tile"]?.isEmpty == false
+        }
+        func wait(_ name: String, _ accepts: (Sample) -> Bool) async throws -> Sample {
+            let until = Date.now.addingTimeInterval(45)
+            var last: Sample = [:]
+            repeat {
+                if let text = probe.value as? String,
+                   let row = try? JSONDecoder().decode(Sample.self, from: Data(text.utf8)) {
+                    last = row
+                    if accepts(row) {
+                        let receipt = XCTAttachment(string: text)
+                        receipt.name = name + "-viewport"; receipt.lifetime = .keepAlways; add(receipt)
+                        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                        shot.name = name; shot.lifetime = .keepAlways; add(shot)
+                        return row
+                    }
+                }
+                try await Task.sleep(for: .milliseconds(350))
+            } while Date.now < until
+            XCTFail("\(name) \(last)")
+            throw NSError(domain: name, code: 1)
+        }
+        XCTAssertTrue(probe.waitForExistence(timeout: 20))
+        _ = try await wait("01-country") { number($0, "storeSpan") > 15 }
+        tap(app.buttons["map-open-sidebar"], in: app)
+        let search = app.textFields["搜索城市、车站、线路"]
+        tap(search, in: app)
+        search.typeText("beijing\n")
+        tap(app.buttons["sidebar-close"], in: app)
+        let city = try await wait("02-beijing") {
+            matchesScreen($0) && abs(number($0, "nativeLon") - 116.4) < 0.03
+                && number($0, "nativeSpan") < 1 && number($0, "stations") > 0
+        }
+        func scaleLabel() -> String {
+            let scale = app.descendants(matching: .any).matching(NSPredicate(
+                format: "label BEGINSWITH %@ OR label MATCHES %@", "比例尺", "^[0-9,. ]+ (km|m)$")).firstMatch
+            XCTAssertTrue(scale.waitForExistence(timeout: 4), app.debugDescription)
+            return scale.label
+        }
+        let cityScale = scaleLabel()
+        map.pinch(withScale: 3, velocity: 2)
+        let inner = try await wait("03-beijing-zoom") {
+            matchesScreen($0) && number($0, "storeSpan") < number(city, "storeSpan") * 0.7
+                && number($0, "zoom") > number(city, "zoom") && $0["station"]?.isEmpty == false
+        }
+        XCTAssertNotEqual(scaleLabel(), cityScale)
+        let from = map.coordinate(withNormalizedOffset: .init(dx: 0.75, dy: 0.48))
+        let to = map.coordinate(withNormalizedOffset: .init(dx: 0.23, dy: 0.48))
+        from.press(forDuration: 0.12, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
+        _ = try await wait("04-beijing-pan") {
+            matchesScreen($0) && number($0, "storeLon") - number(inner, "storeLon") > number(inner, "storeSpan") * 0.2
+                && $0["station"]?.isEmpty == false && $0["station"] != inner["station"] && number($0, "lines") > 0
+        }
+    }
+
+    @MainActor
     private func assertZoomGlyphIsVisible(in app: XCUIApplication,
                                           file: StaticString = #filePath, line: UInt = #line) throws {
         let button = app.buttons["map-zoom-in"]

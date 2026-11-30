@@ -52,6 +52,11 @@ struct ContentView: View {
                 .onReceive(NotificationCenter.default.publisher(for: .railGameDidOpenMap)) { _ in showPanel = false }
             #endif
         }
+        #if targetEnvironment(simulator)
+        .overlay(alignment: .topLeading) {
+            if CommandLine.arguments.contains("--viewport-gesture-check") { ViewportGestureProbe(store: store) }
+        }
+        #endif
         .tint(.railwayAccent)
         .sheet(isPresented: $store.showSettings) { AtlasSettingsView() }
         #if os(macOS)

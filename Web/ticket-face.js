@@ -6,7 +6,6 @@
   const SERIF = '"Noto Serif CJK SC","Songti SC","STSong","SimSun","Noto Serif",serif';
   const SANS = '"Noto Sans CJK SC","PingFang SC","Microsoft YaHei","Heiti SC","Noto Sans",sans-serif';
   const MONO = '"SF Mono","Menlo","Cascadia Mono","Consolas","Liberation Mono",monospace';
-  const MEMORIAL_NOTICE = "纪念样张 · 不可乘车或报销";
   let randomizationSerial = 0;
   const markOptions = ["学","惠","孩","儿","折","优","网","现","支"];
   const defaults = () => PaperTicket.defaultNotices;
@@ -409,7 +408,7 @@
     );
     const notice = read(
       ["postcardNotice"],
-      valueFromJourney(journey, ["notice"], MEMORIAL_NOTICE)
+      valueFromJourney(journey, ["notice"], defaults()[0])
     );
     const notice2 = read(
       ["postcardNotice2"],
@@ -433,10 +432,10 @@
       ["postcardBottomNo", "postcardDocumentNo"],
       valueFromJourney(journey, ["bottomNo", "documentNo"], `SAMPLE-${randomDigits(generated, 10)}`)
     ), `SAMPLE-${randomDigits(generated, 10)}`);
-    const watermark = read(
-      ["postcardWatermark", "postcardMemorial"],
-      valueFromJourney(journey, ["watermark", "memorial"], "纪念图 / SAMPLE")
-    );
+    const watermarkField = element("postcardWatermark") || element("postcardMemorial");
+    const savedWatermark = watermarkField ? watermarkField.value.trim() : valueFromJourney(journey, ["watermark", "memorial"]);
+    // Older drafts stored the generated default along with user-entered text.
+    const watermark = /^(纪念图\s*\/\s*SAMPLE|纪念样张[\s·]*不可乘车或报销)$/u.test(savedWatermark) ? "" : savedWatermark;
     const caption = inputValue(
       ["postcardCaption"],
       valueFromJourney(journey, ["note"], "山川迢迢，来日方长。")
@@ -471,7 +470,6 @@
       notice2,
       bottomNo,
       watermark,
-      memorialNotice: MEMORIAL_NOTICE,
       caption,
       route: routeName(journey, { from, to }),
       stops
@@ -595,6 +593,7 @@
   }
 
   function watermark(ctx, data, palette, angle = -0.12) {
+    if (!data.watermark) return;
     ctx.save();
     ctx.translate(WIDTH / 2, HEIGHT / 2 + 18);
     ctx.rotate(angle);
@@ -904,13 +903,6 @@
       colour: palette.ink,
       maxWidth: 245
     });
-    text(ctx, data.memorialNotice, WIDTH - 28, y, options.noticeSize ?? 10, {
-      family: SANS,
-      weight: 800,
-      align: "right",
-      colour: palette.accent,
-      maxWidth: 325
-    });
   }
 
   function drawRedReplica(ctx, data, palette, route) {
@@ -1127,13 +1119,6 @@
       colour: palette.ink,
       maxWidth: 270
     });
-    text(ctx, data.memorialNotice, WIDTH - 28, 345, 10, {
-      family: SANS,
-      weight: 800,
-      align: "right",
-      colour: palette.ink,
-      maxWidth: 320
-    });
   }
 
   function drawVoucherReplica(ctx, data, palette, route) {
@@ -1312,7 +1297,6 @@
     text(ctx, data.passenger, 401, 245, 16, { family: SANS, weight: 700, colour: palette.ink, maxWidth: 195 });
     text(ctx, data.notice, 401, 268, 11, { family: SANS, weight: 700, colour: palette.accent, maxWidth: 195 });
     text(ctx, data.bottomNo, 30, 327, 10, { family: MONO, colour: "#e7f4f6", maxWidth: 360 });
-    text(ctx, "SAMPLE · 无乘车效力", 610, 327, 10, { family: MONO, align: "right", colour: "#e7f4f6" });
   }
 
   function drawRouteCard(ctx, data, palette, route, variant) {
@@ -1351,7 +1335,7 @@
     text(ctx, data.dateText, 609, 292, 13, { family: MONO, align: "right", colour: palette.ink, maxWidth: 180 });
     line(ctx, 31, 311, 609, 311, `${palette.accent}90`, 0.8);
     text(ctx, `${data.route} · ${data.stops.length || "—"}站`, 31, 330, 11, { family: SANS, colour: palette.ink, maxWidth: 370 });
-    text(ctx, `${data.watermark} · ${data.memorialNotice}`, 609, 330, 10, { family: SANS, weight: 700, align: "right", colour: palette.accent, maxWidth: 245 });
+    if (data.watermark) text(ctx, data.watermark, 609, 330, 10, { family: SANS, weight: 700, align: "right", colour: palette.accent, maxWidth: 245 });
   }
 
   function drawInkCard(ctx, data, palette, route) {
@@ -1374,9 +1358,8 @@
       fitPadding: 0.18
     });
     text(ctx, data.caption, 31, 294, 16, { family: SERIF, colour: palette.ink, maxWidth: 370 });
-    text(ctx, `${data.dateText} · ${data.watermark}`, 609, 294, 11, { family: MONO, align: "right", colour: palette.ink, maxWidth: 240 });
+    text(ctx, [data.dateText, data.watermark].filter(Boolean).join(" · "), 609, 294, 11, { family: MONO, align: "right", colour: palette.ink, maxWidth: 240 });
     line(ctx, 31, 312, 609, 312, palette.ink, 0.7);
-    text(ctx, data.memorialNotice, 31, 330, 11, { family: SANS, weight: 700, colour: palette.ink });
     text(ctx, data.bottomNo, 609, 330, 10, { family: MONO, align: "right", colour: palette.ink, maxWidth: 200 });
   }
 
@@ -1564,8 +1547,7 @@
         postcardToLatin: latinStation(to) || "DESTINATION",
         postcardIssuer: "铁路图鉴 · 纪念样张",
         postcardNotice: defaults()[0],
-        postcardNotice2: defaults()[1],
-        postcardWatermark: "纪念图 / SAMPLE"
+        postcardNotice2: defaults()[1]
       };
       const applied = {};
       const groups = {numbers: ["postcardTicketNo"], identity: ["postcardPassenger","postcardIdNo"]};

@@ -942,11 +942,6 @@ struct TicketPostcardArt: View {
         }
         .frame(width: 760, height: 440)
         .clipped()
-        .overlay {
-            if !style.usesTicketStock {
-                TicketSampleWatermark(dark: style == .night || style == .inkMap)
-            }
-        }
         .accessibilityElement(children: .combine)
     }
 
@@ -1160,7 +1155,6 @@ struct TicketPostcardArt: View {
                 .padding(.top, 10)
 
                 HStack {
-                    Text("纪念样张　不可报销或乘车")
                     Spacer()
                     Text(TicketText.displayed(ticket.serialNumber, placeholder: "ATLAS-SAMPLE"))
                         .font(TicketTypography.digits(11))
@@ -1275,7 +1269,6 @@ struct TicketPostcardArt: View {
                 Spacer(minLength: 0)
 
                 HStack {
-                    Text("旅行纪念　不可报销或乘车")
                     Spacer()
                     Text(TicketText.displayed(ticket.serialNumber, placeholder: "ATLAS-SAMPLE"))
                         .font(TicketTypography.digits(10))
@@ -1377,7 +1370,6 @@ struct TicketPostcardArt: View {
                 Spacer(minLength: 8)
 
                 HStack {
-                    Text("纪念设计 · 非乘车凭证")
                     Spacer()
                     Text(TicketText.displayed(ticket.serialNumber, placeholder: "ATLAS-SAMPLE"))
                         .font(TicketTypography.digits(10))
@@ -1457,7 +1449,7 @@ struct TicketPostcardArt: View {
                     .font(TicketTypography.chinese(.red, size: 13))
                     .lineLimit(2)
                 Spacer()
-                Text("\(CardGeography.credit)\n实际径路 · 非乘车凭证\n\(TicketText.displayed(ticket.serialNumber, placeholder: "ATLAS-SAMPLE"))")
+                Text("\(CardGeography.credit)\n实际径路\n\(TicketText.displayed(ticket.serialNumber, placeholder: "ATLAS-SAMPLE"))")
                     .font(.system(size: 10))
                     .foregroundStyle(ink.opacity(0.6))
             }
@@ -1574,18 +1566,6 @@ private struct DecorativeTicketCode: View {
         }
         .overlay(Rectangle().stroke(tint.opacity(0.65), lineWidth: 1))
         .accessibilityLabel("不可识别的装饰码区域")
-    }
-}
-
-private struct TicketSampleWatermark: View {
-    let dark: Bool
-
-    var body: some View {
-        Text("纪念样张 · 不可乘车或报销")
-            .font(TicketTypography.chinese(.voucherReplica, size: 27))
-            .foregroundStyle((dark ? Color.white : Color.red).opacity(dark ? 0.23 : 0.18))
-            .rotationEffect(.degrees(-17))
-            .allowsHitTesting(false)
     }
 }
 

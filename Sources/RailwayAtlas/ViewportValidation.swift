@@ -1,3 +1,64 @@
+#if os(iOS) && targetEnvironment(simulator)
+import MapKit
+import RailwayCore
+import SwiftUI
+
+/// Read-only observations for the gesture test. The native center and width
+/// are measured on screen independently of the region that drives tile loads.
+struct ViewportGestureProbe: View {
+    let store: RailwayMapStore
+    @State private var report = ""
+
+    var body: some View {
+        Text("·").font(.system(size: 2)).allowsHitTesting(false)
+            .accessibilityIdentifier("map-viewport-probe")
+            .accessibilityValue(Text(verbatim: report))
+            .task {
+                while !Task.isCancelled {
+                    if let map = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                        .flatMap(\.windows).compactMap({ findMap($0) }).first {
+                        report = sample(map)
+                    }
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+            }
+    }
+
+    private func findMap(_ view: UIView) -> MKMapView? {
+        if let map = view as? MKMapView { return map }
+        for child in view.subviews { if let map = findMap(child) { return map } }
+        return nil
+    }
+
+    private func sample(_ map: MKMapView) -> String {
+        let b = map.bounds
+        func coordinate(_ x: CGFloat) -> CLLocationCoordinate2D {
+            map.convert(CGPoint(x: b.minX + b.width * x, y: b.midY), toCoordinateFrom: map)
+        }
+        let c = coordinate(0.5), left = coordinate(0.25), right = coordinate(0.75)
+        guard CLLocationCoordinate2DIsValid(c), CLLocationCoordinate2DIsValid(left),
+              CLLocationCoordinate2DIsValid(right) else { return "" }
+        let center = store.alignment.original(Coordinate(c.latitude, c.longitude))
+        let span = abs(right.longitude - left.longitude) * 2
+        let station = map.annotations.compactMap { $0 as? StationAnnotation }
+            .filter { map.visibleMapRect.contains(MKMapPoint($0.coordinate)) }
+            .min { MKMapPoint($0.coordinate).distance(to: MKMapPoint(c)) < MKMapPoint($1.coordinate).distance(to: MKMapPoint(c)) }
+        let tracks = store.lastTileKeys.filter { !$0.layer.isMetro && !$0.layer.isStations }
+        let tile = tracks.first { $0.tile.bounds.contains(center) }?.tile.path ?? ""
+        let fields: [String: String] = [
+            "nativeLon": String(center.longitude), "nativeLat": String(center.latitude), "nativeSpan": String(span),
+            "storeLon": String(store.region.center.longitude), "storeLat": String(store.region.center.latitude),
+            "storeSpan": String(store.region.span.longitudeDelta), "rawLonSpan": String(map.region.span.longitudeDelta),
+            "rawLatSpan": String(map.region.span.latitudeDelta), "tile": tile, "zoom": String(store.tileZoom),
+            "station": station?.station.id ?? "", "name": station?.station.name ?? "",
+            "lines": String(store.visibleLines.count), "stations": String(store.visibleStations.count)
+        ]
+        guard let data = try? JSONEncoder().encode(fields) else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+#endif
+
 #if os(macOS)
 import AppKit
 import MapKit
