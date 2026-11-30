@@ -74,6 +74,8 @@ final class StationBoardUITests: XCTestCase {
         XCTAssertNotEqual(value, before)
         capture("map-settings")
         tap(app.buttons["完成"], in: app)
+        checkMap()
+        capture("portrait-glass-adjusted")
         tap(launcher, in: app)
         capture("map-explorer")
         tap(app.buttons["sidebar-close"], in: app)
@@ -93,6 +95,19 @@ final class StationBoardUITests: XCTestCase {
         tap(gear, in: app)
         XCTAssertTrue(master.waitForExistence(timeout: 10))
         XCTAssertEqual(master.value as? String, value)
+        for (style, amount, name) in [("玻璃", 1.0, "glass-clear"),
+                                      ("半透明", 0.55, "material"),
+                                      ("仅文字", 0.55, "text")] {
+            tap(app.segmentedControls.buttons[style], in: app)
+            master.adjust(toNormalizedSliderPosition: amount)
+            tap(app.buttons["完成"], in: app)
+            panMap()
+            checkMap()
+            capture("portrait-\(name)")
+            tap(app.buttons["map-zoom-in"], in: app)
+            tap(app.buttons["map-zoom-out"], in: app)
+            tap(gear, in: app)
+        }
     }
 
     @MainActor

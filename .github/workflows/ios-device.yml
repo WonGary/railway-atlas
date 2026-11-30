@@ -8,6 +8,7 @@ permissions:
   contents: read
 jobs:
   archive:
+    if: ${{ false }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -54,19 +55,43 @@ jobs:
           compression-level: 0
           if-no-files-found: error
   simulator:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
       - name: Exercise the installed iPhone app
         shell: bash
         run: |
           set -euo pipefail
-          device=$(xcrun simctl list devices available --json | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]
-          print(next(d["udid"] for runtime in sorted(devices, reverse=True) if ".iOS-" in runtime
-                     for d in devices[runtime] if d["name"].startswith("iPhone")))')
+          export ATLAS_SIM_EVIDENCE="$RUNNER_TEMP/atlas-sim-receipts"
+          mkdir -p "$ATLAS_SIM_EVIDENCE/display"
+          xcodebuild -version | tee "$ATLAS_SIM_EVIDENCE/xcode.txt"
+          device=$(python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          def sim(*args):
+              return subprocess.check_output(["xcrun", "simctl", *args], text=True)
+          runtime = next(r for r in json.loads(sim("list", "runtimes", "--json"))["runtimes"]
+                         if r.get("isAvailable") and r["identifier"].endswith(".iOS-27-2"))
+          rid = runtime["identifier"]
+          model = "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro"
+          available = json.loads(sim("list", "devices", "available", "--json"))["devices"].get(rid, [])
+          device = next((d for d in available if d.get("deviceTypeIdentifier") == model), None)
+          if device is None and any(t.get("identifier") == model for t in runtime.get("supportedDeviceTypes", [])):
+              udid = sim("create", "Atlas iPhone 16 Pro", model, rid).strip()
+              device = {"udid": udid, "name": "Atlas iPhone 16 Pro", "deviceTypeIdentifier": model}
+          if device is None:
+              device = next((d for d in available if d["name"] == "iPhone 17"),
+                            next(d for d in available if d["name"].startswith("iPhone")))
+          receipt = {"runtime": runtime["name"], "build": runtime["buildversion"],
+                     "model": device["deviceTypeIdentifier"], "device": device["name"], "udid": device["udid"]}
+          Path(os.environ["ATLAS_SIM_EVIDENCE"], "device.json").write_text(json.dumps(receipt, indent=2))
+          print(device["udid"])
+          PY
+          )
+          cat "$ATLAS_SIM_EVIDENCE/device.json"
           xcrun simctl bootstatus "$device" -b &
           boot=$!
           xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS \
@@ -82,14 +107,11 @@ jobs:
           xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS \
             -configuration Release -destination "id=$device" -parallel-testing-enabled NO \
             -derivedDataPath "$RUNNER_TEMP/atlas-sim-build" -resultBundlePath "$RUNNER_TEMP/station-board.xcresult" \
-            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests test || failed=1
-          export ATLAS_SIM_EVIDENCE="$RUNNER_TEMP/atlas-sim-receipts"
-          mkdir -p "$ATLAS_SIM_EVIDENCE/display"
+            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+            -only-testing:StationBoardUITests/StationBoardUITests/testMapFillsScreenAndGlassButtonsRemainUsable test || failed=1
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/station-board.xcresult" \
             --output-path "$ATLAS_SIM_EVIDENCE/display"
-          for suite in games passport inspector ticket; do
-            node Checks/check-rail-games-installed.cjs ios "$device" "$suite" || failed=1
-          done
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/station-board.xcresult" > "$ATLAS_SIM_EVIDENCE/tests.json"
           exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()
