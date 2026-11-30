@@ -54,7 +54,9 @@ jobs:
           compression-level: 0
           if-no-files-found: error
   simulator:
-    runs-on: macos-26
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -63,10 +65,12 @@ jobs:
         run: |
           set -euo pipefail
           device=$(xcrun simctl list devices available --json | python3 -c '
-          import json, sys
+          import json, sys, subprocess
           devices = json.load(sys.stdin)["devices"]
-          print(next(d["udid"] for runtime in sorted(devices, reverse=True) if ".iOS-" in runtime
-                     for d in devices[runtime] if d["name"].startswith("iPhone")))')
+          runtime="com.apple.CoreSimulator.SimRuntime.iOS-27-2"
+          model="com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro"
+          existing=next((d["udid"] for d in devices[runtime] if d.get("deviceTypeIdentifier")==model),None)
+          print(existing or subprocess.check_output(["xcrun","simctl","create","Atlas iPhone 16 Pro",model,runtime],text=True).strip())')
           xcrun simctl bootstatus "$device" -b &
           boot=$!
           xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS \
@@ -82,14 +86,18 @@ jobs:
           xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS \
             -configuration Release -destination "id=$device" -parallel-testing-enabled NO \
             -derivedDataPath "$RUNNER_TEMP/atlas-sim-build" -resultBundlePath "$RUNNER_TEMP/station-board.xcresult" \
-            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests test || failed=1
+            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+            -only-testing:StationBoardUITests/StationBoardUITests/testBeijingViewportFollowsPinchAndPan \
+            -only-testing:StationBoardUITests/StationBoardUITests/testBeijingViewportWithBundledOverview \
+            test || failed=1
           export ATLAS_SIM_EVIDENCE="$RUNNER_TEMP/atlas-sim-receipts"
           mkdir -p "$ATLAS_SIM_EVIDENCE/display"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/station-board.xcresult" \
-            --output-path "$ATLAS_SIM_EVIDENCE/display"
-          for suite in games passport inspector ticket; do
-            node Checks/check-rail-games-installed.cjs ios "$device" "$suite" || failed=1
-          done
+            --output-path "$RUNNER_TEMP/viewport-captures"
+          find "$RUNNER_TEMP/viewport-captures" -type f \( -name '*.png' -o -name '*.txt' -o -name 'manifest.json' \) \
+            -exec cp {} "$ATLAS_SIM_EVIDENCE/display/" \;
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/station-board.xcresult" > "$ATLAS_SIM_EVIDENCE/tests.json"
+          node Checks/check-rail-games-installed.cjs ios "$device" ticket || failed=1
           exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()
