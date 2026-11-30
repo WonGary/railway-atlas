@@ -26,6 +26,11 @@ jobs:
       - uses: actions/checkout@v4
       - run: test ! -e Web/station-directory/card-contours.json
       - run: node Portable/verify.mjs
+      - name: Enable pageviews on the hosted map
+        run: |
+          test "$(grep -c '^  <!-- begin hosted analytics$' Web/index.html)" = 1
+          test "$(grep -c '^  end hosted analytics -->$' Web/index.html)" = 1
+          sed -i '/^  <!-- begin hosted analytics$/d; /^  end hosted analytics -->$/d' Web/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v5
         with:
