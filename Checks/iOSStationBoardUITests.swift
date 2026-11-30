@@ -13,7 +13,7 @@ final class StationBoardUITests: XCTestCase {
     }
 
     @MainActor
-    func testMapFillsScreenAndGlassButtonsRemainUsable() throws {
+    func testMapFillsScreenAndGlassButtonsRemainUsable() async throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         let directory = try XCTUnwrap(ProcessInfo.processInfo.environment["ATLAS_STATION_TEST_DIR"])
@@ -39,6 +39,7 @@ final class StationBoardUITests: XCTestCase {
             XCTAssertEqual(map.frame.maxY, bounds.maxY, accuracy: 2)
             XCTAssertEqual(map.frame.width, bounds.width, accuracy: 2)
             XCTAssertGreaterThanOrEqual(gear.frame.height, minimumHitSize)
+            XCTAssertGreaterThanOrEqual(launcher.frame.height, minimumHitSize)
             XCTAssertLessThan(launcher.frame.maxY, bounds.maxY)
             for id in ["map-mode","map-zoom-in","map-zoom-out","map-fit"] {
                 let control = app.buttons[id]
@@ -51,9 +52,10 @@ final class StationBoardUITests: XCTestCase {
         tap(app.buttons["map-zoom-in"], in: app)
         tap(app.buttons["map-zoom-out"], in: app)
         tap(app.buttons["map-fit"], in: app)
-        tap(app.buttons["map-mode"], in: app)
-        tap(app.buttons["隐藏状态卡"], in: app)
         capture("map-portrait")
+        tap(app.buttons["map-mode"], in: app)
+        // The status card behind the menu also has a button with this label.
+        tap(app.collectionViews.buttons["隐藏状态卡"], in: app)
         tap(gear, in: app)
         let master = app.sliders["opacity-surfaceGroupOpacity"]
         XCTAssertTrue(master.waitForExistence(timeout: 10) && master.isHittable)
@@ -67,6 +69,9 @@ final class StationBoardUITests: XCTestCase {
         capture("map-explorer")
         tap(app.buttons["sidebar-close"], in: app)
         XCUIDevice.shared.orientation = .landscapeLeft
+        for _ in 0..<12 where app.frame.width <= app.frame.height {
+            try await Task.sleep(for: .milliseconds(150))
+        }
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
         checkMap()
         capture("map-landscape")

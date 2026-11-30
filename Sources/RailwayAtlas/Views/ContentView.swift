@@ -180,7 +180,7 @@ struct MobileMapLauncher: View {
                             }
                             Spacer(minLength: 0)
                             Image(systemName: "chevron.up").font(.subheadline.weight(.semibold))
-                        }.contentShape(Rectangle())
+                        }.frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .atlasMapActionID("map-open-sidebar")
                     Divider().frame(height: 20 * scale)
