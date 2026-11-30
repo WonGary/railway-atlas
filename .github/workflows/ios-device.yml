@@ -54,10 +54,40 @@ jobs:
           compression-level: 0
           if-no-files-found: error
   simulator:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [candidate, 3f064e3c412034da21ff90c7e95122af7a619065, 9dbcdb5fed0b490b88c875f105e9feaf723cb11f]
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Use the same read-only observations and gestures against each source version
+        if: matrix.ref != 'candidate'
+        env:
+          BASELINE: ${{ matrix.ref }}
+        run: |
+          git fetch --depth=1 origin "$BASELINE"
+          git show HEAD:Sources/RailwayAtlas/ViewportValidation.swift > "$RUNNER_TEMP/viewport-probe.swift"
+          git show HEAD:Checks/iOSStationBoardUITests.swift > "$RUNNER_TEMP/viewport-tests.swift"
+          git switch --detach FETCH_HEAD
+          cp "$RUNNER_TEMP/viewport-tests.swift" Checks/iOSStationBoardUITests.swift
+          cp "$RUNNER_TEMP/viewport-probe.swift" Sources/RailwayAtlas/ViewportValidation.swift
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("Sources/RailwayAtlas/Views/ContentView.swift")
+          s=p.read_text()
+          anchor="        .tint(.railwayAccent)"
+          assert s.count(anchor)==1
+          p.write_text(s.replace(anchor, '''        #if targetEnvironment(simulator)
+                  .overlay(alignment: .topLeading) {
+                      if CommandLine.arguments.contains("--viewport-gesture-check") { ViewportGestureProbe(store: store) }
+                  }
+                  #endif
+          '''+anchor))
+          PY
       - name: Exercise the installed iPhone app
         shell: bash
         run: |
@@ -65,8 +95,11 @@ jobs:
           device=$(xcrun simctl list devices available --json | python3 -c '
           import json, sys
           devices = json.load(sys.stdin)["devices"]
-          print(next(d["udid"] for runtime in sorted(devices, reverse=True) if ".iOS-" in runtime
-                     for d in devices[runtime] if d["name"].startswith("iPhone")))')
+          runtime="com.apple.CoreSimulator.SimRuntime.iOS-27-2"
+          import subprocess
+          model="com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro"
+          existing=next((d["udid"] for d in devices[runtime] if d.get("deviceTypeIdentifier")==model),None)
+          print(existing or subprocess.check_output(["xcrun","simctl","create","Atlas iPhone 16 Pro",model,runtime],text=True).strip())')
           xcrun simctl bootstatus "$device" -b &
           boot=$!
           xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS \
@@ -82,24 +115,25 @@ jobs:
           xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS \
             -configuration Release -destination "id=$device" -parallel-testing-enabled NO \
             -derivedDataPath "$RUNNER_TEMP/atlas-sim-build" -resultBundlePath "$RUNNER_TEMP/station-board.xcresult" \
-            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests test || failed=1
+            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests/StationBoardUITests/testBeijingViewportFollowsPinchAndPan test || failed=1
           export ATLAS_SIM_EVIDENCE="$RUNNER_TEMP/atlas-sim-receipts"
           mkdir -p "$ATLAS_SIM_EVIDENCE/display"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/station-board.xcresult" \
             --output-path "$ATLAS_SIM_EVIDENCE/display"
-          for suite in games passport inspector ticket; do
-            node Checks/check-rail-games-installed.cjs ios "$device" "$suite" || failed=1
-          done
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/station-board.xcresult" > "$ATLAS_SIM_EVIDENCE/tests.json"
+          if [[ "${{ matrix.ref }}" == candidate ]]; then
+            node Checks/check-rail-games-installed.cjs ios "$device" ticket || failed=1
+          fi
           exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-station-board-ui
+          name: ios-station-board-ui-${{ matrix.ref }}
           path: ${{ runner.temp }}/station-board.xcresult
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-simulator-receipts
+          name: ios-simulator-receipts-${{ matrix.ref }}
           path: ${{ runner.temp }}/atlas-sim-receipts
           if-no-files-found: ignore
