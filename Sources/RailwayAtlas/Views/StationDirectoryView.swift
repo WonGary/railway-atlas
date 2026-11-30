@@ -303,11 +303,13 @@ struct StationTravelRow: Decodable, Identifiable, Sendable {
         return true
     }
 
-    func resolve(_ bounds: ClosedRange<Int>, paths: NationalJourneyPaths = .shared) async throws -> (RailTimetable, RailTrackJourney) {
-        let evidence = RailTimetable(id: "national:\(trip):\(origin)", train: train, serviceDate: origin,
+    var evidence: RailTimetable {
+        RailTimetable(id: "national:\(trip):\(origin)", train: train, serviceDate: origin,
                                      source: .init(title: "中国铁路 GTFS · Jeremy Gao",
                                                    url: "https://github.com/wensimehrp/chinese-railway-gtfs", retrievedOn: edition),
                                      stops: stops)
+    }
+    func resolve(_ bounds: ClosedRange<Int>, paths: NationalJourneyPaths = .shared) async throws -> (RailTimetable, RailTrackJourney) {
         let expected = try evidence.passengerSection(indices: bounds)
         let (table, route) = try await paths.relaySection(train: train, origin: origin, trip: trip, indices: bounds)
         guard table.id == expected.id, table.serviceDate == expected.serviceDate, table.stops == expected.stops else {
@@ -337,7 +339,7 @@ actor StationTravelCatalog {
                     const station = StationCatalog.resolve(name, catalog);
                     const rows = catalog.board(station, day).map(row => {
                       const detail = row.detail();
-                      const index = detail.stops.findIndex(([n,a,d]) => n === station && a === row.arr && d === row.dep);
+                      const index = row.index;
                       return {train: row.number, trip: detail.id, origin: row.origin, index, edition: catalog.edition,
                               stops: detail.stops.map(([station,arrival,departure]) => ({station,arrival,departure}))};
                     });
@@ -362,6 +364,7 @@ actor StationTravelCatalog {
 struct StationTravelDirectory: View {
     let name: String
     var open: (RailTimetable, RailTrackJourney) throws -> Void
+    var postcard: (RailJourney) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var date: Date
     @State private var search = ""
@@ -372,9 +375,11 @@ struct StationTravelDirectory: View {
     @State private var loaded: String?
     @State private var failure: String?
 
-    init(name: String, initialDate: Date = .now, open: @escaping (RailTimetable, RailTrackJourney) throws -> Void) {
+    init(name: String, initialDate: Date = .now, postcard: @escaping (RailJourney) -> Void,
+         open: @escaping (RailTimetable, RailTrackJourney) throws -> Void) {
         self.name = name
         self.open = open
+        self.postcard = postcard
         _date = State(initialValue: initialDate)
     }
 
@@ -396,7 +401,7 @@ struct StationTravelDirectory: View {
             }
             if let selection {
                 Button("返回本站车次") { self.selection = nil }
-                StationTravelSection(row: selection, open: open).id(selection.id)
+                StationTravelSection(row: selection, open: open, postcard: postcard).id(selection.id)
             } else {
                 DatePicker("本站日期", selection: $date, displayedComponents: .date)
                     .environment(\.timeZone, Self.zone)
@@ -462,20 +467,23 @@ struct StationTravelDirectory: View {
 private struct StationTravelSection: View {
     let row: StationTravelRow
     let open: (RailTimetable, RailTrackJourney) throws -> Void
+    let postcard: (RailJourney) -> Void
     @State private var from: Int
     @State private var to: Int
     @State private var request: UUID?
     @State private var failure: String?
 
-    init(row: StationTravelRow, open: @escaping (RailTimetable, RailTrackJourney) throws -> Void) {
-        self.row = row; self.open = open
-        _from = State(initialValue: row.index == row.stops.count - 1 ? 0 : row.index)
+    init(row: StationTravelRow, open: @escaping (RailTimetable, RailTrackJourney) throws -> Void,
+         postcard: @escaping (RailJourney) -> Void) {
+        self.row = row; self.open = open; self.postcard = postcard
+        _from = State(initialValue: row.index)
         _to = State(initialValue: row.stops.count - 1)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("\(row.train) · \(row.origin) 始发").font(.headline)
+            if from < row.stops.count - 1 {
             Picker("上车站", selection: Binding(get: { from }, set: {
                 from = $0; to = max(to, from + 1); failure = nil
             })) {
@@ -488,15 +496,29 @@ private struct StationTravelSection: View {
                 Text("\(day) 上车　\(RailTimetable.clock(Double(minute % 1440) * 60, includeSeconds: false))")
                     .font(.callout)
             }
-            Button("在主地图沿线旅行", systemImage: "play.fill") { failure = nil; request = UUID() }
+            Button(from == row.index ? "从本站上车" : "在主地图沿线旅行", systemImage: "play.fill") { failure = nil; request = UUID() }
                 .buttonStyle(.borderedProminent).accessibilityIdentifier("station-board-start")
+            Button("制作路线明信片") {
+                do {
+                    var draft = try row.evidence.passengerSection(indices: from...to).draftJourney
+                    draft.timetable = row.evidence
+                    postcard(draft)
+                } catch { failure = error.localizedDescription }
+            }
+            } else {
+                Text("本站是终到站").font(.callout)
+            }
+            Button("看列车全程") {
+                from = 0; to = row.stops.count - 1; failure = nil; request = UUID()
+            }
             if request != nil { ProgressView("核对区间时刻和轨迹…") }
             if let failure { Text(failure).font(.callout).accessibilityIdentifier("station-board-error") }
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
-                    ForEach(row.stops.indices, id: \.self) { i in
+                    ForEach(from...to, id: \.self) { i in
                         let stop = row.stops[i]
-                        Text("\(stop.station)　\(clock(stop.arrival) ?? "始发") / \(clock(stop.departure) ?? "终到")")
+                        let offset = ((row.stops[from].departure ?? row.stops[from].arrival ?? 0) / 1440) * 1440
+                        Text("\(stop.station)　\(clock(stop.arrival.map { $0 - offset }) ?? "始发") / \(clock(stop.departure.map { $0 - offset }) ?? "终到")")
                     }
                 }.font(.caption).frame(maxWidth: .infinity, alignment: .leading)
             }

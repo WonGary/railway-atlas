@@ -171,11 +171,21 @@ public actor NationalJourneyPaths {
             }
             legs.append(leg)
         }
-        let result = RailTrackJourney(id:"atlas-path/\(table.id)",train:input.train,serviceDate:table.serviceDate,
+        var result = RailTrackJourney(id:"atlas-path/\(table.id)",train:input.train,serviceDate:table.serviceDate,
             stations:table.stops.map(\.station),legs:legs,source:.init(title:"全国车次径路 · 中国铁路 GTFS / OpenStreetMap",
             url:"https://github.com/wensimehrp/chinese-railway-gtfs",retrievedOn:try loadIndex().edition,
             note:"车次轨迹或同线路、同站序和里程的轨道。Jeremy Gao · CC BY 4.0，© OpenStreetMap contributors · ODbL。站内股道为近似位置。"))
         try result.validate(for:table)
+        if indices.count < match.row.p.count {
+            var reference: [[Coordinate]] = []
+            for (i, index) in match.row.p.enumerated() where !indices.contains(i) {
+                try Task.checkCancellation()
+                guard match.group.paths.indices.contains(index),
+                      let leg = try? Self.decode(match.group.paths[index], densify: false), leg.count >= 2 else { continue }
+                reference.append(leg)
+            }
+            result.referenceLegs = reference
+        }
         return result
     }
     public static func decode(_ text: String, densify: Bool = true) throws -> [Coordinate] {

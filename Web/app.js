@@ -564,6 +564,10 @@ function drawSelectedRoute() {
   state.playbackMarker = null;
   const route = state.route;
   if (!route) return;
+  if (route.referenceLegs?.length) {
+    L.polyline(route.referenceLegs, {color:"#777f87", weight:2.2, opacity:0.55, interactive:false})
+      .addTo(state.routeLayer);
+  }
   route.legs.forEach((leg, index) => {
     const points = leg.filter(point => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite));
     if (points.length < 2) {
@@ -641,9 +645,14 @@ function selectRoute(id, { fit = true, from = 0, to } = {}) {
   if (partial) {
     const plan = full.routing, first = plan?.stopIndices?.[from], last = plan?.stopIndices?.[to];
     const legs = full.legs.slice(from, to);
-    const stops = full.stops.slice(from,to+1);
+    const dayOffset = Math.floor((full.stops[from].departure ?? full.stops[from].arrival ?? 0) / 1440);
+    const stops = full.stops.slice(from,to+1).map((stop,i) => ({...stop,
+      arrival:i === 0 || stop.arrival == null ? null : stop.arrival - dayOffset * 1440,
+      departure:i === to-from || stop.departure == null ? null : stop.departure - dayOffset * 1440}));
     const gaps = RailPaths.gapsFor(stops, legs);
     route = {...full, stops, stopCoordinates:full.stopCoordinates.slice(from,to+1), legs, gaps,
+      referenceLegs:RailPaths.outsideSection(full.legs,from,to),
+      originDate:full.serviceDate, serviceDate:StationCatalog.day(full.serviceDate,dayOffset),
       geometryKinds:full.geometryKinds?.slice(from,to), matchedSections:full.matchedSections?.slice(from,to),
       geometryAvailable:gaps.length===0,
       cacheMatched:full.cacheMatched || full.matchedSections?.slice(from,to).filter(Boolean).length===to-from,
@@ -2108,13 +2117,13 @@ function populateRoutePicker() {
 }
 
 let journeyRequest = 0;
-function displayTimetableJourney(route) {
+function displayTimetableJourney(route, interval) {
   if (!journeyOpen()) state.journeyCamera={center:state.map.getCenter(),zoom:state.map.getZoom()};
   state.routes=[...state.routes.filter(item=>item.id!==route.id),route];
-  populateRoutePicker(); setWorkspaceView("route"); setWorkspaceOpen(true); setPlaybackVisible(true); selectRoute(route.id);
+  populateRoutePicker(); setWorkspaceView("route"); setWorkspaceOpen(true); setPlaybackVisible(true); selectRoute(route.id, interval);
   revealJourneyMapOnPhone();
 }
-async function openTimetableJourney(timetable, trip) {
+async function openTimetableJourney(timetable, trip, interval) {
   const serial=++journeyRequest;
   const base=buildRouteFromTimetable(timetable,state.bundledJourneys);
   let route=base;
@@ -2137,19 +2146,20 @@ async function openTimetableJourney(timetable, trip) {
     } catch { /* Keep the verified national sections and their gap descriptions. */ }
   }
   if (serial!==journeyRequest) return;
-  displayTimetableJourney(route);
+  displayTimetableJourney(route, interval);
 }
 
-function openStationTrain(data,origin,mode,station) {
+function openStationTrain(data,origin,mode,station,from,to) {
   const stops=data.stops.map(([station,arrival,departure])=>({station,arrival,departure}));
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from >= to || to >= stops.length) return;
   const trip=typeof data.id==="string" && /^[0-9a-zA-Z]{12}$/.test(data.id) ? data.id : undefined;
   const tt={id:`board:${data.id}:${origin}`,train:data.number,serviceDate:origin,stops,routing:data.plan,trip};
-  if (mode==="journey") { void openTimetableJourney(tt,trip); return; }
-  const index=Math.max(0,stops.findIndex(s=>s.station===station));
-  const start=index===stops.length-1 ? 0 : index;
+  if (mode==="journey") { void openTimetableJourney(tt,trip,{from,to}); return; }
+  const minute=stops[from].departure;
+  if (minute == null) return;
   setWorkspaceView("experiences"); setWorkspaceOpen(true);
-  fillPostcard({from:stops[start].station,to:stops.at(-1).station,train:data.number,
-    date:StationCatalog.day(origin,Math.floor((stops[start].departure||0)/1440))},tt);
+  fillPostcard({from:stops[from].station,to:stops[to].station,train:data.number,departure:formatClock(minute%1440),
+    date:StationCatalog.day(origin,Math.floor(minute/1440))},tt);
 }
 
 function setupLibrary() {
@@ -2520,7 +2530,7 @@ async function passengerSection({train,date,from,to,timetable,departure}) {
         if (b<=a || stop.name!==to) return;
         const legs=route.legs.slice(a,b), stops=route.stops.slice(a,b+1);
         if (RailPaths.gapsFor(stops,legs).length) return;
-        candidates.push({...route,legs,stops,stopCoordinates:route.stopCoordinates.slice(a,b+1),
+        candidates.push({...route,legs,stops,referenceLegs:RailPaths.outsideSection(route.legs,a,b),stopCoordinates:route.stopCoordinates.slice(a,b+1),
           geometryKinds:route.geometryKinds?.slice(a,b),gaps:[],geometryAvailable:true,routing:null});
       });
     });

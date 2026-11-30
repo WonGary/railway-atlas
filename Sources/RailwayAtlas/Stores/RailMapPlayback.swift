@@ -8,6 +8,7 @@ struct ExperienceMapLine: Identifiable {
     let coordinates: [Coordinate]
     let colour: String?
     var uncertain = false
+    var reference = false
 }
 
 @MainActor
@@ -117,7 +118,10 @@ final class RailMapPlayback: ObservableObject {
         for leg in distances { stationMetres.append((stationMetres.last ?? 0) + (leg.last ?? 0)) }
         seconds = Double(timetable.start * 60); cameraTime = 0
         map?.historyMapActive = false
-        map?.experienceLines = route.legs.enumerated().map {
+        let reference = (route.referenceLegs ?? []).enumerated().map {
+            ExperienceMapLine(id: "\(route.id)/reference/\($0.offset)", coordinates: $0.element, colour: "#788188", reference: true)
+        }
+        map?.experienceLines = reference + route.legs.enumerated().map {
             ExperienceMapLine(id: "\(route.id)/\($0.offset)", coordinates: $0.element, colour: nil)
         }
         map?.experienceGeometryRevision += 1

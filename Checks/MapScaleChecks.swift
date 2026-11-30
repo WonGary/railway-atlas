@@ -7,6 +7,19 @@ enum MapScaleChecks {
         func require(_ value: Bool, _ message: String) throws {
             guard value else { throw DataError.invalid(message) }
         }
+        for value: Double in [.infinity, -.infinity, .nan, 0, -1, .greatestFiniteMagnitude] {
+            try require(RailDisplayPolicy.scaleBar(metresPerPoint: value, maximumWidth: 100) == nil,
+                        "Invalid scale produced a distance: \(value)")
+            try require(RailDisplayPolicy.scaleBar(metresPerPoint: 2, maximumWidth: value) == nil,
+                        "Invalid layout produced a scale: \(value)")
+        }
+        try require(RailDisplayPolicy.scaleBar(metresPerPoint: 1e17, maximumWidth: 100) == nil,
+                    "Finite distance outside Int range was accepted")
+        for (resolution, metres, width) in [(0.2, 20, 100.0), (3, 200, 200.0 / 3), (100, 10_000, 100)] {
+            let bar = RailDisplayPolicy.scaleBar(metresPerPoint: resolution, maximumWidth: 100)
+            try require(bar?.metres == metres && abs((bar?.width ?? 0) - width) < 1e-7,
+                        "A valid scale did not recover after an invalid viewport")
+        }
         let parent = RailTileKey(layer: .tracks, tile: RailTile(z: 12, x: 3259, y: 1694))
         let child = RailTileKey(layer: .tracks, tile: RailTile(z: 13, x: 6518, y: 3388))
         let sibling = RailTileKey(layer: .tracks, tile: RailTile(z: 13, x: 6519, y: 3388))

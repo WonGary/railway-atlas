@@ -155,7 +155,11 @@ public struct RailTrackJourney: Codable, Identifiable, Sendable {
     public var serviceDate: String
     public var stations: [String]
     public var legs: [[Coordinate]]
+    /// Other verified legs of this run. They are display context only, never counted as travelled.
+    public var referenceLegs: [[Coordinate]]? = nil
     public var source: RailEvidence
+    // The checked run supplies the backdrop. Keep exported rides and the route cache passenger-only.
+    private enum CodingKeys: String, CodingKey { case id, train, serviceDate, stations, legs, source }
     public var distance: Double { legs.reduce(0) { $0 + Self.length($1) } }
     public func validate(for timetable: RailTimetable) throws {
         try source.validate()

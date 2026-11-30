@@ -271,6 +271,7 @@
             <details id="cardOutput">
               <summary>打印、壁纸和路线分享</summary>
               <label>路线图层<select id="cardMapPreset"><option value="standard">省界、国界与沿线城市</option><option value="simple">仅线路</option><option value="boundaries">省界和国界</option><option value="cities">主要城市</option><option value="stations">含经停站</option></select></label>
+              <label><input type="checkbox" id="cardTrainContext" checked> 淡显车次全线</label>
               <label>导出格式<select id="cardExportFormat"><option value="ticket">票据 PDF（85.6 × 54 毫米）</option><option value="a4">A4 打印 PDF</option><option value="wallpaper">手机壁纸 PNG（1080 × 1920）</option><option value="svg">SVG（内嵌票面图像）</option></select></label>
               <button id="exportCardFormat" type="button" class="text-button">导出选定格式</button>
               <button id="createRideShare" type="button" class="text-button">生成区间分享码</button>

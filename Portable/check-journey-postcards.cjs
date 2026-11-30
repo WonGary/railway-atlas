@@ -20,7 +20,7 @@ async function main() {
       await board.locator("summary").filter({hasText:/^G337北京西/}).click();
     }
     await trainBoard();
-    await board.getByRole("button",{name:"在主地图沿线旅行"}).click();
+    await board.getByRole("button",{name:"从本站上车"}).click();
     await page.waitForFunction(()=>state.route?.train==="G337" && state.routePolylines.filter(Boolean).length===6);
     await trainBoard();
     await board.getByRole("button",{name:"制作路线明信片"}).click();

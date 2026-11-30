@@ -58,11 +58,21 @@ const StationPanel = (() => {
     root.replaceChildren(controls,content,credits);
 
     function current() { return source.value==="local" ? local : base; }
-    function trainDetail(panel, data, origin) {
+    function trainDetail(panel, data, origin, callIndex) {
       panel.append(node("p",`${data.number}　${data.stops[0][0]} → ${data.stops.at(-1)[0]} · ${data.stops.length} 个停站`));
       if (options.trainAction && origin) {
-        for (const [title,mode] of [["在主地图沿线旅行","journey"],["制作路线明信片","postcard"]])
-          panel.append(button(title,()=>options.trainAction(data,origin,mode,station)));
+        const last = data.stops.length - 1;
+        if (Number.isInteger(callIndex) && callIndex >= 0 && callIndex < last && data.stops[callIndex][2] != null) {
+          const end = node("select");
+          end.setAttribute("aria-label","下车站");
+          for (let i = callIndex + 1; i <= last; i++) end.add(new Option(data.stops[i][0], String(i)));
+          end.value = String(last);
+          const label = node("label","下车站 ");
+          label.append(end);
+          panel.append(label, button("从本站上车", () => options.trainAction(data,origin,"journey",station,callIndex,Number(end.value))),
+            button("制作路线明信片", () => options.trainAction(data,origin,"postcard",station,callIndex,Number(end.value))));
+        }
+        panel.append(button("看列车全程", () => options.trainAction(data,origin,"journey",station,0,last)));
       }
       if (origin) panel.append(node("small",`始发日期 ${origin}，跨日停站以 +1日、+2日 标注。`));
       const list=node("ol",null,"rail-sequence");
@@ -161,14 +171,14 @@ const StationPanel = (() => {
           const timing=isOriginal ? [row.arr,row.dep].filter(Boolean).join(" / ") : row.pass ? (row.possible ? "通过 · 跨夜区间，通过日期待核" : "通过 · 时刻未公布") :
             [row.arr==null ? "始发" : StationCatalog.clock(row.arr),row.dep==null ? "终到" : StationCatalog.clock(row.dep)].join(" / ");
           const box=disclosure(result,row.number,body=>{
-            if (row.detail) trainDetail(body,row.detail(),row.origin);
+            if (row.detail) trainDetail(body,row.detail(),row.origin,row.index);
             else {
               const primary=row.number.split("/")[0];
               body.append(node("p",`${row.from} → ${row.to} · 本站 ${timing}`));
               if (row.route || /^[A-Z0-9]+$/.test(primary)) body.append(link("原站全程停站与时刻",geo+"route/"+encodeURIComponent(row.route || "CN/"+primary)));
               const matches=base.board(station,date.value).filter(r=>r.number===row.number && r.from===row.from && r.to===row.to);
               if (matches.length===1) {
-                body.append(node("p",`同车次全国快照 · ${base.edition}`)); trainDetail(body,matches[0].detail(),matches[0].origin);
+                body.append(node("p",`同车次全国快照 · ${base.edition}`)); trainDetail(body,matches[0].detail(),matches[0].origin,matches[0].index);
               }
             }
           });

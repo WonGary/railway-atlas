@@ -81,6 +81,9 @@ const RailPaths = (() => {
     }
     return gaps;
   }
+  function outsideSection(legs, from, to) {
+    return legs.filter((part, i) => (i < from || i >= to) && part?.length >= 2);
+  }
   function routingKey(plan) {
     if (!Array.isArray(plan?.nodes) || plan.nodes.length<2 || !Array.isArray(plan.edges) ||
         plan.edges.length!==plan.nodes.length-1 || !plan.nodes.every(n=>n?.station && Number.isFinite(n.kilometre))) return null;
@@ -143,10 +146,15 @@ const RailPaths = (() => {
     const gaps=gapsFor(selectedStops,legs);
     return {id:`national:${row.id}:${origin}`,trip:row.id,train:train || primary,serviceDate:origin,
       stops:selectedStops,
+      referenceLegs:row.p.flatMap((idx,i) => {
+        if (i >= a && i < b) return [];
+        try { const leg=legAt(group,idx); return leg.length >= 2 ? [leg] : []; }
+        catch { return []; }
+      }),
       legs,stopCoordinates:sectionNames.map((_,i)=>legs[i]?.[0] || legs[i-1]?.at(-1) || null),
       geometryAvailable:!gaps.length, gaps, routing:from||to ? null : routing,
       source:{title:"全国铁路车次径路 · "+meta.edition,note:"China Railway GTFS · Jeremy Gao / © OpenStreetMap contributors"},
       geometryKinds:row.k.slice(a,b), indexed:true};
   }
-  return {find,decode,gapsFor,sameRouting};
+  return {find,decode,gapsFor,sameRouting,outsideSection};
 })();

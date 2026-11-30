@@ -222,8 +222,7 @@ const JourneyKeepsakes = (() => {
       const from = full.stops.findIndex(s => s.name === query.from && s.departure === section.stops[0].departure);
       const to = from + section.stops.length - 1;
       if (from < 0 || full.stops[to]?.name !== query.to) throw Error("分享区间与排图不符。");
-      displayTimetableJourney(full);
-      selectRoute(full.id,{from,to});
+      displayTimetableJourney(full,{from,to});
       revealJourneyMapOnPhone();
     } catch (err) { if (openVersion === id && journeyRequest === request) showToast(err.message); }
   }
@@ -334,9 +333,11 @@ const JourneyKeepsakes = (() => {
     $("routeToCard").onclick=() => {
       const entry=recordedSection(state.route);
       if (!entry) return showToast("请先选择车次和乘车区间。");
-      setWorkspaceView("experiences");setWorkspaceOpen(true);fillPostcard(entry);
+      const full = state.routes.find(item => item.id === state.route.id);
+      setWorkspaceView("experiences");setWorkspaceOpen(true);fillPostcard(entry,full);
     };
     $("cardMapPreset").onchange=drawPostcard;
+    $("cardTrainContext").onchange=drawPostcard;
     const lineShare=document.createElement("button");
     lineShare.type="button";lineShare.className="text-button";lineShare.textContent="复制线路链接";
     lineShare.onclick=()=>copyPlace("line",LineFocus.active?.title);

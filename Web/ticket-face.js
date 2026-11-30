@@ -629,6 +629,7 @@
           palette.paper,
           options.weight || 2.2,
           {
+            showTrainContext: document.getElementById("cardTrainContext")?.checked ?? true,
             showProvince: !["simple","cities"].includes(inputValue(["cardMapPreset"])),
             showCountry: !["simple","cities"].includes(inputValue(["cardMapPreset"])),
             showCities: !["simple","boundaries"].includes(inputValue(["cardMapPreset"])),

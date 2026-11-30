@@ -78,23 +78,33 @@ struct StationInspectorBoard: View {
             }
             return
         }
-        guard let number=event.train, let date=event.date, let stops=event.stops, stops.count>=2 else { return }
+        guard let number=event.train, let date=event.date, let stops=event.stops,
+              let from=event.from, let to=event.to, from >= 0, from < to, to < stops.count else { return }
         let model=map.journeyWorkspace
-        let timetable=RailTimetable(id:"board:\(number):\(date):\(stops[0].station)",train:number,serviceDate:date,
+        var timetable=RailTimetable(id:event.trip.map { "national:\($0):\(date)" } ?? "board:\(number):\(date):\(stops[0].station)",train:number,serviceDate:date,
             source:.init(title:"车站排图",url:"https://github.com/wensimehrp/chinese-railway-gtfs",retrievedOn:date),stops:stops)
+        timetable.routing = event.routing
         Task { @MainActor in
             do {
                 try timetable.validate()
+                let section = try timetable.passengerSection(indices: from...to)
                 await model.load()
+                var draft = section.draftJourney
+                draft.timetable = timetable
                 if event.mode=="postcard" {
-                    let first=stops.dropLast().first { $0.station==event.station } ?? stops[0]
-                    var draft=RailJourney(date:date,train:number,from:first.station,to:stops.last!.station)
-                    draft.timetable=timetable; draft.updateBoardingTime()
                     model.postcardDraft=draft; model.tab = .postcard
                     openWindow(id:"railway-experiences")
                 } else if event.mode=="journey" {
-                    let route=try await model.prepareRoute(timetable)
-                    try map.journeyPlayer.start(timetable,route:route)
+                    let route: RailTrackJourney
+                    if let trip = event.trip, event.routing == nil {
+                        let result = try await NationalJourneyPaths.shared.relaySection(train: number,
+                            origin: date, trip: trip, indices: from...to)
+                        guard result.0.stops == section.stops else { throw DataError.invalid("站表与径路库的停站不一致") }
+                        route = result.1
+                    } else {
+                        route = try await model.passengerRoute(draft)
+                    }
+                    try map.journeyPlayer.start(section,route:route)
                     openWindow(id:"main-map")
                 }
                 message=nil
@@ -107,6 +117,7 @@ struct StationBoardAction: Decodable {
     var mode: String
     var line: String?, fit: Bool?
     var train: String?, date: String?, station: String?, names: [String]?, stops: [RailTimetable.Stop]?
+    var from: Int?, to: Int?, trip: String?, routing: LuluRoutePlan?
 }
 
 struct StationInspectorWeb: NSViewRepresentable {

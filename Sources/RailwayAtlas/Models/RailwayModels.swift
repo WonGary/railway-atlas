@@ -61,6 +61,14 @@ extension Coordinate {
     var mapPoint: MKMapPoint { MKMapPoint(location) }
 }
 
+extension MKCoordinateRegion {
+    var usableForRailMap: Bool {
+        CLLocationCoordinate2DIsValid(center) && span.latitudeDelta.isFinite && span.longitudeDelta.isFinite
+            && span.latitudeDelta > 0 && span.latitudeDelta <= 180
+            && span.longitudeDelta > 0 && span.longitudeDelta <= 360
+    }
+}
+
 extension MapBounds {
     var region: MKCoordinateRegion {
         MKCoordinateRegion(

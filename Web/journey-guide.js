@@ -164,7 +164,7 @@
     clearChoices();
     const arr=currentArrival(Number(ui.stop.value));
     if (!arr) {ui.message.textContent="请选择有到达时刻的本站或前方停站。";return;}
-    choices=core.transfers(arr,{train:route.train,numbers:RailLibrary.trainNames(route.train),origin:route.serviceDate,trip:route.trip,
+    choices=core.transfers(arr,{train:route.train,numbers:RailLibrary.trainNames(route.train),origin:route.originDate ?? route.serviceDate,trip:route.trip,
       stops:route.stops,source:route.trip?"national":"local"},
       boards,Number(ui.window.value));
     ui.services.replaceChildren(...choices.map(c=>new Option(

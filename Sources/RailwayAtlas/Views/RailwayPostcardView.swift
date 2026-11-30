@@ -45,7 +45,8 @@ struct PostcardMapLayers: OptionSet, Hashable, Sendable {
     static let nationalBoundaries = Self(rawValue: 1 << 1)
     static let majorCities = Self(rawValue: 1 << 2)
     static let allStations = Self(rawValue: 1 << 3)
-    static let standard: Self = [.provinceBoundaries, .nationalBoundaries, .majorCities]
+    static let trainContext = Self(rawValue: 1 << 4)
+    static let standard: Self = [.provinceBoundaries, .nationalBoundaries, .majorCities, .trainContext]
 
     var summary: String {
         if isEmpty { return "仅线路" }
@@ -54,6 +55,7 @@ struct PostcardMapLayers: OptionSet, Hashable, Sendable {
         if contains(.nationalBoundaries) { values.append("国界") }
         if contains(.majorCities) { values.append("主要城市") }
         if contains(.allStations) { values.append("全站点") }
+        if contains(.trainContext) { values.append("车次全线") }
         return values.joined(separator: " · ")
     }
 }
@@ -400,6 +402,7 @@ struct RailwayPostcardView: View {
                         Toggle("国界", isOn: layerBinding(.nationalBoundaries))
                         Toggle("主要城市", isOn: layerBinding(.majorCities))
                         Toggle("全站点", isOn: layerBinding(.allStations))
+                        Toggle("淡显车次全线", isOn: layerBinding(.trainContext))
                         Divider()
                         Button("恢复标准图层") { mapLayers = .standard }
                         Button("仅显示线路") { mapLayers = [] }
@@ -434,6 +437,7 @@ struct RailwayPostcardView: View {
                         journey: journey,
                         caption: caption,
                         legs: currentRoute?.legs,
+                        referenceLegs: currentRoute?.referenceLegs ?? [],
                         stations: currentRoute?.stations ?? [],
                         ticket: ticket,
                         mapLayers: mapLayers,
@@ -639,6 +643,7 @@ struct RailwayPostcardView: View {
                 journey: journey,
                 caption: caption,
                 legs: currentRoute?.legs,
+                referenceLegs: currentRoute?.referenceLegs ?? [],
                 stations: currentRoute?.stations ?? [],
                 ticket: ticket,
                 mapLayers: mapLayers,
@@ -847,6 +852,7 @@ struct TicketPostcardArt: View {
     let journey: RailJourney
     let caption: String
     let legs: [[Coordinate]]?
+    let referenceLegs: [[Coordinate]]
     var stations: [String] = []
     let ticket: RailwayPostcardTicket
     let mapLayers: PostcardMapLayers
@@ -857,6 +863,7 @@ struct TicketPostcardArt: View {
         journey: RailJourney,
         caption: String,
         legs: [[Coordinate]]?,
+        referenceLegs: [[Coordinate]] = [],
         stations: [String] = [],
         ticket: RailwayPostcardTicket? = nil,
         mapLayers: PostcardMapLayers = .standard,
@@ -866,6 +873,7 @@ struct TicketPostcardArt: View {
         self.journey = journey
         self.caption = caption
         self.legs = legs
+        self.referenceLegs = referenceLegs
         self.stations = stations
         self.ticket = ticket ?? .forJourney(journey)
         self.mapLayers = mapLayers
@@ -880,6 +888,7 @@ struct TicketPostcardArt: View {
     ) -> some View {
         PostcardRouteMap(
             legs: legs,
+            referenceLegs: mapLayers.contains(.trainContext) ? referenceLegs : [],
             from: journey.from,
             to: journey.to,
             ink: ink,
@@ -1582,6 +1591,7 @@ private struct TicketSampleWatermark: View {
 
 private struct PostcardRouteMap: View {
     let legs: [[Coordinate]]
+    let referenceLegs: [[Coordinate]]
     let from: String
     let to: String
     let ink: Color
@@ -1595,7 +1605,7 @@ private struct PostcardRouteMap: View {
             let points = legs.flatMap { $0 }
             guard !points.isEmpty else { return }
 
-            let bounds = MapBounds(points: points)
+            let bounds = MapBounds(points: points + referenceLegs.flatMap { $0 })
             let center = bounds.center
             let cosine = max(0.1, cos(center.latitude * .pi / 180))
             let horizontalSpan = max(0.012, (bounds.east - bounds.west) * cosine)
@@ -1672,6 +1682,8 @@ private struct PostcardRouteMap: View {
                 leg.map { project($0.latitude, $0.longitude) }
             }
             let route = linePath(projectedLegs)
+            context.stroke(linePath(referenceLegs.map { $0.map { project($0.latitude, $0.longitude) } }),
+                           with: .color(ink.opacity(0.34)), lineWidth: 1.6)
             context.stroke(
                 route,
                 with: .color(paper.opacity(0.92)),

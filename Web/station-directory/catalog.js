@@ -42,7 +42,7 @@ const StationCatalog = (() => {
         if (!dates) continue;
         for (const origin of onDay(date,arr,dep,d=>dates.has(d.replaceAll("-","")))) {
           items.push({number:train[0],from:data.names[stops[0][0]],to:data.names[stops.at(-1)[0]],
-            arr:i ? arr : null, dep:i+1<stops.length ? dep : null, origin, detail:()=>unpack(train)});
+            arr:i ? arr : null, dep:i+1<stops.length ? dep : null, origin, index:i, detail:()=>unpack(train)});
         }
       }
       return items;
@@ -74,7 +74,7 @@ const StationCatalog = (() => {
       for (const {row,i} of index.stations.get(name) || []) {
         const stop=row.stops[i];
         for (const origin of onDay(date,stop.arrival,stop.departure,d=>RailLibrary.runsOn(row,d))) {
-          append(row,origin,stop.arrival,stop.departure);
+          append(row,origin,stop.arrival,stop.departure,{index:i});
         }
       }
       const candidates=new Set(explicit.get(name) || []);

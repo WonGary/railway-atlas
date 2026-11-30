@@ -51,6 +51,14 @@ final class StationBoardUITests: XCTestCase {
         }
         checkMap()
         capture("map-portrait")
+        func panMap() {
+            let map = app.maps.firstMatch
+            let start = map.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.58))
+            let end = map.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: 0.49))
+            start.press(forDuration: 0.1, thenDragTo: end)
+            XCTAssertEqual(app.state, .runningForeground)
+        }
+        panMap()
         tap(app.buttons["map-zoom-in"], in: app)
         tap(app.buttons["map-zoom-out"], in: app)
         tap(app.buttons["map-fit"], in: app)
@@ -74,8 +82,11 @@ final class StationBoardUITests: XCTestCase {
             try await Task.sleep(for: .milliseconds(150))
         }
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        panMap()
         checkMap()
         capture("map-landscape")
+        tap(app.buttons["map-mode"], in: app)
+        tap(app.collectionViews.buttons["显示状态卡"], in: app)
         app.terminate()
         XCUIDevice.shared.orientation = .portrait
         app.launch()

@@ -29,6 +29,8 @@ extension RailwayMapStore {
     }
 
     func viewportChanged(_ value: MKCoordinateRegion, width: Double? = nil, height: Double? = nil) {
+        guard value.usableForRailMap, width.map({ $0.isFinite && $0 > 0 }) ?? true,
+              height.map({ $0.isFinite && $0 > 0 }) ?? true else { return }
         region = value
         if let width { viewportWidth = max(320, width) }
         if let height { viewportHeight = max(100, height) }

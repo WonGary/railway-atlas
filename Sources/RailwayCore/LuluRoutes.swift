@@ -224,6 +224,7 @@ extension RailTrackJourney {
         let (a, b) = pairs[0]
         var result = self
         result.id += "/slice/\(a)-\(b)"
+        result.referenceLegs = (referenceLegs ?? []) + legs[..<a] + legs[b...]
         result.stations = Array(stations[a...b]); result.legs = Array(legs[a..<b])
         return result
     }

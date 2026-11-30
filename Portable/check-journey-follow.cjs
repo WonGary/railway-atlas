@@ -44,7 +44,7 @@ async function exercise(browser, phone) {
       await board.locator("input[type=search]").fill("D174");
       await board.locator("summary").filter({hasText: /^D174/}).tap();
       before = await camera(page);
-      await board.getByRole("button", {name: "在主地图沿线旅行"}).tap();
+      await board.getByRole("button", {name: "从本站上车"}).tap();
     } else {
       await press('[data-view="experiences"]');
       before = await camera(page);

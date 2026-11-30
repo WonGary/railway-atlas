@@ -105,6 +105,7 @@ struct MapScreen: View {
 
             VStack {
                 if isShowing(.toolbar) {
+                    AtlasGlassControls {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 12 * uiScale) {
                             HStack(spacing: 4 * uiScale) {
@@ -171,7 +172,7 @@ struct MapScreen: View {
                         Spacer(minLength: 8)
                         VStack(spacing: 8 * uiScale) {
                           if isShowing(.mode) {
-                            Menu {
+                            mapMenu("map", title: "切换地图模式") {
                                 ForEach(MapMode.allCases) { mode in
                                     Button { store.changeMode(mode) } label: {
                                         Label(mode.title, systemImage: store.mapMode == mode ? "checkmark" : mode.icon)
@@ -189,15 +190,10 @@ struct MapScreen: View {
                                     visibility.set(.status, !isShowing(.status))
                                 }
                                 Button("状态卡回到右上角") { store.statusOffset = .zero; visibility.set(.status, true) }
-                            } label: { mapGlyph("map") }
-                            .menuStyle(.borderlessButton)
-                            .tint(.primary)
-                            .fixedSize()
-                            .mapNavigationTile(.mode, radius: 14 * uiScale)
-                            .accessibilityLabel("切换地图模式")
-                            .accessibilityIdentifier("map-mode")
+                            }
+                            .atlasMapActionID("map-mode")
                             .help("全国在线 / 缓存 / 本地地图包")
-
+                            .atlasMapControl(.mode, radius: 12 * uiScale)
                           }
                           if isShowing(.zoom) {
                             VStack(spacing: 0) {
@@ -205,16 +201,16 @@ struct MapScreen: View {
                                 Divider().atlasFrame(width: 22)
                                 mapButton("minus", title: "缩小") { store.zoom(1.55) }.atlasMapActionID("map-zoom-out")
                             }
-                            .mapNavigationTile(.zoom, radius: 14 * uiScale)
+                            .atlasMapControl(.zoom, radius: 12 * uiScale)
                           }
                           if isShowing(.fit) {
                             mapButton("arrow.up.left.and.arrow.down.right", title: "显示全国 / 整个地图包") { store.fitDataset() }
                                 .atlasMapActionID("map-fit")
-                                .mapNavigationTile(.fit, radius: 14 * uiScale)
+                                .atlasMapControl(.fit, radius: 12 * uiScale)
                           }
                         }
-                        .mapNavigationBackplates(settings: configuration.interfaceSettings)
                         .background(measureControl("navigation"))
+                    }
                     }
                 } else {
                     HStack {
@@ -402,14 +398,20 @@ struct MapScreen: View {
     }
 
     private var visibilityMenu: some View {
-        Menu {
+        mapMenu("rectangle.3.group", title: "地图浮窗") {
             ForEach([MapControl.mode, .zoom, .fit, .scale, .counter, .legend, .focus, .notice, .status]) { control in
                 Toggle(control.title, isOn: Binding(get: { isShowing(control) },
                                                     set: { visibility.set(control, $0) }))
             }
-        } label: { mapGlyph("rectangle.3.group") }
-        .menuStyle(.borderlessButton).tint(.primary).fixedSize()
-        .accessibilityLabel("地图浮窗").help("暂时收起或恢复地图浮窗")
+        }.help("暂时收起或恢复地图浮窗")
+    }
+
+    private func mapMenu<Items: View>(_ symbol: String, title: String, @ViewBuilder items: () -> Items) -> some View {
+        Menu(content: items) { mapGlyph(symbol) }
+            .menuStyle(.borderlessButton)
+            .tint(.primary)
+            .fixedSize()
+            .accessibilityLabel(title)
     }
 
     private func statusLayout(size: CGSize, drag: CGSize? = nil) -> MapStatusLayout {
@@ -701,7 +703,7 @@ struct OfflineRailwayMap: View {
                     path.move(to: projection.screen(first))
                     for p in line.coordinates.dropFirst() { path.addLine(to: projection.screen(p)) }
                     let color = (line.colour.flatMap(RailColor.init) ?? store.renderSettings.focusInk).tint
-                    context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: line.uncertain ? 2 : 4,
+                    context.stroke(path, with: .color(color.opacity(line.reference ? 0.5 : 1)), style: StrokeStyle(lineWidth: line.reference || line.uncertain ? 2 : 4,
                         lineCap: .round, dash: line.uncertain ? [4, 5] : []))
                 }
                 if let place = store.ridePlace {

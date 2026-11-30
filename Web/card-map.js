@@ -123,7 +123,7 @@ const CardMap = (() => {
     const selected = stops.slice(a, b + 1);
     if (legs.length !== b - a || legs.some(leg => !Array.isArray(leg) || leg.length < 2 || !leg.every(finitePoint))) return null;
     if (typeof RailPaths !== "undefined" && RailPaths.gapsFor(selected, legs).length) return null;
-    return {...route, stops: selected, legs, stopCoordinates: route.stopCoordinates?.slice(a, b + 1),
+    return {...route, stops: selected, legs, referenceLegs:route.legs.filter((leg,i)=>(i<a || i>=b) && leg?.length>=2), stopCoordinates: route.stopCoordinates?.slice(a, b + 1),
       geometryKinds: route.geometryKinds?.slice(a, b), routing: null, gaps: [], geometryAvailable: true};
   }
 
@@ -165,6 +165,12 @@ const CardMap = (() => {
         west = Math.min(west, lon); east = Math.max(east, lon);
         points.push(point);
       }
+    }
+    const reference = (options.showTrainContext === false ? [] : route.referenceLegs || [])
+      .filter(leg => leg.length >= 2 && leg.every(finitePoint));
+    for (const leg of reference) for (const [lat,lon] of leg) {
+      south=Math.min(south,lat); north=Math.max(north,lat);
+      west=Math.min(west,lon); east=Math.max(east,lon);
     }
     const mini = h < 82 || w < 180;
     const font = mini ? 8 : Math.min(12, Math.max(10, h / 16));
@@ -320,6 +326,7 @@ const CardMap = (() => {
       stroke(visible(contours.undelimited), ink, countryWidth, 0.82, mini ? [4, 3] : [6, 4]);
     }
 
+    stroke(reference.map(leg=>leg.map(project)), ink, weight * 0.6, 0.34);
     if (routeHalo) {
       stroke(xy, paper, weight + (mini ? 1.2 : 2.4), 0.9);
     }

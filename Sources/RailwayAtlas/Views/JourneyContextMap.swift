@@ -55,12 +55,13 @@ struct JourneyContextMap: View {
     let from, to: String
     let ink, paper: Color
     var stations: [String] = []
+    var referenceLegs: [[Coordinate]] = []
 
     var body: some View {
         Canvas { context, size in
             guard let start = legs.first?.first, let end = legs.last?.last else { return }
             let points = legs.flatMap { $0 }
-            let bounds = MapBounds(points: points)
+            let bounds = MapBounds(points: points + referenceLegs.flatMap { $0 })
             let center = bounds.center
             let cosine = max(0.1, cos(center.latitude * .pi / 180))
             let small = size.width < 215 || size.height < 90
@@ -117,6 +118,8 @@ struct JourneyContextMap: View {
             }
             let tracks = legs.map { $0.map { project($0.latitude,$0.longitude) } }
             let route = path(tracks), weight: CGFloat = small ? 1.9 : 3
+            let reference = path(referenceLegs.map { $0.map { project($0.latitude,$0.longitude) } })
+            context.stroke(reference, with: .color(ink.opacity(0.34)), lineWidth: weight * 0.6)
             context.stroke(route, with:.color(paper),style:StrokeStyle(lineWidth:weight+2,lineCap:.round,lineJoin:.round))
             context.stroke(route, with:.color(ink),style:StrokeStyle(lineWidth:weight,lineCap:.round,lineJoin:.round))
             let first = project(start.latitude,start.longitude), last = project(end.latitude,end.longitude)

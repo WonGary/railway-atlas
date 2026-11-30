@@ -22,6 +22,8 @@ struct FeatureInspectorContent: View {
     #if !os(macOS)
     @State private var showsStationDirectory = false
     @State private var returnToTrainMap = false
+    @State private var stationPostcard: RailJourney?
+    @State private var showStationPostcard = false
     private var stationBoardInitialDate: Date {
         #if os(iOS) && targetEnvironment(simulator)
         let arguments = ProcessInfo.processInfo.arguments
@@ -71,14 +73,25 @@ struct FeatureInspectorContent: View {
                             returnToTrainMap = false
                             NotificationCenter.default.post(name: .railGameDidOpenMap, object: nil)
                         }
+                        if let draft = stationPostcard {
+                            store.journeyWorkspace.makePostcard(draft)
+                            stationPostcard = nil
+                            showStationPostcard = true
+                        }
                     }) {
-                        StationTravelDirectory(name: name, initialDate: stationBoardInitialDate) { timetable, track in
+                        StationTravelDirectory(name: name, initialDate: stationBoardInitialDate, postcard: { draft in
+                            stationPostcard = draft
+                            showsStationDirectory = false
+                        }) { timetable, track in
                             try store.journeyPlayer.start(timetable, route: track)
                             returnToTrainMap = true
                             showsStationDirectory = false
                         }
                         .atlasMapSheet(mode: configuration.interfaceSettings.surfaceMode,
                                       opacity: configuration.interfaceSettings.backgroundOpacity(configuration.interfaceSettings.stationBoardOpacity))
+                    }
+                    .sheet(isPresented: $showStationPostcard) {
+                        ExperienceRootView(model: store.journeyWorkspace, map: store)
                     }
                     #endif
                 }

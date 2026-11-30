@@ -25,7 +25,7 @@ async function board(page, item) {
 
 async function check(page, item) {
   let row=await board(page,item);
-  await row.getByRole("button",{name:"在主地图沿线旅行"}).click();
+  await row.getByRole("button",{name:"从本站上车"}).click();
   await page.waitForFunction(train=>state.route?.geometryAvailable && RailLibrary.trainNames(state.route.train).includes(train),item.train);
   row=await board(page,item);
   await row.getByRole("button",{name:"制作路线明信片"}).click();

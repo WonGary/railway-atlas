@@ -238,7 +238,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             coordinator.experienceAlignment = store.alignment
             map.removeOverlays(coordinator.experienceOverlays)
             coordinator.experienceOverlays = []
-            let groups = Dictionary(grouping: store.experienceLines, by: { "\($0.colour ?? store.renderSettings.focusInk.hex)|\($0.uncertain)" })
+            let groups = Dictionary(grouping: store.experienceLines, by: { "\($0.reference ? 0 : 1)|\($0.colour ?? store.renderSettings.focusInk.hex)|\($0.uncertain)" })
             for (key, lines) in groups.sorted(by: { $0.key < $1.key }) {
                 let parts = lines.flatMap { store.alignment.displaySegments($0.coordinates) }.map { points in
                     let locations = points.map(\.location)
@@ -571,8 +571,10 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                       self.store.mapMode == .apple,
                       self.cameraRevision == revision, self.store.cameraRevision == revision else { return }
                 var value = mapView.region
+                guard value.usableForRailMap, mapView.bounds.width > 0, mapView.bounds.height > 0 else { return }
                 value.center = self.store.alignment.original(Coordinate(value.center.latitude, value.center.longitude),
                     near: Coordinate(self.store.region.center.latitude, self.store.region.center.longitude)).location
+                guard value.usableForRailMap else { return }
                 let previous = self.lastViewport
                 let zooming = previous.map {
                     abs(log(max(0.000001, value.span.longitudeDelta) / max(0.000001, $0.span.longitudeDelta))) > 0.015
@@ -620,8 +622,10 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             }
             if let title = (overlay as? MKMultiPolyline)?.title, title.hasPrefix("experience|") {
                 let parts = title.components(separatedBy: "|")
-                renderer.strokeColor = PlatformColor((RailColor(parts[1]) ?? RailColor("#2DAD87")!).tint)
-                renderer.lineWidth = parts.last == "true" ? 2 : 4
+                let reference = parts[1] == "0"
+                renderer.strokeColor = PlatformColor((RailColor(parts[2]) ?? RailColor("#2DAD87")!).tint)
+                    .withAlphaComponent(reference ? 0.5 : 1)
+                renderer.lineWidth = reference || parts.last == "true" ? 2 : 4
                 renderer.lineDashPattern = parts.last == "true" ? [4, 5] : nil
                 renderer.lineCap = .round
                 return renderer

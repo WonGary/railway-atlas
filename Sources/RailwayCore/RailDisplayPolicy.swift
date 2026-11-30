@@ -21,6 +21,18 @@ public enum RailDisplayPolicy {
     public static func zoom(longitudeSpan: Double, width: Double) -> Double {
         min(20, max(2, log2(max(320, width) * 360 / (256 * max(0.001, longitudeSpan)))))
     }
+
+    public static func scaleBar(metresPerPoint: Double, maximumWidth: Double) -> (metres: Int, width: Double)? {
+        guard metresPerPoint.isFinite, metresPerPoint > 0, maximumWidth.isFinite, maximumWidth > 0 else { return nil }
+        let target = metresPerPoint * maximumWidth
+        guard target.isFinite, target >= 1 else { return nil }
+        let decade = pow(10, floor(log10(target)))
+        let distance = [5.0, 2.0, 1.0].lazy.map { $0 * decade }.first { $0 <= target }
+        guard let distance, let metres = Int(exactly: distance.rounded()), metres > 0 else { return nil }
+        let width = distance / metresPerPoint
+        guard width.isFinite, width > 0 else { return nil }
+        return (metres, min(width, maximumWidth))
+    }
     public static let detailHitZoom = 11.0
     /// Distance from the track centre, in logical screen points.
     public static func trackHitTolerance(zoom: Double, touch: Bool = false) -> Double {
