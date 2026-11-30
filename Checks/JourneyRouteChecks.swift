@@ -5,6 +5,26 @@ enum JourneyRouteChecks {
     static func require(_ condition: @autoclosure () -> Bool, _ message: String) throws {
         if !condition() { throw DataError.invalid("Journey routing: " + message) }
     }
+    static func stationIntervals(directory: URL) async throws {
+        let paths = NationalJourneyPaths(directory: directory)
+        for (number, from, to, day, start, end) in [
+            ("V571", "菏泽", "浠水", "2026-11-27", 7, 482),
+            ("D174", "陇南", "广元", "2026-11-26", 802, 868)
+        ] {
+            guard let full = try await paths.timetable(train: number, date: "2026-11-26"),
+                  let route = try await paths.journey(full, from: from, to: to) else {
+                throw DataError.invalid("没有找到 \(number) 的回归排图")
+            }
+            let section = try full.passengerSection(from: from, to: to)
+            try route.validate(for: section)
+            try require(section.serviceDate == day && section.start == start && section.end == end,
+                        "\(number) station session used the wrong clock")
+            try require(route.legs.count == section.stops.count - 1 &&
+                        route.referenceLegs?.count == full.stops.count - section.stops.count,
+                        "\(number) boarding section includes an untravelled leg or lost context")
+            print("\(number) \(day) \(from) → \(to): \(route.legs.count) ride legs, \(route.referenceLegs?.count ?? 0) background legs")
+        }
+    }
     static func run() throws {
         let full = try RailTrackJourney.bundled()[0]
         let slice = try full.slice(from: "深圳北", to: "佛山西")

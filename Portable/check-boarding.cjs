@@ -6,7 +6,7 @@ async function main() {
   try {
     const page = await browser.newPage({locale:"zh-CN", timezoneId:"Asia/Shanghai", viewport:{width:1360,height:900}});
     await page.goto(process.argv[2], {waitUntil:"domcontentloaded"});
-    await page.waitForFunction(() => state.corridor && state.map);
+    await page.waitForFunction(() => typeof state !== "undefined" && state.corridor && state.map);
     async function board(name="菏泽") {
       await page.evaluate(name => showStationBoard(name), name);
       const panel = page.locator("#infoContent .station-directory");
@@ -39,6 +39,20 @@ async function main() {
     const card = await page.evaluate(() => [document.querySelector("#postcardDate").value,cardRoute.stops.at(-1).name,
       cardRoute.legs.length,cardRoute.referenceLegs.length,document.querySelector("#downloadPostcard").disabled]);
     assert.deepEqual(card,["2026-11-27","浠水",ride[6],ride[7],false]);
+    await page.locator("#postcardStyle").selectOption("night");
+    const canvas = page.locator("#postcardPreview");
+    const preview = () => canvas.evaluate(element => element.toDataURL());
+    const withReference = await preview();
+    if (process.argv[3]) {
+      const download = page.waitForEvent("download");
+      await page.locator("#downloadPostcard").click();
+      await (await download).saveAs(process.argv[3]);
+    }
+    const toggle = page.locator("#cardTrainContext");
+    const details = page.locator("details").filter({has:toggle}).last();
+    if (!await toggle.isVisible()) await details.locator(":scope > summary").click();
+    await toggle.uncheck();
+    assert.notEqual(await preview(),withReference,"全线开关没有改变明信片");
     row = await board();
     await row.getByRole("button",{name:"看列车全程"}).click();
     await page.waitForFunction(() => state.route?.stops[0].name==="北京丰台" && state.route.serviceDate==="2026-11-26");

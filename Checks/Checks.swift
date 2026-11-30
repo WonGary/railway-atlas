@@ -13,6 +13,10 @@ struct Checks {
 
     static func run() async throws {
         let arguments = CommandLine.arguments
+        if arguments.count == 3, arguments[1] == "--station-interval-regression" {
+            try await JourneyRouteChecks.stationIntervals(directory: URL(fileURLWithPath: arguments[2]))
+            return
+        }
         if arguments.count == 3, arguments[1] == "--validate-config" {
             let value = try AtlasConfiguration.decode(Data(contentsOf: URL(fileURLWithPath: arguments[2])))
             _ = try AtlasConfiguration.decode(value.encoded())
