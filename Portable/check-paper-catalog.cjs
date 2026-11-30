@@ -47,6 +47,44 @@ withBrowser(async ({browser,url}) => {
     await page.goto(url,{waitUntil:"domcontentloaded"});
     await editor();
     await page.evaluate(() => PaperTicket.readyFonts());
+    const watermarkCheck = await page.evaluate(() => {
+      const style = document.getElementById("postcardStyle"), side = document.getElementById("paperSide");
+      const field = document.getElementById("postcardWatermark"), canvas = document.getElementById("postcardPreview");
+      const context = canvas.getContext("2d"), fill = context.fillText;
+      const original = [style.value, side.value, field.value];
+      const retired = /纪念样张[\s·]*不可乘车或报销|不可报销或乘车|纪念图\s*\/\s*SAMPLE/u;
+      const leaked = [], text = [];
+      let faces = 0, customDrawn = false;
+      context.fillText = function (value, ...args) {
+        text.push(String(value));
+        return fill.call(this, value, ...args);
+      };
+      try {
+        for (const option of style.options) {
+          style.value = option.value;
+          for (const face of option.value.startsWith("stock-") ? ["front", "back"] : ["front"]) {
+            side.value = face;
+            for (const old of ["", "纪念图 / SAMPLE", "纪念样张 · 不可乘车或报销"]) {
+              field.value = old;
+              text.length = 0;
+              drawPostcard();
+              if (text.some(line => retired.test(line))) leaked.push(option.value + "/" + face);
+            }
+            faces++;
+          }
+        }
+        style.value = "red"; field.value = "京广旅行手记"; text.length = 0;
+        drawPostcard(); customDrawn = text.includes(field.value);
+      } finally {
+        delete context.fillText;
+        [style.value, side.value, field.value] = original;
+        drawPostcard();
+      }
+      return { faces, leaked, customDrawn };
+    });
+    assert.deepEqual(watermarkCheck.leaked, []);
+    assert.ok(watermarkCheck.customDrawn);
+    console.log(`PASS ${watermarkCheck.faces} 个票面或票背，空白和旧草稿均无预设水印，自定义文字可绘制`);
     const typography = await page.evaluate(() => {
       const ctx = document.createElement("canvas").getContext("2d");
       const width = (text, role, field) => PaperTicket.row(ctx,[{text,role,field}],0,0,100,500,"left","#000");
