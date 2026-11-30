@@ -26,9 +26,6 @@ struct AppleRailwayMap: PlatformMapRepresentable {
     @ObservedObject var store: RailwayMapStore
     @Environment(\.colorScheme) private var colorScheme
     var onMapAction: ((RailwayMapAction) -> Void)?
-    #if os(iOS)
-    var overlayBottomMargin: CGFloat = 0
-    #endif
 
     func makeCoordinator() -> Coordinator {
         Coordinator(store: store, onMapAction: onMapAction)
@@ -39,14 +36,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
     func updateNSView(_ map: MKMapView, context: Context) { updateMap(map, context: context) }
     #else
     func makeUIView(context: Context) -> MKMapView { makeMap(context: context) }
-    func updateUIView(_ map: MKMapView, context: Context) {
-        // Keep MapKit's legal link above the launcher while tiles extend behind it.
-        if overlayBottomMargin.isFinite, map.bounds.height.isFinite, map.bounds.height > 16 {
-            let margin = min(map.bounds.height / 2, max(8, overlayBottomMargin + 3))
-            if abs(map.layoutMargins.bottom - margin) > 0.5 { map.layoutMargins.bottom = margin }
-        }
-        updateMap(map, context: context)
-    }
+    func updateUIView(_ map: MKMapView, context: Context) { updateMap(map, context: context) }
     #endif
 
     private func makeMap(context: Context) -> MKMapView {

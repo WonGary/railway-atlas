@@ -51,7 +51,10 @@ struct ViewportGestureProbe: View {
             "storeSpan": String(store.region.span.longitudeDelta), "rawLonSpan": String(map.region.span.longitudeDelta),
             "rawLatSpan": String(map.region.span.latitudeDelta), "tile": tile, "zoom": String(store.tileZoom),
             "station": station?.station.id ?? "", "name": station?.station.name ?? "",
-            "lines": String(store.visibleLines.count), "stations": String(store.visibleStations.count)
+            "lines": String(store.visibleLines.count), "stations": String(store.visibleStations.count),
+            "nationalOverview": String(store.nationalMetroSnapshot != nil),
+            "height": String(Double(b.height)), "topMargin": String(Double(map.layoutMargins.top)),
+            "bottomMargin": String(Double(map.layoutMargins.bottom))
         ]
         guard let data = try? JSONEncoder().encode(fields) else { return "" }
         return String(decoding: data, as: UTF8.self)

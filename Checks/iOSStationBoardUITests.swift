@@ -4,12 +4,24 @@ import UIKit
 final class StationBoardUITests: XCTestCase {
     @MainActor
     func testBeijingViewportFollowsPinchAndPan() async throws {
+        try await exerciseBeijingViewport(withBundledOverview: false)
+    }
+
+    @MainActor
+    func testBeijingViewportWithBundledOverview() async throws {
+        try await exerciseBeijingViewport(withBundledOverview: true)
+    }
+
+    @MainActor
+    private func exerciseBeijingViewport(withBundledOverview: Bool) async throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        let dir = try XCTUnwrap(ProcessInfo.processInfo.environment["ATLAS_STATION_TEST_DIR"])
-        app.launchArguments = ["--ui-smoke", dir + "/viewport-" + UUID().uuidString,
-                               "--viewport-gesture-check", "-AppleLanguages", "(zh-Hans)"]
+        app.launchArguments = ["--viewport-gesture-check", "-AppleLanguages", "(zh-Hans)"]
+        if !withBundledOverview {
+            let dir = try XCTUnwrap(ProcessInfo.processInfo.environment["ATLAS_STATION_TEST_DIR"])
+            app.launchArguments += ["--ui-smoke", dir + "/viewport-" + UUID().uuidString]
+        }
         app.launch()
         let probe = app.descendants(matching: .any).matching(identifier: "map-viewport-probe").firstMatch
         let map = app.maps.firstMatch
@@ -39,11 +51,16 @@ final class StationBoardUITests: XCTestCase {
                 }
                 try await Task.sleep(for: .milliseconds(350))
             } while Date.now < until
+            let lastFrame = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            lastFrame.name = name + "-timeout"; lastFrame.lifetime = .keepAlways; add(lastFrame)
             XCTFail("\(name) \(last)")
             throw NSError(domain: name, code: 1)
         }
         XCTAssertTrue(probe.waitForExistence(timeout: 20))
-        _ = try await wait("01-country") { number($0, "storeSpan") > 15 }
+        _ = try await wait("01-country") {
+            number($0, "storeSpan") > 15 && (!withBundledOverview ||
+                ($0["nationalOverview"] == "true" && number($0, "lines") > 1_000))
+        }
         tap(app.buttons["map-open-sidebar"], in: app)
         let search = app.textFields["搜索城市、车站、线路"]
         tap(search, in: app)
@@ -51,6 +68,7 @@ final class StationBoardUITests: XCTestCase {
         tap(app.buttons["sidebar-close"], in: app)
         let city = try await wait("02-beijing") {
             matchesScreen($0) && abs(number($0, "nativeLon") - 116.4) < 0.03
+                && abs(number($0, "nativeLat") - 39.91) < 0.03
                 && number($0, "nativeSpan") < 1 && number($0, "stations") > 0
         }
         func scaleLabel() -> String {

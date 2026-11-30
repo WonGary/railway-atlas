@@ -48,9 +48,6 @@ struct MapScreen: View {
     @State private var statusContentHeight: CGFloat = 120
     @State private var startupCredit = true
     @State private var visibility = MapControlVisibility()
-    #if os(iOS)
-    @State private var mapBottomMargin: CGFloat = 0
-    #endif
     var body: some View {
         #if os(iOS)
         ZStack {
@@ -58,10 +55,12 @@ struct MapScreen: View {
                 mapCanvas.frame(width: screen.size.width, height: screen.size.height)
                     .background { MobileMapFrames.measure("canvas") }
             }
-            .ignoresSafeArea(.container)
+            .ignoresSafeArea()
             workspace
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     MobileMapLauncher(title: store.selection?.name ?? "探索铁道图鉴", open: openExplorer)
+                        // Leave MapKit's attribution accessible without shifting its camera center.
+                        .padding(.bottom, store.mapMode == .apple ? 18 : 0)
                 }
         }
         .coordinateSpace(name: "mobile-map-window")
@@ -70,7 +69,6 @@ struct MapScreen: View {
                   !canvas.isEmpty, !controls.isEmpty else { return }
             let safe = controls.offsetBy(dx: -canvas.minX, dy: -canvas.minY)
             let right = max(0, canvas.width - safe.maxX)
-            mapBottomMargin = max(0, canvas.height - safe.maxY)
             store.updateLineFitViewport(LineFitViewport(size: canvas.size,
                 leftFloat: CGRect(x: 0, y: 0, width: max(0, safe.minX), height: canvas.height),
                 rightFloat: CGRect(x: safe.maxX, y: 0, width: right, height: canvas.height),
@@ -83,11 +81,7 @@ struct MapScreen: View {
 
     @ViewBuilder private var mapCanvas: some View {
         if store.mapMode == .apple {
-            #if os(iOS)
-            AppleRailwayMap(store: store, overlayBottomMargin: mapBottomMargin)
-            #else
             AppleRailwayMap(store: store)
-            #endif
         }
         else { OfflineRailwayMap() }
     }
