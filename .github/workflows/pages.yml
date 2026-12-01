@@ -7,6 +7,7 @@ on:
       - "Web/**"
       - "Portable/verify.mjs"
       - "Portable/check-track.mjs"
+      - "Scripts/build-hosted-routing.cjs"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -25,6 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: test ! -e Web/station-directory/card-contours.json
+      - run: node Scripts/build-hosted-routing.cjs
       - run: node Portable/verify.mjs
       - name: Enable pageviews on the hosted map
         run: |

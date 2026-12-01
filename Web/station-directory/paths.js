@@ -2,6 +2,10 @@
 const RailPaths = (() => {
   const base = new URL("station-directory/paths/", document.baseURI);
   const files = new Map();
+  const hosted = globalThis.atlasHostedRouting;
+  const sameEdition = hosted && hosted.edition === globalThis.atlasPathManifest?.edition
+      && hosted.edition === globalThis.atlasRailDirectory?.edition;
+  const knownNumbers = sameEdition && Array.isArray(hosted.numbers) ? new Set(hosted.numbers) : null;
   const rowIndexes = new WeakMap();
   const shapesByGroup = new WeakMap();
   function legAt(group, index) {
@@ -113,6 +117,8 @@ const RailPaths = (() => {
     const meta=compact ? manifest : await read("index.json");
     if (meta.version !== 1) throw Error("请更新线路资料。");
     const numbers = new Set(RailLibrary.trainNames(String(train).trim().toUpperCase()));
+    if (knownNumbers && ![...numbers].some(number=>knownNumbers.has(number)))
+      throw Error(`这版时刻库未收录 ${train || "该车次"}。`);
     const groups = [...new Set([...numbers].flatMap(n => compact ?
       (meta.aliases[n] || [n.replace(/\d+$/, digits=>String(Math.floor(Number(digits)/100)))]).filter(k=>meta.groups[k]) : meta.lookup[n]||[]))];
     if (!groups.length) throw Error(`这版时刻库未收录 ${train || "该车次"}。`);
@@ -186,7 +192,7 @@ const RailPaths = (() => {
     let seed=national;
     if (national && (from || to)) seed=await indexed({...query,from:null,to:null,date:origin,boarding:false,departure:null});
     const existing=seed?.legs||[];
-    const meta=await read("../sections/index.json");
+    const meta=(sameEdition && hosted.sections?.version===1) ? hosted.sections : await read("../sections/index.json");
     if (meta.version!==1) throw Error("请更新线路分段图集。");
     const files=RailSectionRouter.lineFiles(routing,meta.files);
     const buckets=Object.fromEntries(await Promise.all([...new Set(Object.values(files).map(v=>v.file))]
