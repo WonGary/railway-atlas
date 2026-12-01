@@ -7,6 +7,57 @@ import Vision
 enum PostcardDeliveryValidation {
     static let simulatorFlag = "--paper-ticket-check"
 
+    #if os(macOS)
+    /// Two launches of the installed app exercise the same save and read paths as the settings
+    /// and postcard views. Neither the service name nor the preference domain can be supplied.
+    static func checkVaultLaunch(_ args: [String], in directory: URL) throws {
+        guard let pos = args.firstIndex(of:"--ticket-vault-proof"), args.indices.contains(pos+2),
+              let nonce = UUID(uuidString:args[pos+2]), args.contains("--ui-smoke") else {
+            throw DataError.invalid("密码本测试需要隔离目录和 UUID")
+        }
+        let domain = "app.railwayatlas.qa.ticket." + nonce.uuidString
+        guard let prefs = UserDefaults(suiteName:domain) else { throw DataError.invalid("测试偏好域不可用") }
+        let store = TicketKeychainStore(service:domain)
+        let settings = TicketProfilePreferences(store:store,defaults:prefs)
+        let synthetic = try TicketPassengerIdentity(name:"行程测试甲",number:"TEST-VAULT-7302",document:"HZ")
+        let action = args[pos+1]
+        if action == "save" {
+            guard try store.read() == nil, !settings.enabled else { throw DataError.invalid("测试域已使用") }
+            try settings.saveAndEnable(synthetic)
+            guard prefs.synchronize() else { throw DataError.invalid("保存测试偏好失败") }
+        } else if action == "reopen" {
+            defer { try? store.remove(); prefs.removePersistentDomain(forName:domain) }
+            let ride=RailJourney(date:"2026-11-26",train:"D174",from:"陇南",to:"广元",departure:"13:22")
+            var input=RailwayPostcardTicket.forJourney(ride)
+            input.selectKind(.receipt); input.document=""; input.passengerName=""; input.identityNumber=""
+            let profile=try settings.readForReceipt(), ticket=input.withDefaultPassenger(profile)
+            guard profile == synthetic, ticket.shownPassenger == synthetic.name, ticket.maskedID=="TESTVAULT73**" else {
+                throw DataError.invalid("重开后未从测试密码本读取同一份资料")
+            }
+            let expected=ticket.qrText(for:ride,receipt:true)
+            guard expected.contains("乘车人："+synthetic.name), expected.contains("证件："+ticket.maskedID),
+                  !expected.contains(synthetic.number), !expected.contains("TESTVAULT7302") else {
+                throw DataError.invalid("二维码含未脱敏证件或缺少默认资料")
+            }
+            let art=ReferenceTicketFace(blue:true,receipt:true,ticket:ticket,journey:ride,shareCode:nil)
+            let renderer=ImageRenderer(content:art.environment(\.colorScheme,.light));renderer.scale=2
+            guard let image=renderer.cgImage else { throw DataError.invalid("凭证导出失败") }
+            try checkScan(image,expected:expected,label:"密码本报销凭证")
+            try Data(expected.utf8).write(to:directory.appendingPathComponent("ticket-text.txt"))
+            try Data("PASS\nhttps://wongary.github.io/railway-atlas\n".utf8).write(to:directory.appendingPathComponent("postcard-delivery.txt"))
+            try PostcardOutput.png.encode(image).write(to:directory.appendingPathComponent("vault.png"))
+            try PostcardOutput.ticketPDF.encode(image).write(to:directory.appendingPathComponent("vault.pdf"))
+            input.passengerName="手填旅客"
+            guard !input.acceptsDefaultPassenger, input.withDefaultPassenger(profile).identityNumber.isEmpty else { throw DataError.invalid("手填与密码本混用") }
+            settings.setEnabled(false)
+            guard try settings.readForReceipt() == nil, try store.read() == synthetic else { throw DataError.invalid("停用时改动了资料") }
+            try settings.remove()
+            guard try store.read() == nil, !settings.enabled else { throw DataError.invalid("删除未生效") }
+        } else { throw DataError.invalid("未知测试步骤") }
+        try Data("PASS\n".utf8).write(to:directory.appendingPathComponent("vault-"+action+".txt"))
+    }
+    #endif
+
     static func runWithReceipt(in directory: URL) async {
         var report = ["status":"PASS", "bundle":Bundle.main.bundleURL.path]
         do {
@@ -225,6 +276,16 @@ enum PostcardDeliveryValidation {
         t.issuer="";t.setPrintStation("北京西");t.document="";t.region=""
         t.originLatin="Jiadong";t.destinationLatin="Yinan";t.notice="";t.secondNotice="";t.framed=false
         guard PaperCatalog.letters.count==26 else { throw DataError.invalid("车次字母轮廓不全") }
+        for ink in PaperType.BottomInk.allCases {
+            var type=PaperType(); type.bottomInk=ink
+            for (label,doc,blue,issuer) in [("none","",false,""),("jm","JM",false,""),("hz","HZ",false,""),("blue-jm","JM",true,"北京西售")] {
+                var sample=t; sample.document=doc; sample.region=doc=="HZ" ? "ABC" : ""; sample.issuer=issuer
+                let art=ReferenceTicketFace(blue:blue,receipt:false,ticket:sample,journey:RailJourney(date:t.date,train:"D3759",from:"甲东",to:"乙南",departure:"15:06"),shareCode:nil,typeOverride:type)
+                let renderer=ImageRenderer(content:art.environment(\.colorScheme,.light));renderer.scale=2
+                guard let image=renderer.cgImage else { throw DataError.invalid("下票号对照导出失败") }
+                try PostcardOutput.png.encode(image).write(to:folder.appendingPathComponent("serial-\(ink.rawValue)-\(label).png"))
+            }
+        }
         for (train,time,compact) in [("D3759","15:06",false),("K8418","08:43",true),("G7248","13:14",false),("1461","20:29",true)] {
             var type=PaperType();type.bottomInk=compact ? .compact : .tall
             let ride=RailJourney(date:t.date,train:train,from:"甲东",to:"乙南",departure:time)

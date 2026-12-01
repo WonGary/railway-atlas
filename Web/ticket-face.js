@@ -1498,7 +1498,7 @@
     ctx.fillStyle=blue?"#8ac5cb":"#db9d98";ctx.fillRect(0,370,640,34);
     const printedDoc = blue && stock.document === "JM" && stock.issuer.endsWith("售") ? "" : stock.document;
     row([{text:stock.bottom,role:"serial",factor:PaperTicket.serialSize(),field:"serialNumber"},
-      {text:printedDoc,role:"serial",factor:.82,gap:.48,field:"docSuffix"}],27,395,26,stock.issuer?320:576);
+      {text:printedDoc,role:"serial",factor:.90,gap:.90,field:"docSuffix"}],27,395,26,stock.issuer?320:576);
     row(stock.issuer,350,394,19,266);
   }
 

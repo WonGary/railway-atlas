@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import RailwayCore
 import SwiftUI
 
@@ -31,8 +32,10 @@ final class TimetableLibraryStore: ObservableObject {
     @Published private(set) var busy = false
     private let directory: URL
     private var readOnly = false
+    let archived: LuluEditionIndex
     init(directory: URL) {
         self.directory = directory
+        archived = LuluEditionIndex(folder: directory.appendingPathComponent("LuluEditions"))
         let file = directory.appendingPathComponent("library.json")
         do {
             if FileManager.default.fileExists(atPath: file.path) { archive = try Self.read(file) }
@@ -63,9 +66,22 @@ final class TimetableLibraryStore: ObservableObject {
         _ = try LuluTimetableSnapshot.read(data)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appendingPathComponent("lulutong.json")
-        if FileManager.default.fileExists(atPath: file.path) {
-            try Data(contentsOf: file).write(to: directory.appendingPathComponent("lulutong.previous.json"), options: .atomic)
+        func preserve(_ value:LuluTimetableSnapshot,_ bytes:Data)throws {
+            // Changing retrieval time or JSON key order is not a new timetable edition.
+            var content=value;content.retrievedOn=content.edition;content.packageETag=""
+            let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
+            let sha=SHA256.hash(data:try encoder.encode(content)).map{String(format:"%02x",$0)}.joined()
+            let archive=directory.appendingPathComponent("LuluEditions",isDirectory:true)
+            try FileManager.default.createDirectory(at:archive,withIntermediateDirectories:true)
+            let target=archive.appendingPathComponent("\(value.edition)-\(sha).json")
+            if !FileManager.default.fileExists(atPath:target.path) {try bytes.write(to:target,options:.withoutOverwriting)}
         }
+        if FileManager.default.fileExists(atPath: file.path) {
+            let old=try Data(contentsOf:file)
+            try preserve(try LuluTimetableSnapshot.read(old),old)
+            try old.write(to: directory.appendingPathComponent("lulutong.previous.json"), options: .atomic)
+        }
+        try preserve(next,data)
         try data.write(to: file, options: .atomic); lulu = next
         message = "路路通 \(next.edition)：\(next.services.count) 条车次，\(next.routing?.routes.count ?? 0) 条径路，已保存到本机。"
     }

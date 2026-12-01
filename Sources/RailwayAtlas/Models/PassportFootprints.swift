@@ -50,11 +50,13 @@ struct PassportFootprint {
         let journey: RailJourney
         let legs: [[Coordinate]]
         let metres: Double
+        var evidence: RailEvidence?
         var id: UUID { journey.id }
     }
     struct Missing: Identifiable {
         let journey: RailJourney
         let reason: String
+        var timetable: HistoricalPassengerRoutes.Evidence?
         var id: UUID { journey.id }
     }
     let confirmed: [RailJourney]
@@ -65,8 +67,9 @@ struct PassportFootprint {
 
     @MainActor
     static func load(_ records: [RailJourney], reusing previous: Self? = nil,
+                     timetableEvidence: ((RailJourney) async throws -> HistoricalPassengerRoutes.Evidence?)? = nil,
                      route: (RailJourney) async throws -> RailTrackJourney) async throws -> Self {
-        var result = Self(confirmed: records.filter { $0.status == .travelled })
+        var result = Self(confirmed: records.filter(\.isPersonalTravel))
         let cached = Dictionary(uniqueKeysWithValues: (previous?.sections ?? []).map { ($0.id, $0) })
         for journey in result.confirmed {
             try Task.checkCancellation()
@@ -76,18 +79,20 @@ struct PassportFootprint {
             }
             do {
                 let track = try await route(journey)
-                guard track.stations.first == journey.from, track.stations.last == journey.to,
+                guard track.serviceDate == journey.date, track.stations.first == journey.from, track.stations.last == journey.to,
                       track.legs.count == track.stations.count - 1, !track.legs.isEmpty else {
                     throw DataError.invalid("径路的上下车站与记录不符")
                 }
                 // Measure the original geometry. Only the drawing uses the smaller copy.
                 let section = await Task.detached(priority: .utility) {
-                    Section(journey: journey, legs: track.legs.map(Self.displayLeg), metres: track.distance)
+                    Section(journey: journey, legs: track.legs.map(Self.displayLeg), metres: track.distance,evidence:track.source)
                 }.value
                 result.sections.append(section)
             } catch {
                 try Task.checkCancellation()
-                result.missing.append(.init(journey: journey, reason: error.localizedDescription))
+                let evidence = try? await timetableEvidence?(journey)
+                try Task.checkCancellation()
+                result.missing.append(.init(journey: journey, reason: error.localizedDescription, timetable:evidence))
             }
         }
         try Task.checkCancellation()

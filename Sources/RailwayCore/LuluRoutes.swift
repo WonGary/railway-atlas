@@ -22,8 +22,29 @@ public struct LuluRouteDatabase: Codable, Equatable, Sendable {
         public var parts: [Part]
         public var train: String { String(id.dropFirst(5).prefix(5).drop(while: { $0 == "0" })) }
     }
-    public var lines: [Line]
-    public var routes: [Route]
+    public let lines: [Line]
+    public let routes: [Route]
+    private let byID: [Int:Line]
+    private let byTrain: [String:[Route]]
+    private let stationLines: [String:[Int:Int]]
+    private enum CodingKeys: String,CodingKey { case lines,routes }
+    public init(lines:[Line],routes:[Route]) {
+        self.lines=lines; self.routes=routes
+        byID=Dictionary(lines.map { ($0.id,$0) },uniquingKeysWith:{ first,_ in first })
+        byTrain=Dictionary(grouping:routes,by:\.train)
+        var stations=[String:[Int:Int]]()
+        for line in lines {
+            for s in line.stations where stations[s.name]?[line.id] == nil {
+                stations[s.name,default:[:]][line.id]=s.kilometre
+            }
+        }
+        stationLines=stations
+    }
+    public init(from decoder:Decoder) throws {
+        let c=try decoder.container(keyedBy:CodingKeys.self)
+        self.init(lines:try c.decode([Line].self,forKey:.lines),routes:try c.decode([Route].self,forKey:.routes))
+    }
+    public static func ==(a:Self,b:Self)->Bool { a.lines==b.lines && a.routes==b.routes }
 
     public static func recognizes(_ data: Data) -> Bool {
         data.count > 18 && String(data: data.subdata(in: 9..<18), encoding: .utf8) == "线路名"
@@ -91,7 +112,7 @@ public struct LuluRouteDatabase: Codable, Equatable, Sendable {
     /// number alone never authorizes borrowing another revision's routing.
     public func plan(for service: LuluTimetableSnapshot.Service, edition: String) throws -> LuluRoutePlan {
         let names = Self.trainNames(service.train)
-        let candidates = routes.filter { names.contains($0.train) }.sorted { $0.id < $1.id }
+        let candidates = names.flatMap { byTrain[$0] ?? [] }.sorted { $0.id < $1.id }
         var plans: [LuluRoutePlan] = []
         for candidate in candidates {
             guard let plan = try? expand(candidate, edition: edition),
@@ -116,16 +137,39 @@ public struct LuluRouteDatabase: Codable, Equatable, Sendable {
         return plans[0]
     }
 
-    private func expand(_ route: Route, edition: String) throws -> LuluRoutePlan {
-        let byID = Dictionary(uniqueKeysWithValues: lines.map { ($0.id, $0) })
-        // Index shared stations once; scanning every station on every line for each
-        // edge made choosing a long-distance train stall the main thread.
-        var stationLines: [String:[Int:Int]] = [:]
-        for line in lines {
-            for station in line.stations where stationLines[station.name]?[line.id] == nil {
-                stationLines[station.name, default: [:]][line.id] = station.kilometre
+    /// Match the boarded section independently of changes elsewhere on a train's run.
+    /// All dated calls and their relative kilometres must fit one physical corridor.
+    public func historicalSection(train:String, stations:[String], kilometres:[Int], edition:String) throws -> LuluRoutePlan? {
+        guard stations.count >= 2, kilometres.count == stations.count,zip(kilometres,kilometres.dropFirst()).allSatisfy({$0 <= $1}),
+              let first=stations.first,let last=stations.last,first != last else {return nil}
+        var answer:LuluRoutePlan?
+        for r in Self.trainNames(train).flatMap({byTrain[$0] ?? []}) {
+            guard let full=try? expand(r,edition:edition) else {continue}
+            for a in full.nodes.indices where full.nodes[a].station == first {
+                var indices=[a], cursor=a+1
+                for i in 1..<stations.count {
+                    let km=kilometres[i]-kilometres[0]
+                    let choices=full.nodes.indices.dropFirst(cursor).filter {
+                        full.nodes[$0].station==stations[i] && abs(full.nodes[$0].kilometre-full.nodes[a].kilometre-km)<=1
+                    }
+                    guard choices.count==1,let n=choices.first else {indices=[];break}
+                    indices.append(n);cursor=n+1
+                }
+                guard indices.count==stations.count,let b=indices.last else {continue}
+                var p=full
+                let offset=full.nodes[a].kilometre
+                p.nodes=full.nodes[a...b].map{var n=$0;n.kilometre-=offset;return n}
+                p.edges=Array(full.edges[a..<b]);p.stopIndices=indices.map{$0-a}
+                if let answer,answer.nodes != p.nodes || answer.edges != p.edges {
+                    throw Self.invalid("历史停站和里程对应不止一条线路")
+                }
+                answer=p
             }
         }
+        return answer
+    }
+
+    private func expand(_ route: Route, edition: String) throws -> LuluRoutePlan {
         var nodes: [LuluRoutePlan.Node] = [], edges: [LuluRoutePlan.Edge] = [], cumulative = 0
         for (i, part) in route.parts.enumerated() {
             guard let line = byID[part.lineID] else { throw Self.invalid("线路不存在") }
@@ -183,6 +227,11 @@ public struct LuluRouteDatabase: Codable, Equatable, Sendable {
 }
 
 public struct LuluRoutePlan: Codable, Equatable, Sendable {
+    /// Providers can renumber lines or trains without changing the physical itinerary.
+    /// Provider IDs never serve as a substitute for the direction, nodes, mileage or line names.
+    public func sameAlignment(as other: Self) -> Bool {
+        stopIndices == other.stopIndices && nodes == other.nodes && edges.map(\.lineName) == other.edges.map(\.lineName)
+    }
     public struct Node: Codable, Equatable, Sendable {
         public var station: String
         public var code: String

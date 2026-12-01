@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "铁路护照 · 12306 积分明细",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "收录你在 12306 官网亲自展开的积分明细，导出铁道漫游护照 CSV。座位号、铺位需手填。",
   "permissions": ["activeTab", "scripting"],
   "action": {"default_title": "在本页打开铁路护照积分助手"},

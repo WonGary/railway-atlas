@@ -2,7 +2,6 @@ import SwiftUI
 
 struct TicketPassengerSettings: View {
     @AppStorage(TicketPassengerVault.defaultKey) private var useForReceipts = false
-    @AppStorage(TicketPassengerVault.revisionKey) private var revision = 0
     @State private var name = ""
     @State private var number = ""
     @State private var document = "JM"
@@ -21,8 +20,8 @@ struct TicketPassengerSettings: View {
                 SecureField("证件号",text:$number).privacySensitive().autocorrectionDisabled()
                 Button("存入本机钥匙串并用于报销凭证") {
                     do {
-                        try TicketPassengerVault.save(.init(name:name, number:number, document:document))
-                        name = ""; number = ""; useForReceipts = true; revision += 1
+                        try TicketPassengerVault.current.saveAndEnable(.init(name:name, number:number, document:document))
+                        name = ""; number = ""
                         notice = "已保存。需要更换时，填写新资料后再保存。"
                     } catch { notice = error.localizedDescription }
                 }.disabled(name.isEmpty || number.isEmpty)
@@ -31,8 +30,8 @@ struct TicketPassengerSettings: View {
                     .confirmationDialog("从本机删除乘车人资料？",isPresented:$confirmDelete) {
                         Button("删除乘车人资料",role:.destructive) {
                             do {
-                                try TicketPassengerVault.remove()
-                                name = ""; number = ""; useForReceipts = false; revision += 1
+                                try TicketPassengerVault.current.remove()
+                                name = ""; number = ""
                                 notice = "已从本机钥匙串删除。"
                             } catch { notice = error.localizedDescription }
                         }

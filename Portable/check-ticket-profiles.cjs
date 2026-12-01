@@ -72,8 +72,8 @@ withBrowser(async({browser,url})=>{
       for(const file of ["ledger.csv","passport.csv","older-ledger.csv","older-candidates.csv"].filter(f=>fs.existsSync(path.join(fixtureDir,f)))) {
         await page.evaluate(()=>document.getElementById("appToast").textContent="");
         await page.locator("#importPassport").setInputFiles(path.join(fixtureDir,file));
-        await page.waitForFunction(()=>state.journeys.length===6 && /已导入|没有可写入/.test(document.getElementById("appToast").textContent));
-        assert.deepEqual(await page.evaluate(()=>state.journeys.map(r=>r.train)),["G123","K12","G125","D99","D7","D8"]);
+        await page.waitForFunction(()=>state.journeys.length===8 && /已导入|没有可写入/.test(document.getElementById("appToast").textContent));
+        assert.deepEqual(await page.evaluate(()=>state.journeys.filter(personalPassenger).map(r=>r.train)),["G123","K12","G125","D99","D7","D8"]);
       }
     }
     if(folder){

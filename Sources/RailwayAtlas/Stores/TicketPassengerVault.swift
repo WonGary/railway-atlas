@@ -31,9 +31,29 @@ enum TicketPassengerVault {
     static let defaultKey = "railway-atlas-paper-use-local-passenger"
     static let revisionKey = "railway-atlas-paper-passenger-revision"
     private static let device = TicketKeychainStore(service:"app.railwayatlas.ticket-identity")
-    static func read() throws -> TicketPassengerIdentity? { try device.read() }
-    static func save(_ profile: TicketPassengerIdentity) throws { try device.save(profile) }
-    static func remove() throws { try device.remove() }
+    @MainActor static var current: TicketProfilePreferences { .init(store:device,defaults:.standard) }
+}
+
+/// Only the opt-in and refresh number belong in preferences. Save the profile first:
+/// a locked or unavailable keychain must not turn on the default.
+@MainActor
+struct TicketProfilePreferences {
+    let store: TicketKeychainStore
+    let defaults: UserDefaults
+    var enabled: Bool { defaults.bool(forKey:TicketPassengerVault.defaultKey) }
+    func saveAndEnable(_ identity: TicketPassengerIdentity) throws {
+        try store.save(identity)
+        setEnabled(true)
+    }
+    func remove() throws {
+        try store.remove()
+        setEnabled(false)
+    }
+    func setEnabled(_ value: Bool) {
+        defaults.set(value,forKey:TicketPassengerVault.defaultKey)
+        defaults.set(defaults.integer(forKey:TicketPassengerVault.revisionKey)+1,forKey:TicketPassengerVault.revisionKey)
+    }
+    func readForReceipt() throws -> TicketPassengerIdentity? { try enabled ? store.read() : nil }
 }
 
 struct TicketKeychainStore {

@@ -57,9 +57,18 @@ final class JourneyStore: ObservableObject {
         }
     }
 
-    var travelled: [RailJourney] { journeys.filter { $0.status == .travelled } }
+    var travelled: [RailJourney] { journeys.filter(\.isPersonalTravel) }
     var visitedStations: Int { Set(travelled.flatMap { [$0.from, $0.to] }).count }
     var pendingCount: Int { journeys.filter { $0.status == .needsReview }.count }
+
+    func setPassenger(_ owner: PassportPassenger, ids: Set<UUID>) -> Bool {
+        guard !readOnly, !ids.isEmpty, ids.isSubset(of: Set(journeys.map(\.id))) else { return false }
+        return commit(journeys.map { original in
+            var ride = original
+            if ids.contains(ride.id) { ride.setPassenger(owner) }
+            return ride
+        })
+    }
 
     @discardableResult
     func save(_ journey: RailJourney) -> Bool {
@@ -83,8 +92,9 @@ final class JourneyStore: ObservableObject {
     }
 
     @discardableResult
-    func fillTicketFields(_ evidence: [RailJourney], expecting preview: [RailJourney]) -> Bool {
-        let proposals = PassportEvidence.ticketUpdates(book:journeys,evidence:evidence)
+    func fillTicketFields(_ evidence: [RailJourney], expecting preview: [RailJourney], ownershipOnly: Bool = false) -> Bool {
+        let proposals = ownershipOnly ? PassportEvidence.ownershipUpdates(book:journeys,evidence:evidence)
+            : PassportEvidence.ticketUpdates(book:journeys,evidence:evidence)
         guard !proposals.isEmpty, proposals == preview else {
             error = "护照或 CSV 明细已变化，请重新核对。"; return false
         }
@@ -280,6 +290,8 @@ final class ExperienceStore: ObservableObject {
         self.directory = directory ?? Self.defaultDirectory
         library = TimetableLibraryStore(directory: self.directory.appendingPathComponent("TimetableLibrary"))
     }
+    lazy var historicalPassengerRoutes = HistoricalPassengerRoutes(directory:
+        directory.appendingPathComponent("TimetableLibrary/HistoricalQueries",isDirectory:true))
 
     func load() async {
         guard !loaded else { return }

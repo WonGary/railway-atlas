@@ -63,7 +63,8 @@ public enum PassportEvidence {
     private static let accountDates = ["入账", "到账", "交易日期", "交易时间", "有效期", "到期", "积分日期", "积分时间", "记账"]
     private static func containsAny(_ line: String, _ items: [String]) -> Bool { items.contains(where: line.contains) }
     private static func excluded(_ s: String) -> Bool {
-        containsAny(s, ["非乘车积分", "积分过期", "过期作废", "积分作废", "积分兑换", "活动赠送", "积分转赠", "航班号", "登机口", "起飞机场"])
+        let remainder = s.replacingOccurrences(of: "积分兑换车票", with: "兑换车票")
+        return containsAny(remainder, ["非乘车积分", "积分过期", "过期作废", "积分作废", "积分兑换", "活动赠送", "积分转赠", "航班号", "登机口", "起飞机场"])
     }
 
     /// Tabular clipboard data uses header names, not column positions. Extra columns (e.g. ID and ticket number) are discarded.
@@ -101,7 +102,7 @@ public enum PassportEvidence {
             var ride = RailJourney(date: date, train: number, from: a.isEmpty ? pair?.0 ?? "" : a,
                 to: b.isEmpty ? pair?.1 ?? "" : b, departure: clock(column(row, ["开车时间", "发车时间", "开点", "departure"])),
                 source: source.rawValue)
-            ride.ticket = PassportTicket.fromColumns { column(row,$0) }
+            ride.ticket = PassportTicket.fromColumns(points: source == .points || header.contains("乘车人归属") || header.contains("乘车人")) { column(row,$0) }
             ride.note = [column(row,["核对说明"]),column(row,["人工备注","备注","note"])].filter { !$0.isEmpty }.joined(separator:"；")
             if ride.validationMessage == nil { result.rides.append(ride) } else { result.skipped += 1 }
         }
@@ -136,7 +137,11 @@ public enum PassportEvidence {
             let a = s.firstMatch(of: labelledStart).map { station(String($0.1)) } ?? pair?.0 ?? ""
             let b = s.firstMatch(of: labelledEnd).map { station(String($0.1)) } ?? pair?.1 ?? ""
             let dep = s.firstMatch(of: depRE).map { clock(String($0.1)) } ?? ""
-            let ride = RailJourney(date: day, train: number, from: a, to: b, departure: dep, source: source.rawValue)
+            var ride = RailJourney(date: day, train: number, from: a, to: b, departure: dep, source: source.rawValue)
+            if source == .points {
+                ride.setPassenger(.unknown)
+                if let project = ["积分兑换车票","兑换车票","车票兑换"].first(where: s.contains) { ride.ticket?.pointsProject = project }
+            }
             if ride.validationMessage == nil { result.rides.append(ride) } else { result.skipped += 1 }
         }
         // Bound every record at its next service date. A ledger timestamp is never a service-date boundary.
@@ -174,14 +179,35 @@ public enum PassportEvidence {
         let service: Key, destination: String
         init(_ row: RailJourney) { service = Key(row); destination = station(row.to) }
     }
+    /// Reconcile ownership separately from seats, status, and mileage. Requires a
+    /// single row on both sides; no name, seat or fare is written into another trip.
+    public static func ownershipUpdates(book: [RailJourney], evidence: [RailJourney]) -> [RailJourney] {
+        let prior = Dictionary(grouping: book, by: RouteKey.init)
+        let incoming = Dictionary(grouping: evidence, by: RouteKey.init)
+        return book.compactMap { existing in
+            let k = RouteKey(existing)
+            guard !k.destination.isEmpty, !k.service.train.isEmpty, prior[k]?.count == 1,
+                  let rows = incoming[k], rows.count == 1, let row = rows.first,
+                  let owner = row.ticket?.passengerOwner, owner != .unknown,
+                  existing.passengerOwner == .unknown || (existing.passengerOwner == nil && existing.source == PassportEvidenceSource.points.rawValue),
+                  existing.departure.isEmpty || row.departure.isEmpty || existing.departure == row.departure else { return nil }
+            let a = existing.ticket, b = row.ticket
+            if existing.isPointsRedemption && !row.isPointsRedemption { return nil }
+            if let a, let b {
+                if !a.coach.isEmpty && !b.coach.isEmpty && a.coach != b.coach && (Int(a.coach) == nil || Int(a.coach) != Int(b.coach)) { return nil }
+                if !a.seat.isEmpty && !b.seat.isEmpty && (a.place.label != b.place.label || a.place.kind != b.place.kind) { return nil }
+            }
+            var r = existing; r.setPassenger(owner); return r
+        }
+    }
     /// Existing passport rows are updated by stable ID only. Multiple entries with
     /// the same route, even if some seats look alike, require manual review.
     public static func ticketUpdates(book: [RailJourney], evidence: [RailJourney]) -> [RailJourney] {
         let old = Dictionary(grouping:book,by:RouteKey.init)
-        let new = Dictionary(grouping:unique(evidence),by:RouteKey.init)
+        let new = Dictionary(grouping:unique(evidence.filter(\.allowsPersonalFootprint)),by:RouteKey.init)
         return book.compactMap { original in
             let k = RouteKey(original)
-            guard !k.destination.isEmpty, !k.service.train.isEmpty, old[k]?.count == 1,
+            guard original.allowsPersonalFootprint, !k.destination.isEmpty, !k.service.train.isEmpty, old[k]?.count == 1,
                   let rows = new[k], rows.count == 1, let row = rows.first, let incoming = row.ticket,
                   original.departure.isEmpty || row.departure.isEmpty || original.departure == row.departure else { return nil }
             var t = original.ticket ?? PassportTicket()
@@ -204,10 +230,11 @@ public enum PassportEvidence {
         var candidates: [UUID: [String: Set<String>]] = [:], shared = Set<UUID>()
         var details: [UUID:[RailJourney]] = [:]
         for row in unique(evidence) where row.validationMessage == nil && !row.train.isEmpty {
+            guard row.allowsPersonalFootprint else { result.unmatched += 1; continue }
             let dest = station(row.to)
             guard !dest.isEmpty else { result.unmatched += 1; continue }
             let compatible = (byKey[Key(row)] ?? []).filter {
-                ($0.departure.isEmpty || row.departure.isEmpty || $0.departure == row.departure)
+                $0.allowsPersonalFootprint && ($0.departure.isEmpty || row.departure.isEmpty || $0.departure == row.departure)
                 && ($0.to.isEmpty || station($0.to) == dest)
             }
             if compatible.isEmpty { result.unmatched += 1 }

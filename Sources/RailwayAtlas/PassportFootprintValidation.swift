@@ -139,9 +139,10 @@ enum PassportFootprintValidation {
                     "车站章或里程章解锁条件错误")
         activity.toggleStamp(id)
         let reopened = PassportActivityStore(directory: historyDir)
-        try require(reopened.entries.count == 3 && reopened.pinned == [id] &&
-                    JourneyStore(directory: passport.directory).journeys == passport.journeys,
-                    "重开后丢失经历、收藏或旧格式护照")
+        try require(reopened.entries.count == 3, "重开后经历条数与写入时不同")
+        try require(reopened.pinned == [id], "重开后车站章收藏与写入时不同")
+        try require(RailwayPassportDatabase.sameJourneys(JourneyStore(directory:passport.directory).journeys,passport.journeys),
+                    "重开后护照的记录标识或内容与写入时不同")
         for folder in [historyDir, passport.directory] {
             try require(try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true,
                         "个人目录未排除系统云备份")

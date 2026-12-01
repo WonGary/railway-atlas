@@ -169,7 +169,7 @@ struct ReferenceTicketFace: View {
             let doc = ticket.printedDocument(blue: blue)
             let bottomInk = type.bottomInk ?? .tall
             label([PaperSpan(ticket.serialNumber,role:"serial",factor:bottomInk.serialSize,field:"serialNumber"),
-                   PaperSpan(doc,role:"serial",factor:0.82,field:"docSuffix",gap:0.48)],
+                   PaperSpan(doc,role:"serial",factor:0.90,field:"docSuffix",gap:0.90)],
                   27,395,ticket.printedIssuer.isEmpty ? 576 : 320,26)
             label(ticket.printedIssuer,350,394,266,19)
             }

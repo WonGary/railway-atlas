@@ -274,16 +274,15 @@ public enum JourneyImport {
     static func eligible(_ v: [String:String]) -> Bool {
         let decision = v["核对决定"] ?? ""
         guard ["","保留"].contains(decision) else { return false }
-        let owners = ["乘车人归属","归属标记"].compactMap { v[$0] }
-        let ledger = v["积分项目"] != nil
-        guard owners.allSatisfy({ $0 == "本人" }), !ledger || !owners.isEmpty else { return false }
-        guard ledger else { return true }
         let project = v["积分项目"] ?? ""
+        if project.isEmpty { return v["积分项目"] == nil || v["date"] != nil }
+        let owner = v["乘车人归属"] ?? v["归属标记"] ?? ""
+        let curated = v["date"] != nil && v["status"] == "needsReview" && v["核对决定"] == nil
         let redeem = ["兑换车票","车票兑换","积分兑换车票"].contains(project)
-        guard (redeem || project == "乘车积分"), let basis = v["计价依据"], !basis.isEmpty,
-              !basis.contains("调整流水"), !basis.contains("退改"),
-              decision == "保留" || (!redeem && (v["核对说明"] ?? "").isEmpty) else { return false }
-        let stops = (v["from"] ?? v["发站"] ?? "", v["to"] ?? v["到站"] ?? "")
+        let basis = v["计价依据"] ?? ""
+        guard (redeem || project == "乘车积分"), !basis.contains("调整流水"), !basis.contains("退改"),
+              owner != "本人" || curated || decision == "保留" || (!redeem && (v["核对说明"] ?? "").isEmpty) else { return false }
+        let stops = (v["from"] ?? v["发站"] ?? v["出发站"] ?? "", v["to"] ?? v["到站"] ?? v["到达站"] ?? "")
         return !stops.0.isEmpty && !stops.1.isEmpty && stops.0 != stops.1 &&
             !(v["train"] ?? v["车次"] ?? "").isEmpty && !(v["date"] ?? v["乘车日期"] ?? "").isEmpty
     }
@@ -346,7 +345,9 @@ public enum JourneyImport {
             var ride = RailJourney(date: day, train: v["train"] ?? "",
                                from: v["from"] ?? "", to: v["to"] ?? "", departure: v["departure"] ?? "",
                                source: "CSV 导入", note: v["note"] ?? "")
-            ride.ticket = PassportTicket.fromColumns { names in names.compactMap { v[$0] }.first ?? "" }
+            let points = !(v["积分项目"] ?? "").isEmpty || v["乘车人"] != nil ||
+                (v["核对决定"] != nil && ["乘车人归属","归属标记"].contains(where: keys.contains))
+            ride.ticket = PassportTicket.fromColumns(points: points) { names in names.compactMap { v[$0] }.first ?? "" }
             if let review = v["核对说明"], !review.isEmpty {
                 ride.note = [ride.note,review].filter { !$0.isEmpty }.joined(separator:"；")
             }

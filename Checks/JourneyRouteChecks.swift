@@ -52,7 +52,8 @@ enum JourneyRouteChecks {
             do { _ = try LuluRouteDatabase.decode(data); throw DataError.invalid("truncated routing accepted") }
             catch { try require(error.localizedDescription != "truncated routing accepted", "truncation not rejected") }
         }
-        var invalid = database; invalid.routes[0].parts[0].lineID = 999999
+        var invalidRoutes = database.routes; invalidRoutes[0].parts[0].lineID = 999999
+        let invalid = LuluRouteDatabase(lines: database.lines, routes: invalidRoutes)
         do { try invalid.validate(); throw DataError.invalid("invalid reference accepted") }
         catch { try require(error.localizedDescription != "invalid reference accepted", "bad line reference") }
         for name in ["G1", "G101", "T109", "G6580"] {

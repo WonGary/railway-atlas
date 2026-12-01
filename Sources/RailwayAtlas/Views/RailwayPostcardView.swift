@@ -94,9 +94,9 @@ struct RailwayPostcardTicket: Equatable, Sendable {
         if document == "HZ" { return "HZ" + region.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(3) }
         return document == "JM" ? "JM" : ""
     }
+    var acceptsDefaultPassenger: Bool { named && kind == .receipt && passengerName.isEmpty && identityNumber.isEmpty }
     func withDefaultPassenger(_ profile: TicketPassengerIdentity?) -> Self {
-        guard named, kind == .receipt, passengerName.isEmpty, identityNumber.isEmpty,
-              let profile else { return self }
+        guard acceptsDefaultPassenger, let profile else { return self }
         var copy = self
         copy.passengerName = profile.name; copy.identityNumber = profile.number
         copy.document = profile.document
@@ -393,7 +393,7 @@ struct RailwayPostcardView: View {
     @State private var localPassenger: TicketPassengerIdentity?
     @State private var passengerNotice: String?
     private var canUsePassenger: Bool {
-        useLocalPassenger && style == .stockReceipt && ticket.named && ticket.kind == .receipt
+        useLocalPassenger && style == .stockReceipt && ticket.acceptsDefaultPassenger
     }
     private var printedTicket: RailwayPostcardTicket {
         ticket.withDefaultPassenger(canUsePassenger ? localPassenger : nil)
@@ -625,7 +625,7 @@ struct RailwayPostcardView: View {
             localPassenger = nil; passengerNotice = nil
             guard canUsePassenger else { return }
             do {
-                localPassenger = try TicketPassengerVault.read()
+                localPassenger = try TicketPassengerVault.current.readForReceipt()
                 if localPassenger == nil { passengerNotice = "密码本为空，可在设置的「界面」页保存乘车人。" }
             } catch { passengerNotice = error.localizedDescription }
         }
