@@ -1,0 +1,159 @@
+import Foundation
+
+/// Public train timetables cached on this device. Does not read ticket price, passenger, seat, or notes.
+public actor HistoricalPassengerRoutes {
+    struct Sheet: Decodable {
+        struct Call: Decodable {
+            let station_name,station_no,arrive_time,start_time:String
+            let arrive_day_diff,mileage:Int
+        }
+        let trainNumber,train_codes,version:String
+        let stops:[Call]
+    }
+    public struct Evidence:Sendable {
+        public let table:RailTimetable
+        public let kilometres:[Int]
+        public let editions:[String]
+    }
+    private let directory:URL
+    private var versions:[String]?
+    public init(directory:URL) { self.directory=directory }
+    /// Explicit user action only. The server sees public train numbers and published edition
+    /// identifiers. Ticket dates, IDs, endpoints, price, passenger names and notes stay local.
+    public func prepare(_ rides:[RailJourney]) async throws -> (found:Int,empty:Int,unavailable:Int) {
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        let config=URLSessionConfiguration.ephemeral;config.httpShouldSetCookies=false
+        config.timeoutIntervalForRequest=12;config.timeoutIntervalForResource=24
+        let session=URLSession(configuration:config);defer{session.invalidateAndCancel()}
+        func get(_ path:String,_ query:[URLQueryItem]=[]) async throws -> Data {
+            var u=URLComponents();u.scheme="https";u.host="api.raillog.top";u.path="/api/train-timetables"+path
+            if !query.isEmpty {u.queryItems=query}
+            guard let url=u.url else{throw DataError.invalid("历史时刻地址无效")}
+            let (bytes,res)=try await session.bytes(from:url)
+            defer{bytes.task.cancel()}
+            guard let h=res as? HTTPURLResponse,h.statusCode==200,h.url?.host==u.host,h.url?.scheme=="https",
+                  h.expectedContentLength<=1_500_000 else{throw DataError.invalid("历史时刻源暂不可用")}
+            var data=Data()
+            for try await b in bytes {
+                guard data.count<1_500_000 else{throw DataError.invalid("历史时刻资料超限")};data.append(b)
+            }
+            return data
+        }
+        let raw=try await get("/versions"),list=try JSONDecoder().decode([String].self,from:raw)
+        guard !list.isEmpty,list.count<=10000,list.allSatisfy({RailCivilDate.valid($0.replacingOccurrences(of:".",with:"-"))}) else{throw DataError.invalid("历史时刻版本列表无效")}
+        let editions=Array(Set(list)).sorted()
+        try raw.write(to:directory.appendingPathComponent("versions.json"),options:.atomic);versions=editions
+        var jobs=[String:(String,String)]()
+        for ride in rides where ride.isPersonalTravel {
+            let code=ride.train.uppercased().split(separator:"/").first.map(String.init) ?? ""
+            guard code.range(of:#"^[A-Z]{0,3}[0-9]{1,6}$"#,options:.regularExpression) != nil else{continue}
+            let date=ride.date.replacingOccurrences(of:"-",with:".")
+            guard let i=editions.lastIndex(where:{$0<=date}) else{continue}
+            for j in i...min(i+1,editions.count-1) {
+                let v=editions[j];jobs[v+"_"+code]=(v,code)
+            }
+        }
+        var found=0,empty=0,failed=0
+        for key in jobs.keys.sorted() {
+            try Task.checkCancellation()
+            let (v,code)=jobs[key]!,url=directory.appendingPathComponent(key+".json")
+            do {
+                let old=(try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize).flatMap{$0<=1_500_000 ? try? Data(contentsOf:url):nil}
+                if let old,let s=try? JSONDecoder().decode(Sheet.self,from:old),s.version==v,s.trainNumber==code,!s.stops.isEmpty {
+                    found+=1; continue
+                }
+                let bytes=try await get("",[.init(name:"trainNumber",value:code),.init(name:"version",value:v)])
+                let s=try JSONDecoder().decode(Sheet.self,from:bytes)
+                guard s.version==v,s.trainNumber==code,s.stops.count<=250 else{failed+=1;continue}
+                try bytes.write(to:url,options:.atomic)
+                if s.stops.isEmpty {empty+=1} else {found+=1}
+            } catch {try Task.checkCancellation();failed+=1}
+        }
+        return (found,empty,failed)
+    }
+    public func evidence(for j:RailJourney)throws->Evidence? {
+        let versions:[String]
+        if let cached=self.versions {versions=cached} else {
+            let p=directory.appendingPathComponent("versions.json")
+            guard FileManager.default.fileExists(atPath:p.path) else {return nil}
+            let all=try JSONDecoder().decode([String].self,from:Data(contentsOf:p))
+            guard all.count<=10000,all.allSatisfy({RailCivilDate.valid($0.replacingOccurrences(of:".",with:"-"))}) else {throw DataError.invalid("历史快照索引格式无效")}
+            versions=Array(Set(all)).sorted();self.versions=versions
+        }
+        let code=j.train.uppercased().split(separator:"/").first.map(String.init) ?? ""
+        guard code.range(of:#"^[A-Z]{0,3}[0-9]{1,6}$"#,options:.regularExpression) != nil else {return nil}
+        let day=j.date.replacingOccurrences(of:"-",with:".")
+        guard let prior=versions.lastIndex(where:{$0<=day}) else {return nil}
+        func read(_ v:String, checkDeparture: Bool = true)throws->([RailTimetable.Stop],[Int],String)? {
+            let file=directory.appendingPathComponent("\(v)_\(code).json")
+            guard let size=try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize,size<1_500_000 else {return nil}
+            let s=try JSONDecoder().decode(Sheet.self,from:Data(contentsOf:file))
+            guard s.version==v,s.trainNumber.uppercased()==code,
+                  LuluRouteDatabase.trainNames(s.train_codes).contains(code),(2...250).contains(s.stops.count) else {return nil}
+            let pairs=s.stops.indices.filter{s.stops[$0].station_name==j.from}.flatMap{a in
+                s.stops.indices.filter{$0>a && s.stops[$0].station_name==j.to}.map{(a,$0)}}
+            guard pairs.count==1,let (a,b)=pairs.first else {return nil}
+            let calls=s.stops[a...b];var stops:[RailTimetable.Stop]=[],km:[Int]=[]
+            var boardDay=0,prev = -1
+            for (i,c) in calls.enumerated() {
+                guard Int(c.station_no)==a+i+1,(0...14).contains(c.arrive_day_diff),c.mileage>=0,
+                      !c.station_name.isEmpty,c.station_name.count<=80 else {return nil}
+                let arr=RailCivilDate.minute(c.arrive_time),dep=RailCivilDate.minute(c.start_time)
+                let departureDay=c.arrive_day_diff + ((arr != nil && dep != nil && dep!<arr!) ? 1:0)
+                if i==0 {
+                    guard let dep,!checkDeparture || j.departure.isEmpty || RailCivilDate.minute(j.departure)==dep else{return nil}
+                    boardDay=departureDay
+                }
+                let arrive=i==0 ? nil:arr.map{(c.arrive_day_diff-boardDay)*1440+$0}
+                let depart=i==calls.count-1 ? nil:dep.map{(departureDay-boardDay)*1440+$0}
+                guard (i==0 || arrive != nil),(i==calls.count-1 || depart != nil),
+                      arrive.map({$0>=prev}) ?? true, depart.map({$0 >= (arrive ?? prev)}) ?? true,
+                      km.last.map({c.mileage-calls.first!.mileage >= $0}) ?? true else {return nil}
+                prev=depart ?? arrive ?? prev
+                stops.append(.init(c.station_name,arrival:arrive,departure:depart));km.append(c.mileage-calls.first!.mileage)
+            }
+            guard let origin=RailCivilDate.addingDays(-boardDay,to:j.date),km.last ?? 0 > 0 else {return nil}
+            return (stops,km,origin.replacingOccurrences(of:"-",with:"."))
+        }
+        // Boarding after midnight belongs to the originating train's day, not necessarily the ticket date's edition.
+        var idx=prior
+        if let trial=try read(versions[idx]),trial.2 < versions[idx] {guard idx>0 else{return nil};idx-=1}
+        let v=versions[idx]
+        guard let (calls,km,origin)=try read(v),v<=origin else{return nil}
+        var evidence=[v], sharedOnly=false
+        var matchedCalls=calls, matchedKm=km
+        if v != origin {
+            guard idx+1<versions.count,versions[idx+1]>origin,let (later,marks,laterOrigin)=try read(versions[idx+1],checkDeparture:false),
+                  laterOrigin==origin,marks.last==km.last else{return nil}
+            if later.map(\.station) != calls.map(\.station) || marks != km {
+                // A changed stopping pattern does not establish a changed line. Only
+                // accept strict nesting: every station and relative mileage of the
+                // shorter snapshot must occur in the longer, in order and uniquely.
+                guard calls.count != later.count, min(calls.count,later.count)>=3,
+                      Set(calls.map(\.station)).count==calls.count, Set(later.map(\.station)).count==later.count else{return nil}
+                let priorIsShorter=calls.count<later.count
+                let shorter=priorIsShorter ? calls:later, distance=priorIsShorter ? km:marks
+                let longer=priorIsShorter ? later:calls, longKm=priorIsShorter ? marks:km
+                let positions=Dictionary(uniqueKeysWithValues:longer.indices.map{(longer[$0].station,$0)})
+                var cursor = -1
+                for (i,s) in shorter.enumerated() {
+                    guard let at=positions[s.station],at>cursor,distance[i]==longKm[at] else{return nil}
+                    cursor=at
+                }
+                let prior=Dictionary(uniqueKeysWithValues:calls.map{($0.station,$0)})
+                matchedCalls=shorter.compactMap{prior[$0.station]};matchedKm=distance;sharedOnly=true
+            }
+            evidence.append(versions[idx+1])
+        }
+        let loc=directory.appendingPathComponent("\(v)_\(code).json")
+        let stamp=(try? loc.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? Date()
+        var calendar=Calendar(identifier:.gregorian);calendar.timeZone=TimeZone(identifier:"Asia/Shanghai")!
+        let d=calendar.dateComponents([.year,.month,.day],from:stamp)
+        let source=RailEvidence(title:"RailLog 历史时刻快照 · "+evidence.joined(separator:" / "),
+            url:"https://api.raillog.top/api/train-timetables?trainNumber=\(code)&version=\(v)",
+            retrievedOn:String(format:"%04d-%02d-%02d",d.year!,d.month!,d.day!),
+            note:"上车日前一版的车次、方向及已填发时均核对。用另一版复核空间区间，未把后版时刻当作票面发时。\(sharedOnly ? "两版增减了停站，仅显示共同站及相同里程。" : "")按快照重建，非当天实测。")
+        let tt=RailTimetable(id:"history:\(j.id.uuidString):\(v)",train:j.train,serviceDate:j.date,source:source,stops:matchedCalls)
+        try tt.validate();return Evidence(table:tt,kilometres:matchedKm,editions:evidence)
+    }
+}

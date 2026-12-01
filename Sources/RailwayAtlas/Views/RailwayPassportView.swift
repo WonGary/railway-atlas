@@ -30,11 +30,11 @@ struct JourneyImportBatch: Identifiable {
     }
 
     static func selection(_ drafts: [RailJourney], existing: [RailJourney]) -> (selected: Set<UUID>, duplicates: Set<UUID>) {
-        var keys = Set(existing.map(\.duplicateKey))
+        var keys = Set(existing.map(\.ledgerDuplicateKey))
         let knownIDs = Set(existing.map(\.id))
         var selected = Set<UUID>(), duplicates = Set<UUID>()
         for item in drafts {
-            if !keys.insert(item.duplicateKey).inserted || knownIDs.contains(item.id) { duplicates.insert(item.id) }
+            if !keys.insert(item.ledgerDuplicateKey).inserted || knownIDs.contains(item.id) { duplicates.insert(item.id) }
             else if item.validationMessage == nil { selected.insert(item.id) }
         }
         return (selected, duplicates)
@@ -56,6 +56,19 @@ struct RailwayPassportView: View {
     @State private var exportName = "铁路护照"
     @State private var query = ""
     @State private var statusFilter: RailJourney.Status?
+    @State private var ownershipScope = OwnerScope.all
+    private enum OwnerScope: String, CaseIterable {
+        case all = "全部归属", redemption = "积分兑换票", unknown = "归属待核对", other = "非本人", mine = "已确认本人"
+        func includes(_ r: RailJourney) -> Bool {
+            switch self {
+            case .all: true
+            case .redemption: r.isPointsRedemption
+            case .unknown: r.passengerOwner == .unknown
+            case .other: r.passengerOwner == .other
+            case .mine: r.passengerOwner == .mine
+            }
+        }
+    }
     @State private var activityKind: PassportActivityKind?
     @State private var sectionRequest: PassportSectionRequest?
     @State private var selecting = false
@@ -64,14 +77,19 @@ struct RailwayPassportView: View {
     private struct StatusChange: Identifiable {
         let id = UUID()
         let ids: Set<UUID>
-        let status: RailJourney.Status
+        var status: RailJourney.Status?
+        var passenger: PassportPassenger?
+        var title: String {
+            if let passenger { return "将所选 \(ids.count) 条的乘车人标为「\(passenger.rawValue)」？" }
+            return "将 \(ids.count) 条行程改为「\(status?.title ?? "")」？"
+        }
     }
     private var visibleIDs: Set<UUID> { Set(filtered.map(\.id)) }
     private var selectedVisible: Set<UUID> { selectedIDs.intersection(visibleIDs) }
 
     private var filtered: [RailJourney] {
         passport.journeys.filter {
-            (statusFilter == nil || statusFilter == $0.status)
+            ownershipScope.includes($0) && (statusFilter == nil || statusFilter == $0.status)
             && (query.isEmpty || "\($0.date) \($0.train) \($0.from) \($0.to) \($0.note)".localizedCaseInsensitiveContains(query))
         }
     }
@@ -129,12 +147,12 @@ struct RailwayPassportView: View {
             if case .failure(let error) = result { passport.error = error.localizedDescription }
         }
         .alert(item: $request) { action in
-            Alert(title: Text("将 \(action.ids.count) 条行程改为「\(action.status.title)」？"),
-                  message: Text("只修改选中的行程。"),
+            Alert(title: Text(action.title),
+                  message: Text(action.passenger == nil ? "只修改乘坐状态，乘车人归属不变。" : "保留原票和乘坐状态。非本人和归属待核对的票不计入个人足迹。"),
                   primaryButton: .default(Text("确认修改")) {
-                      if action.ids.isSubset(of: visibleIDs), passport.setStatus(action.status, ids: action.ids) {
-                          selectedIDs.removeAll()
-                      }
+                      guard action.ids.isSubset(of: visibleIDs) else { return }
+                      if let p = action.passenger, passport.setPassenger(p, ids: action.ids) { selectedIDs.removeAll() }
+                      else if let s = action.status, passport.setStatus(s, ids: action.ids) { selectedIDs.removeAll() }
                   }, secondaryButton: .cancel(Text("取消")))
         }
         .onChange(of: visibleIDs) { _, ids in selectedIDs.formIntersection(ids) }
@@ -144,11 +162,18 @@ struct RailwayPassportView: View {
     private var rideLedger: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(spacing: 12) {
-                metric("\(passport.travelled.count)", label: "已乘坐")
+                metric("\(passport.travelled.count)", label: "本人已乘坐")
                 metric("\(passport.visitedStations)", label: "到访车站")
                 metric("\(passport.pendingCount)", label: "待核对")
             }
             databasePanel
+            if passport.journeys.contains(where: { $0.passengerOwner == .unknown }) {
+                let n = passport.journeys.filter { $0.passengerOwner == .unknown }.count
+                Button("核对 \(n) 条乘车人不明的记录") {
+                    query = ""; statusFilter = nil; ownershipScope = .unknown; selecting = true; selectedIDs.removeAll()
+                }
+                Text("这些票保留在账本，暂不计入足迹。选中后用「设置乘车人」确认归属。").font(.caption).foregroundStyle(.secondary)
+            }
             PassportEvidencePanel { batch = $0 }.disabled(passport.readOnly)
             PassportFootprintPanel(rides: passport.travelled, activity: model.passportActivity, library: model.library)
             DisclosureGroup("用 12306 积分助手导入（桌面 Edge）") {
@@ -195,6 +220,9 @@ struct RailwayPassportView: View {
             }
             if !passport.journeys.isEmpty {
                 HStack {
+                    Picker("乘车人", selection: $ownershipScope) {
+                        ForEach(OwnerScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }.fixedSize()
                     Button(selecting ? "结束多选" : "多选行程") { selecting.toggle(); selectedIDs.removeAll() }
                         .disabled(passport.readOnly)
                     if selecting { Text("已选 \(selectedVisible.count) / \(filtered.count)").font(.caption) }
@@ -203,6 +231,11 @@ struct RailwayPassportView: View {
                     PassportBatchBar(allTitle: "全选筛选结果", isEmpty: selectedVisible.isEmpty,
                         selectAll: { selectedIDs = visibleIDs }, clear: { selectedIDs.removeAll() },
                         change: { request = StatusChange(ids: selectedVisible, status: $0) })
+                    Menu("设置乘车人") {
+                        ForEach(PassportPassenger.allCases, id: \.self) { p in
+                            Button(p.rawValue) { request = StatusChange(ids: selectedVisible, passenger: p) }
+                        }
+                    }.disabled(selectedVisible.isEmpty)
                 }
             }
             if passport.journeys.isEmpty {
@@ -231,6 +264,9 @@ struct RailwayPassportView: View {
                                       journey.departure, journey.source].filter { !$0.isEmpty }.joined(separator: " · "))
                                     .font(.caption).foregroundStyle(.secondary)
                                 if let ticket = journey.ticket { Text(ticket.description).font(.caption).textSelection(.enabled) }
+                                if let p = journey.passengerOwner {
+                                    Text("乘车人：\(p.rawValue)\(p == .mine ? "" : " · 不计个人足迹")").font(.caption)
+                                }
                                 if !journey.note.isEmpty { Text(journey.note).font(.caption).lineLimit(2).foregroundStyle(.secondary) }
                                 Button("查看乘车路线", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
                                     previewRide(journey)
@@ -392,6 +428,15 @@ struct JourneyFields: View {
                 }.font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
             }
             GridRow {
+                Text("乘车人")
+                Picker("乘车人", selection: Binding(get: { journey.passengerOwner }, set: {
+                    if let p = $0 { journey.setPassenger(p) }
+                })) {
+                    if journey.passengerOwner == nil { Text("未单独标记").tag(Optional<PassportPassenger>.none) }
+                    ForEach(PassportPassenger.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
+                }.labelsHidden()
+            }
+            GridRow {
                 Text("是否乘坐")
                 Picker("是否乘坐", selection: $journey.status) {
                     ForEach(RailJourney.Status.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -502,6 +547,7 @@ struct JourneyImportReviewView: View {
                                     Text("\(journey.from.isEmpty ? "出发站待补" : journey.from) → \(journey.to.isEmpty ? "到达站待补" : journey.to)")
                                         .font(.subheadline)
                                     Text(journey.status.title).font(.caption).foregroundStyle(.secondary)
+                                    if let p = journey.passengerOwner { Text("乘车人：\(p.rawValue)").font(.caption) }
                                     if batch.stationOptions[journey.id] != nil && journey.to.isEmpty {
                                         Text("有多个可能匹配，展开核对").font(.caption).foregroundStyle(.orange)
                                     }
@@ -573,7 +619,7 @@ private struct PassportEvidencePanel: View {
     let review: (JourneyImportBatch) -> Void
     @EnvironmentObject private var passport: JourneyStore
     @State private var ticketPreview: TicketPreview?
-    private struct TicketPreview: Identifiable { let id = UUID(); let rows: [RailJourney] }
+    private struct TicketPreview: Identifiable { let id = UUID(); let rows: [RailJourney]; var ownershipOnly = false }
     private enum Picking { case album, evidence }
     @State private var picking = Picking.album
     @State private var choosing = false
@@ -609,6 +655,11 @@ private struct PassportEvidencePanel: View {
                         review(.init(journeys: evidence, notes: ["请核对后再存入护照。"]))
                     }
                     if !passport.journeys.isEmpty {
+                        Button("用明细核对已有行程的乘车人") {
+                            let rows = PassportEvidence.ownershipUpdates(book: passport.journeys, evidence: evidence)
+                            if rows.isEmpty { message = "没有可更新的归属。请用含「乘车人归属」的积分明细；同区间多张票或座位冲突时请手动核对。" }
+                            else { ticketPreview = TicketPreview(rows: rows, ownershipOnly: true) }
+                        }
                         Button("给已有行程补票面信息") {
                             let rows = PassportEvidence.ticketUpdates(book:passport.journeys,evidence:evidence)
                             if rows.isEmpty { message = "没有可安全补入的空字段：请检查区间、重复记录或已有座位。" }
@@ -631,16 +682,17 @@ private struct PassportEvidencePanel: View {
             }.padding(.top, 8).disabled(busy)
         }.sheet(item:$ticketPreview) { preview in
             VStack(alignment:.leading,spacing:12) {
-                Text("补全 \(preview.rows.count) 条已有行程").font(.headline)
-                Text("只补空缺的票面信息。座位冲突和同区间多条记录会跳过，乘坐状态保持原样。").font(.caption)
+                Text(preview.ownershipOnly ? "核对 \(preview.rows.count) 条记录的乘车人" : "补全 \(preview.rows.count) 条已有行程").font(.headline)
+                Text(preview.ownershipOnly ? "只更新乘车人归属。原座位、票价和乘坐状态保留；非本人不计入个人足迹。" : "只补空缺的票面信息。座位冲突和同区间多条记录会跳过，乘坐状态保持原样。").font(.caption)
                 ScrollView { LazyVStack(alignment:.leading,spacing:8) {
                     ForEach(preview.rows) { r in
                         Text("\(r.date) \(r.train)　\(r.from) → \(r.to)\n\(r.ticket?.description ?? "")").font(.callout)
+                        if preview.ownershipOnly, let p = r.passengerOwner { Text("乘车人：\(p.rawValue)").font(.caption) }
                     }
                 } }
                 HStack { Spacer(); Button("取消") { ticketPreview = nil }
                     Button("确认补全") {
-                        if passport.fillTicketFields(evidence,expecting:preview.rows) { message = "已补全 \(preview.rows.count) 条已有行程。" }
+                        if passport.fillTicketFields(evidence,expecting:preview.rows,ownershipOnly:preview.ownershipOnly) { message = "已更新 \(preview.rows.count) 条已有行程。" }
                         else { message = passport.error ?? "未保存。" }
                         ticketPreview = nil
                     }.buttonStyle(.borderedProminent)

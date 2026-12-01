@@ -15,6 +15,7 @@ struct Checks {
         let arguments = CommandLine.arguments
         if arguments == [arguments[0], "--passport-evidence"] {
             try PassportEvidenceChecks.run()
+            try await HistoricalPassportChecks.run()
             return
         }
         if arguments.count == 3, arguments[1] == "--station-interval-regression" {

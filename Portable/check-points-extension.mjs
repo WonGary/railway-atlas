@@ -60,6 +60,21 @@ vm.runInContext(app.slice(app.indexOf('function csvEscape('),app.indexOf('functi
 const roundtrip=saved.parse(vm.runInContext('passportCSVLines(state.journeys).join("\\r\\n")',saved));
 assert.equal(roundtrip[0]['座位号'],'3下铺');assert.equal(roundtrip[0]['票价（元）'],'0');
 const other={...base,seat:'',ownerMatch:'本人',ownerMark:''};assert.equal(L.merge([other],L.csv([base])).rows,1);assert.equal(other.seat,'017a');
+const transaction=[{...base,ownerMark:"本人",seat:"017B"},{...base,type:"兑换车票",ownerMark:"非本人",seat:"017a",decision:"保留"},
+  {...base,ownerMark:"待核对",seat:"018A"}];
+const fullLedger=L.csv(transaction);
+assert.equal(saved.parse(L.passportCSV(transaction)).length,1);
+assert.equal(saved.parse(L.passportCSV(transaction))[0]["乘车人归属"],"本人");
+saved.state.journeys=[];saved.confirm=()=>{throw Error("should not cross-fill owners");};
+const allFile={target:{files:[{name:"all.csv",size:800,text:async()=>fullLedger}]}};
+await saved.ingest(allFile);await saved.ingest(allFile);
+assert.equal(saved.state.journeys.length,3);
+assert.deepEqual(Array.from(saved.state.journeys,r=>r.ticket.passengerOwner).sort(),["本人","非本人","待核对"].sort());
+assert.equal(vm.runInContext("state.journeys.filter(personalPassenger).length",saved),1);
+assert.equal(vm.runInContext(`personalPassenger({status:"travelled",ticket:{basis:"兑换支出绝对值 ÷ 100；非现金实付"}})`,saved),false);
+assert.equal(vm.runInContext(`personalPassenger({status:"travelled",source:"manual"})`,saved),true);
+assert.equal(L.matchOwner("测*","测试姓名"),"待核对");
+assert.equal(L.matchOwner("测试旅客","测试姓名"),"非本人");assert.equal(L.matchOwner("测试姓名","测试姓名"),"本人");
 const links=await Promise.all(['Web/index.html','Sources/RailwayAtlas/Views/RailwayPassportView.swift',ext+'README.md'].map(read));
 for(const item of links){assert(item.includes(`/download/points-helper-v${manifest.version}/railway-passport-points-${manifest.version}.zip`));
   assert(item.includes('不能自动填写'));assert(item.includes('导出护照导入文件'));}

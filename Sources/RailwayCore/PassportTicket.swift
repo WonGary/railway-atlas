@@ -1,5 +1,12 @@
 import Foundation
 
+/// Ownership and travel confirmation are independent. Raw passenger names are never stored.
+public enum PassportPassenger: String, Codable, CaseIterable, Sendable {
+    case mine = "本人", other = "非本人", unknown = "待核对"
+
+    static func column(_ value: String) -> Self { Self(rawValue: value) ?? .unknown }
+}
+
 /// Personal passport conventions. Never uppercase seat suffixes or guess a berth from a hard-seat number.
 public struct PassportSeat: Equatable, Sendable {
     public var code: String
@@ -45,18 +52,29 @@ public struct PassportSeat: Equatable, Sendable {
 
 public struct PassportTicket: Codable, Hashable, Sendable {
     public var seatClass = "", coach = "", seat = "", attribute = "", fare = "", basis = ""
+    public var passengerOwner: PassportPassenger?
+    public var pointsProject: String?
     public init() {}
-    public static func fromColumns(_ get: ([String]) -> String) -> Self? {
+    public static func fromColumns(points: Bool = false, _ get: ([String]) -> String) -> Self? {
         var t = Self()
         t.seatClass = get(["席别","seatclass"]); t.coach = get(["车厢号","车厢","coach"])
         t.seat = get(["座位号","铺位","seat"])
         if t.seat.isEmpty { t.seat = get(["席位编码","seatcode"]) }
         t.attribute = get(["车票属性","票种","tickettype"])
         t.fare = get(["票价（元）","票价(元)","票价","fare"]); t.basis = get(["计价依据","farebasis"])
+        let project = get(["积分项目","pointsproject"])
+        if !project.isEmpty { t.pointsProject = project }
+        let owner = get(["乘车人归属","归属标记","passengerowner"])
+        if !owner.isEmpty || points || !project.isEmpty || !get(["乘车人","乘客姓名","旅客姓名"]).isEmpty {
+            t.passengerOwner = .column(owner)
+        }
         return t.isEmpty ? nil : t
     }
-    public var isEmpty: Bool { [seatClass,coach,seat,attribute,fare,basis].allSatisfy(\.isEmpty) }
-    public var valid: Bool { [seatClass,coach,seat,attribute,fare].allSatisfy { $0.count <= 100 } && basis.count <= 250 }
+    public var isEmpty: Bool { [seatClass,coach,seat,attribute,fare,basis].allSatisfy(\.isEmpty) && passengerOwner == nil && pointsProject == nil }
+    public var valid: Bool { [seatClass,coach,seat,attribute,fare,pointsProject ?? ""].allSatisfy { $0.count <= 100 } && basis.count <= 250 }
+    public var isRedemption: Bool {
+        ["兑换车票","车票兑换","积分兑换车票"].contains(pointsProject ?? "") || basis.hasPrefix("兑换支出绝对值 ÷ 100")
+    }
     public var place: PassportSeat { .read(seat, seatClass:seatClass) }
     public var description: String {
         [seatClass, coach.isEmpty ? "" : "\(coach)车", place.label,
@@ -81,5 +99,23 @@ public struct PassportTicket: Codable, Hashable, Sendable {
         if fare.isEmpty && !other.fare.isEmpty { fare = other.fare; basis = other.basis }
         if basis.isEmpty && fare == other.fare { basis = other.basis }
         return before != self
+    }
+}
+
+extension RailJourney {
+    public var ledgerDuplicateKey: String {
+        if allowsPersonalFootprint { return duplicateKey }
+        return [duplicateKey, passengerOwner?.rawValue ?? "", ticket?.coach ?? "", ticket?.seat ?? ""].joined(separator:"\u{1f}")
+    }
+    public var isPointsRedemption: Bool {
+        ticket?.isRedemption == true || ["兑换车票","车票兑换","积分兑换车票"].contains(String(note.prefix(while: { $0 != "；" })))
+    }
+    /// Existing manually confirmed rides have no ownership column. Preserve their status.
+    /// A legacy redemption supplies a reason to ask, not an answer about the person.
+    public var passengerOwner: PassportPassenger? { ticket?.passengerOwner ?? (isPointsRedemption ? .unknown : nil) }
+    public var allowsPersonalFootprint: Bool { passengerOwner == nil || passengerOwner == .mine }
+    public var isPersonalTravel: Bool { status == .travelled && allowsPersonalFootprint }
+    public mutating func setPassenger(_ value: PassportPassenger) {
+        var t = ticket ?? PassportTicket(); t.passengerOwner = value; ticket = t
     }
 }

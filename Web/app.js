@@ -2373,11 +2373,11 @@ function saveJourney(event) {
 }
 
 function renderPassport() {
-  const traveled = state.journeys.filter(item => item.status === "travelled");
+  const traveled = state.journeys.filter(item => item.status === "travelled" && personalPassenger(item));
   const visited = unique(traveled.flatMap(item => [item.from, item.to])).length;
   const pending = state.journeys.filter(item => item.status === "needsReview").length;
   $("passportSummary").innerHTML = `
-    <div><strong>${traveled.length}</strong><span>已乘坐</span></div>
+    <div><strong>${traveled.length}</strong><span>本人已乘坐</span></div>
     <div><strong>${visited}</strong><span>到访车站</span></div>
     <div><strong>${pending}</strong><span>待核对</span></div>`;
   $("passportList").innerHTML = state.journeys.map((journey, index) => `
@@ -2390,6 +2390,7 @@ function renderPassport() {
         ${journey.note ? `<span>${escapeHTML(journey.note)}</span>` : ""}
       </div>
       <div class="record-actions">
+        <label>乘车人 <select class="passenger-owner" data-index="${index}">${[...(passengerOf(journey)?[]:["未单独标记"]),"本人","非本人","待核对"].map(v=>`<option${v===(passengerOf(journey)||"未单独标记")?" selected":""}>${v}</option>`).join("")}</select></label>
         <button class="mini-button postcard-from-record" data-index="${index}">明信片</button>
         <button class="icon-button small remove-journey" data-index="${index}" title="移除记录" aria-label="移除旅程记录">×</button>
       </div>
@@ -2398,6 +2399,12 @@ function renderPassport() {
       </details>
     </article>`).join("") || `<p class="panel-note">还没有旅程记录。</p>`;
   $("passportList").querySelectorAll(".passenger-map").forEach(details=>details.addEventListener("toggle",()=>drawPassportSection(details)));
+  $("passportList").querySelectorAll(".passenger-owner").forEach(control => control.onchange = () => {
+    const owner=control.value, index=Number(control.dataset.index);
+    if (!["本人","非本人","待核对"].includes(owner) || !state.journeys[index]) return;
+    const next=state.journeys.map((r,i)=>i===index?{...r,ticket:{...r.ticket,passengerOwner:owner}}:r);
+    if (writeStored(STORAGE.passport,next)) {state.journeys=next;renderPassport();}
+  });
   $("passportList").querySelectorAll(".remove-journey").forEach(button => button.addEventListener("click", () => {
     state.journeys.splice(Number(button.dataset.index), 1);
     writeStored(STORAGE.passport, state.journeys);
@@ -2500,13 +2507,23 @@ function parseCSV(text) {
 const passportTicketFields = {
   seatClass:["席别","seatClass","seatclass"], coach:["车厢号","车厢","coach"],
   seat:["座位号","铺位","seat","席位编码","seatcode"], attribute:["车票属性","票种","tickettype","attribute"],
-  fare:["票价（元）","票价(元)","票价","fare"], basis:["计价依据","farebasis","basis"]
+  fare:["票价（元）","票价(元)","票价","fare"], basis:["计价依据","farebasis","basis"],
+  passengerOwner:["乘车人归属","归属标记","passengerOwner"], pointsProject:["积分项目","pointsProject"]
 };
+function passengerOf(r) {
+  if (r.ticket?.passengerOwner) return ["本人","非本人"].includes(r.ticket.passengerOwner)?r.ticket.passengerOwner:"待核对";
+  return (["积分兑换车票","车票兑换","兑换车票"].includes(r.ticket?.pointsProject)||r.ticket?.basis?.startsWith("兑换支出绝对值 ÷ 100")||
+    ["积分兑换车票","车票兑换","兑换车票"].includes((r.note||"").split("；")[0]))?"待核对":"";
+}
+function personalPassenger(r) {return !passengerOf(r) || passengerOf(r)==="本人";}
 function readPassportTicket(row) {
   const pick = keys => keys.map(k=>row[k]).find(v=>(typeof v==="string" || typeof v==="number") && String(v).trim()!=="");
   const ticket = Object.fromEntries(Object.entries(passportTicketFields).map(([key, names]) =>
     [key,String(pick(names) ?? "").trim()]));
   if (Object.entries(ticket).some(([k,v])=>v.length>(k==="basis"?250:100))) throw Error("票面字段过长");
+  if (ticket.passengerOwner && !["本人","非本人","待核对"].includes(ticket.passengerOwner)) ticket.passengerOwner="待核对";
+  if (!ticket.passengerOwner && ["积分项目","归属标记","乘车人","乘车人归属"].some(k=>Object.hasOwn(row,k))) ticket.passengerOwner="待核对";
+  for(const k of ["passengerOwner","pointsProject"]) if(!ticket[k]) delete ticket[k];
   return Object.values(ticket).some(Boolean) ? ticket : undefined;
 }
 function passportTicketLabel(t) {
@@ -2520,7 +2537,7 @@ function passportCSVLines(rides) {
 }
 function passportTicketFill(old, fresh) {
   if (!fresh) return;
-  const next = {...Object.fromEntries(Object.keys(passportTicketFields).map(k=>[k,""])),...old};
+  const next = {...Object.fromEntries(["coach","seatClass","seat","attribute","fare","basis"].map(k=>[k,""])),...old};
   const norm = v=>String(v||"").normalize("NFKC").trim().replace(/^0+(?=\d)/,"");
   if (["coach","seatClass","seat"].some(k=>next[k] && fresh[k] && norm(next[k])!==norm(fresh[k]))) return;
   for (const k of ["coach","seatClass","seat","attribute"]) if (!next[k] || (k==="attribute" && next[k]==="待定")) next[k]=fresh[k] || next[k];
@@ -2539,7 +2556,7 @@ async function importPassportFile(event) {
       ? parseCSV(text)
       : (() => { const value = JSON.parse(text); return Array.isArray(value) ? value : value.journeys || []; })();
     if (!Array.isArray(imported) || imported.length>10000) throw Error("文件记录数无效");
-    const valid = imported.filter(item => item && item["核对决定"]!=="排除" && item["归属标记"]!=="非本人").map(item => ({
+    const valid = imported.filter(item => item && item["核对决定"]!=="排除").map(item => ({
       id: item.id || globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
       date: String(item.date || item["乘车日期"] || item["日期"] || "").trim()
         .replace(/^(\d{4})[-年/](\d{1,2})[-月/](\d{1,2})日?$/,(_,y,m,d)=>`${y}-${m.padStart(2,"0")}-${d.padStart(2,"0")}`),
@@ -2552,7 +2569,9 @@ async function importPassportFile(event) {
       ticket: readPassportTicket(item.ticket || item),
       source: ["manual","import","journey"].includes(item.source) ? item.source : "import"
     })).filter(item=>item.from && item.to);
-    const known = new Set(state.journeys.map(JourneyKeepsakes.idFor));
+    const ledgerKey = r=>JSON.stringify([JourneyKeepsakes.idFor(r),passengerOf(r)==="本人"?"":passengerOf(r),
+      ...(personalPassenger(r)?[]:[r.ticket?.seat||"",r.ticket?.coach||""])]);
+    const known = new Set(state.journeys.map(ledgerKey));
     const group = (rows,key) => { const map=new Map(); for(const r of rows){const k=key(r);if(!map.has(k))map.set(k,[]);map.get(k).push(r);}return map;};
     const routeKey = r=>JSON.stringify([r.date,(r.train||"").toUpperCase(),r.from,r.to]);
     const prior=group(state.journeys,routeKey), incoming=group(valid,routeKey), updates=new Map();
@@ -2560,13 +2579,13 @@ async function importPassportFile(event) {
       const matches=prior.get(key);
       if(rows.length!==1 || matches?.length!==1) continue;
       const [a]=matches,[b]=rows;
-      if(!b.train || !b.date || (a.departure && b.departure && a.departure!==b.departure)) continue;
+      if(!personalPassenger(a)||!personalPassenger(b)||!b.train || !b.date || (a.departure && b.departure && a.departure!==b.departure)) continue;
       const ticket=passportTicketFill(a.ticket,b.ticket);
       if(ticket) updates.set(a,ticket);
     }
     const additions = valid.filter(item => {
-      const key = JourneyKeepsakes.idFor(item);
-      if (item.ticket && prior.has(routeKey(item)) && (!item.departure || prior.get(routeKey(item)).some(r=>!r.departure))) return false;
+      const key = ledgerKey(item);
+      if (item.ticket && personalPassenger(item) && prior.get(routeKey(item))?.some(r=>personalPassenger(r)&&(!item.departure||!r.departure))) return false;
       if (known.has(key)) return false;
       known.add(key);
       return true;

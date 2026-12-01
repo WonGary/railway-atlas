@@ -68,7 +68,7 @@ const JourneyKeepsakes = (() => {
     initFootprintMap();
     const kind = $("footprintKind").value;
     const history = readStored(activityKey, []);
-    const records = kind === "travelled" ? state.journeys.filter(item => item.status === kind)
+    const records = kind === "travelled" ? state.journeys.filter(item => item.status === kind && personalPassenger(item))
       : (Array.isArray(history) ? history.filter(item => item.kind === kind) : []);
     const bounds = L.latLngBounds([]), stations = new Set(), trains = new Set(), stamps = new Set();
     let distance = 0, longest = null, missing = 0;

@@ -120,13 +120,13 @@
   // Native versions with ticket fields also accept the Chinese columns.
   function passportCSV(records, doublePoints = false) {
     const cols = ['date','train','from','to','departure','status','note','source',
-      '席别','车厢号','座位号','席位编码','车票属性','票价（元）','计价依据'];
+      '席别','车厢号','座位号','席位编码','车票属性','票价（元）','计价依据','积分项目','乘车人归属','归属依据'];
     const rows = records.filter(candidate).map(r => {
       const kind = r.userKind || r.kind || '', seat = r.seat || '', parsed = seatInfo(seat,kind);
       const f = fare(r,doublePoints), attr = r.attr || '待定';
       const note = [r.type,kind,r.coach && `${r.coach}车`,seat && `席位 ${seat}`,attr !== '待定' && attr,
         f.amount && `${f.amount} 元（${f.why}）`,r.note].filter(Boolean).join('；');
-      return [r.day,r.train,r.from,r.to,'','needsReview',note,'import',kind,r.coach,seat,parsed.code,attr,f.amount,f.why];
+      return [r.day,r.train,r.from,r.to,'','needsReview',note,'import',kind,r.coach,seat,parsed.code,attr,f.amount,f.why,r.type,owner(r),ownerBasis(r)];
     });
     return [cols,...rows].map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
   }

@@ -80,6 +80,37 @@ extension ExperienceStore {
     }
 
     func passengerRoute(_ journey: RailJourney, allowNetwork: Bool = true, retryMissing: Bool = false) async throws -> RailTrackJourney {
+        do {return try await currentPassengerRoute(journey,allowNetwork:allowNetwork,retryMissing:retryMissing)}
+        catch {
+            try Task.checkCancellation()
+            let original=error
+            let dated=try await library.archived.timetables(for:journey)
+            guard dated.count<2 else {throw DataError.invalid("该日期有不同的路路通历史排图，无法确定轨迹")}
+            if let train=dated.first,
+               var r=try? await NationalJourneyPaths.shared.journey(train,from:journey.from,to:journey.to) {
+                r.source.title = "历史排图 · " + train.source.title
+                r.source.note+=" 时刻来自 "+train.source.title+"。按排图重建，非当天实测。"
+                return r
+            }
+            guard let ev=try await historicalPassengerRoutes.evidence(for:journey) else {throw original}
+            let current=library.lulu?.routing, edition=library.lulu?.edition ?? ""
+            let provenanceError: Error
+            do {
+                let primary=try current?.historicalSection(train:ev.table.train,stations:ev.table.stops.map(\.station),
+                                                          kilometres:ev.kilometres,edition:edition)
+                if let found=try await NationalJourneyPaths.shared.historicalJourney(ev,plan:primary) {return found}
+                provenanceError=DataError.invalid("已核对历史时刻，但没有与区间里程相符的连续轨迹")
+            } catch {try Task.checkCancellation();provenanceError=error}
+            if let (plan,versions)=try await library.archived.corroboratedPlan(for:ev,current:current,currentEdition:edition),
+               var found=try await NationalJourneyPaths.shared.historicalJourney(ev,plan:plan) {
+                found.source.note+=" 同号车的经由、站序和里程另经路路通 \(versions.joined(separator:" / ")) 核对。"
+                return found
+            }
+            throw provenanceError
+        }
+    }
+
+    func currentPassengerRoute(_ journey: RailJourney, allowNetwork: Bool, retryMissing: Bool) async throws -> RailTrackJourney {
         let online = allowNetwork && map?.mapMode != .offline
         let train: RailTimetable
         do { train = try timetable(for: journey) }

@@ -22,6 +22,12 @@ enum OnlineUIValidation {
         var observations: [String] = []
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if arguments.contains("--passport-copy-audit") {
+                store.mapMode = .offline
+                await PassportCopyAcceptance.run(store.journeyWorkspace, at: directory)
+                NSApp.terminate(nil)
+                return
+            }
             NSApp.appearance = NSAppearance(named: .aqua)
             try await Task.sleep(for: .seconds(1))
             let window = NSApp.windows.first { $0.contentView != nil && $0.isVisible }

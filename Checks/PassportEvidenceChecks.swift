@@ -17,7 +17,7 @@ enum PassportEvidenceChecks {
         车次：D321
         丙东 → 丁北
         """
-        let rides = PassportEvidence.extract(points, source: .points).rides
+        var rides = PassportEvidence.extract(points, source: .points).rides
         try check(rides.count == 2, "two detail cards")
         try check(rides[0].date == "2025-04-06" && rides[0].from == "甲东" && rides[0].to == "乙南", "service date and labelled stations")
         try check(rides[1].train == "D321" && rides[1].to == "丁北", "second record boundary")
@@ -26,6 +26,8 @@ enum PassportEvidenceChecks {
         let table = PassportEvidence.extract(tsv, source: .points).rides
         try check(table.count == 1 && table[0].duplicateKey == rides[0].duplicateKey && table[0].note.isEmpty, "table/PII")
         try check(PassportEvidence.unique(rides + table).count == 2, "overlapping captures")
+        try check(rides.allSatisfy { $0.passengerOwner == .unknown && !$0.allowsPersonalFootprint }, "unattributed points")
+        for i in rides.indices { rides[i].setPassenger(.mine) } // following fixtures explicitly confirmed by the user
         try check(PassportEvidence.extract("入账日期：2025-04-08 G123 甲东→乙南", source: .points).rides.isEmpty, "account date")
         try check(PassportEvidence.extract("入账日期\n2025-04-08\n车次 G123\n甲东→乙南", source: .points).rides.isEmpty, "OCR split account date")
         let splitDate = PassportEvidence.extract("乘车日期\n2025-04-06\n入账日期\n2025-04-08\n车次 G123\n甲东→乙南", source: .points)
@@ -59,7 +61,7 @@ enum PassportEvidenceChecks {
             let p = PassportSeat.read(raw,seatClass:kind)
             try check(p.code == code && p.label == label,"seat \(raw) / \(kind)")
         }
-        let input = "乘车日期,车次,发站,到站,席别,车厢号,座位号,车票属性,票价（元）,计价依据,核对决定\n2025/4/6,G123,甲东,乙南,硬卧,03,31,学生票,12.5,按积分估价,\n2025/4/7,G123,乙南,丙西,硬座,03,31,,,,排除"
+        let input = "乘车日期,车次,发站,到站,席别,车厢号,座位号,车票属性,票价（元）,计价依据,核对决定,乘车人归属\n2025/4/6,G123,甲东,乙南,硬卧,03,31,学生票,12.5,按积分估价,,本人\n2025/4/7,G123,乙南,丙西,硬座,03,31,,,,排除,本人"
         let exact = PassportEvidence.extract(input,source:.points).rides
         let general = try JourneyImport.csv(input)
         try check(exact.count == 1 && general.count == 1 && exact[0].ticket == general[0].ticket && general[0].date == "2025-04-06","both imports and exclusions")
@@ -75,6 +77,21 @@ enum PassportEvidenceChecks {
         try check(PassportEvidence.ticketUpdates(book:exact,evidence:[other]).isEmpty,"no seat overwrite")
         let restored = try RailJourneyArchive.decode(RailJourneyArchive(journeys:exact).encode()).journeys
         try check(restored == exact,"JSON backup preserves raw ticket")
+        let ledger = "乘车日期,车次,发站,到站,积分项目,座位号,乘车人归属,核对决定,乘车人\n2025-04-06,G123,甲东,乙南,兑换车票,017a,非本人,保留,测试乘客\n2025-04-06,G123,甲东,乙南,兑换车票,017B,本人,保留,虚构姓名\n2025-04-07,G123,甲东,乙南,兑换车票,018A,,,测*"
+        let shares = try JourneyImport.csv(ledger)
+        let structured = PassportEvidence.extract(ledger, source: .points).rides
+        try check(shares.map(\.passengerOwner) == [.other,.mine,.unknown] && structured.map(\.passengerOwner) == shares.map(\.passengerOwner), "all-ledger import separates redemption passengers")
+        let confirmed = shares.map { r in var r = r; r.status = .travelled; return r }
+        try check(confirmed.filter(\.isPersonalTravel).map(\.ticket?.seat) == ["017B"], "gift and unknown never become personal through status")
+        let archive = try RailJourneyArchive(journeys: confirmed).encode()
+        try check(!String(decoding: archive, as: UTF8.self).contains("测试乘客") && !String(decoding:archive,as:UTF8.self).contains("虚构姓名"), "raw names discarded")
+        var legacy = old; legacy.ticket = PassportTicket(); legacy.ticket?.basis = "兑换支出绝对值 ÷ 100；非现金实付"
+        try check(!legacy.isPersonalTravel && legacy.passengerOwner == .unknown, "legacy redemption quarantined without edit")
+        let resolved = PassportEvidence.ownershipUpdates(book: [legacy], evidence: [confirmed[0]])
+        try check(resolved.count == 1 && resolved[0].id == legacy.id && resolved[0].passengerOwner == .other && resolved[0].status == .travelled && resolved[0].ticket?.seat == "", "ownership-only in-place preview")
+        try check(PassportEvidence.ownershipUpdates(book:[legacy],evidence:confirmed).isEmpty, "same route, two riders never auto-resolve")
+        try check(PassportEvidence.ticketUpdates(book: [old], evidence:[confirmed[0]]).isEmpty && PassportEvidence.reconcile(book:[ticket],evidence:[confirmed[0]]).filled == 0, "gift never fills personal seat or station")
+        try check(old.isPersonalTravel && shares[1].status == .needsReview, "existing confirmation preserved and redemption not proof of travel")
         // Construct a v1 database from a fresh synthetic snapshot and migrate only on a successful write.
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:false)
@@ -92,6 +109,9 @@ enum PassportEvidenceChecks {
         let v2 = try RailwayPassportDatabase.replaceJourneys(updates,at:url,expecting:before)
         let reopened = try RailwayPassportDatabase.readJourneys(at:url)
         try check(v2.schemaVersion == 2 && reopened == updates,"v1 to v2 and reopen")
+        try RailwayPassportDatabase.replaceJourneys(confirmed,at:url,expecting:reopened)
+        let reopenedOwners = try RailwayPassportDatabase.readJourneys(at:url)
+        try check(RailwayPassportDatabase.sameJourneys(confirmed,reopenedOwners), "all passenger classes and seat case survive SQLite")
         print("PASS \(count) passport evidence and seat checks")
     }
 }
