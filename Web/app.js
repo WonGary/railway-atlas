@@ -2386,6 +2386,7 @@ function renderPassport() {
         <strong>${escapeHTML(journey.from)} → ${escapeHTML(journey.to)}</strong>
         <span>${escapeHTML(journey.date)} · ${escapeHTML(journey.train || "车次未记")} · ${journeyStatus(journey.status)}</span>
         <span>${escapeHTML(({journey:"沿线旅行",manual:"手动录入",import:"文件导入"})[journey.source] || journey.source || "早期记录")}</span>
+        ${journey.ticket ? `<span>${escapeHTML(passportTicketLabel(journey.ticket))}</span>` : ""}
         ${journey.note ? `<span>${escapeHTML(journey.note)}</span>` : ""}
       </div>
       <div class="record-actions">
@@ -2470,8 +2471,7 @@ function csvEscape(value) {
 }
 
 function exportPassportCSV() {
-  const columns = ["date", "train", "from", "to", "departure", "status", "note", "source"];
-  const lines = [columns.join(","), ...state.journeys.map(item => columns.map(column => csvEscape(item[column])).join(","))];
+  const lines = passportCSVLines(state.journeys);
   downloadFile("railway-atlas-passport.csv", new Blob(["\uFEFF", lines.join("\r\n")], { type: "text/csv;charset=utf-8" }));
 }
 
@@ -2479,11 +2479,12 @@ function parseCSV(text) {
   const rows = [];
   let row = [], field = "", quoted = false;
   const source = text.replace(/^\uFEFF/, "");
+  const delimiter = source.split(/\r?\n/, 1)[0].includes("\t") ? "\t" : ",";
   for (let index = 0; index < source.length; index += 1) {
     const character = source[index];
     if (quoted && character === '"' && source[index + 1] === '"') { field += '"'; index += 1; }
     else if (character === '"') quoted = !quoted;
-    else if (character === "," && !quoted) { row.push(field); field = ""; }
+    else if (character === delimiter && !quoted) { row.push(field); field = ""; }
     else if ((character === "\n" || character === "\r") && !quoted) {
       if (character === "\r" && source[index + 1] === "\n") index += 1;
       row.push(field); rows.push(row); row = []; field = "";
@@ -2491,9 +2492,42 @@ function parseCSV(text) {
   }
   if (field || row.length) { row.push(field); rows.push(row); }
   const headers = (rows.shift() || []).map(value => value.trim());
+  if (quoted || new Set(headers).size !== headers.length || rows.some(values => values.some(Boolean) && values.length !== headers.length))
+    throw Error("CSV 引号或列数有误，请检查原文件。");
   return rows.filter(values => values.some(Boolean)).map(values => Object.fromEntries(headers.map((header, index) => [header, values[index] || ""])));
 }
 
+const passportTicketFields = {
+  seatClass:["席别","seatClass","seatclass"], coach:["车厢号","车厢","coach"],
+  seat:["座位号","铺位","seat","席位编码","seatcode"], attribute:["车票属性","票种","tickettype","attribute"],
+  fare:["票价（元）","票价(元)","票价","fare"], basis:["计价依据","farebasis","basis"]
+};
+function readPassportTicket(row) {
+  const pick = keys => keys.map(k=>row[k]).find(v=>(typeof v==="string" || typeof v==="number") && String(v).trim()!=="");
+  const ticket = Object.fromEntries(Object.entries(passportTicketFields).map(([key, names]) =>
+    [key,String(pick(names) ?? "").trim()]));
+  if (Object.entries(ticket).some(([k,v])=>v.length>(k==="basis"?250:100))) throw Error("票面字段过长");
+  return Object.values(ticket).some(Boolean) ? ticket : undefined;
+}
+function passportTicketLabel(t) {
+  return [t.seatClass,t.coach && `${t.coach}车`,t.seat,t.attribute,t.fare && `${t.fare} 元`,t.basis].filter(Boolean).join(" · ");
+}
+function passportCSVLines(rides) {
+  const fields = ["date","train","from","to","departure","status","note","source"];
+  const keys = Object.keys(passportTicketFields);
+  return [[...fields,...keys.map(k=>passportTicketFields[k][0])].join(","),
+    ...rides.map(r=>[...fields.map(k=>r[k]),...keys.map(k=>r.ticket?.[k])].map(csvEscape).join(","))];
+}
+function passportTicketFill(old, fresh) {
+  if (!fresh) return;
+  const next = {...Object.fromEntries(Object.keys(passportTicketFields).map(k=>[k,""])),...old};
+  const norm = v=>String(v||"").normalize("NFKC").trim().replace(/^0+(?=\d)/,"");
+  if (["coach","seatClass","seat"].some(k=>next[k] && fresh[k] && norm(next[k])!==norm(fresh[k]))) return;
+  for (const k of ["coach","seatClass","seat","attribute"]) if (!next[k] || (k==="attribute" && next[k]==="待定")) next[k]=fresh[k] || next[k];
+  if (!next.fare && fresh.fare) { next.fare=fresh.fare; next.basis=fresh.basis; }
+  if (!next.basis && next.fare===fresh.fare) next.basis=fresh.basis;
+  return Object.keys(next).some(k=>next[k] !== (old?.[k] || "")) ? next : undefined;
+}
 async function importPassportFile(event) {
   const file = event.target.files?.[0];
   event.target.value = "";
@@ -2504,29 +2538,49 @@ async function importPassportFile(event) {
     const imported = file.name.toLowerCase().endsWith(".csv")
       ? parseCSV(text)
       : (() => { const value = JSON.parse(text); return Array.isArray(value) ? value : value.journeys || []; })();
-    const valid = imported.filter(item => item && item.from && item.to).map(item => ({
-      id: item.id || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      date: String(item.date || ""),
-      train: String(item.train || ""),
-      from: String(item.from),
-      to: String(item.to),
-      departure: String(item.departure || ""),
+    if (!Array.isArray(imported) || imported.length>10000) throw Error("文件记录数无效");
+    const valid = imported.filter(item => item && item["核对决定"]!=="排除" && item["归属标记"]!=="非本人").map(item => ({
+      id: item.id || globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      date: String(item.date || item["乘车日期"] || item["日期"] || "").trim()
+        .replace(/^(\d{4})[-年/](\d{1,2})[-月/](\d{1,2})日?$/,(_,y,m,d)=>`${y}-${m.padStart(2,"0")}-${d.padStart(2,"0")}`),
+      train: String(item.train || item["车次"] || "").trim(),
+      from: String(item.from || item["出发站"] || item["发站"] || "").trim(),
+      to: String(item.to || item["到达站"] || item["到站"] || "").trim(),
+      departure: String(item.departure || item["发车时间"] || "").trim(),
       status: ["travelled", "cancelled", "needsReview"].includes(item.status) ? item.status : "needsReview",
-      note: String(item.note || ""),
+      note: String(item.note || item["备注"] || item["人工备注"] || ""),
+      ticket: readPassportTicket(item.ticket || item),
       source: ["manual","import","journey"].includes(item.source) ? item.source : "import"
-    }));
+    })).filter(item=>item.from && item.to);
     const known = new Set(state.journeys.map(JourneyKeepsakes.idFor));
+    const group = (rows,key) => { const map=new Map(); for(const r of rows){const k=key(r);if(!map.has(k))map.set(k,[]);map.get(k).push(r);}return map;};
+    const routeKey = r=>JSON.stringify([r.date,(r.train||"").toUpperCase(),r.from,r.to]);
+    const prior=group(state.journeys,routeKey), incoming=group(valid,routeKey), updates=new Map();
+    for(const [key,rows] of incoming) {
+      const matches=prior.get(key);
+      if(rows.length!==1 || matches?.length!==1) continue;
+      const [a]=matches,[b]=rows;
+      if(!b.train || !b.date || (a.departure && b.departure && a.departure!==b.departure)) continue;
+      const ticket=passportTicketFill(a.ticket,b.ticket);
+      if(ticket) updates.set(a,ticket);
+    }
     const additions = valid.filter(item => {
       const key = JourneyKeepsakes.idFor(item);
+      if (item.ticket && prior.has(routeKey(item)) && (!item.departure || prior.get(routeKey(item)).some(r=>!r.departure))) return false;
       if (known.has(key)) return false;
       known.add(key);
       return true;
     });
-    const journeys = [...additions, ...state.journeys];
+    let apply=false;
+    if (updates.size) {
+      const list=[...updates].slice(0,6).map(([r,t])=>`${r.date} ${r.train} ${r.from}→${r.to}：${passportTicketLabel(t)}`).join("\n");
+      apply=globalThis.confirm(`给 ${updates.size} 条已有行程补票面信息？只填空白字段，保留原记录和乘坐状态。\n${list}`);
+    }
+    const journeys = [...additions, ...state.journeys.map(r=>apply && updates.has(r) ? {...r,ticket:updates.get(r)} : r)];
     if (!writeStored(STORAGE.passport, journeys)) return;
     state.journeys = journeys;
     renderPassport();
-    showToast(`已导入 ${additions.length} 条新记录。`);
+    showToast(`已导入 ${additions.length} 条新记录${apply ? `，补全 ${updates.size} 条已有行程` : ""}。`);
   } catch {
     showToast("文件格式无法识别，请检查 JSON 或 CSV 内容。");
   }
@@ -2568,6 +2622,17 @@ async function passengerSection({train,date,from,to,timetable,departure}) {
 function fillPostcard(journey,timetable) {
   cardContext={timetable,departure:journey.departure,train:journey.train,from:journey.from,date:journey.date};
   for (const field of ["From","To","Train","Date"]) $("postcard"+field).value=journey[field.toLowerCase()]||"";
+  if (journey.ticket) {
+    const t=journey.ticket;
+    $("postcardPrice").value=t.fare || "";
+    for(const [id,value] of [["postcardSeatClass",t.seatClass],["postcardCar",t.coach],["postcardSeat",t.seat]]) {
+      const select=$(id), custom=$(id+"Other");
+      const found=Array.from(select.options).find(o=>o.value===value);
+      select.value=found ? found.value : value ? "__other" : "";
+      select.dispatchEvent(new Event("change"));
+      custom.value=found ? "" : value || "";
+    }
+  }
   RailwayTicketFace.syncNumbers();
   postcardRouteSource="auto";
   $("postcardRoute").value=routeDescription(timetable);
