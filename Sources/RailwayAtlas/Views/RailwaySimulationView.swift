@@ -13,6 +13,7 @@ struct RailwaySimulationView: View {
     @State private var preparing = false
     @State private var retry = 0
     @State private var retryTrainID = ""
+    @State private var inspectionRevision = 0
     private var timetable: RailTimetable? { model.timetables.first { $0.id == selectedID } ?? model.timetables.first }
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -57,7 +58,7 @@ struct RailwaySimulationView: View {
                         else { Button("用沿线瓦片补查轨迹", systemImage: "arrow.clockwise") { retryTrainID=timetable.id; retry += 1 } }
                     }
                 }.padding(20).background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 14))
-                JourneyInspectorPanel(table: timetable).id(timetable.id)
+                JourneyInspectorPanel(table: timetable, revision: inspectionRevision).id(timetable.id)
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
                         Text("经停站").frame(maxWidth: .infinity, alignment: .leading)
@@ -93,6 +94,7 @@ struct RailwaySimulationView: View {
             } catch {
                 if !Task.isCancelled { self.error = error.localizedDescription; preparing = false }
             }
+            if !Task.isCancelled && retryTrainID == timetable.id { inspectionRevision += 1 }
         }
         .onAppear { if selectedID.isEmpty { selectedID = model.selectedTrainID.isEmpty ? timetable?.id ?? "" : model.selectedTrainID } }
         .onChange(of: selectedID) { old, id in

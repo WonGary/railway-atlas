@@ -84,6 +84,12 @@ const RailPaths = (() => {
   function outsideSection(legs, from, to) {
     return legs.filter((part, i) => (i < from || i >= to) && part?.length >= 2);
   }
+  function sectionPlan(plan, from, to) {
+    const first = plan?.stopIndices?.[from], last = plan?.stopIndices?.[to];
+    if (!plan?.nodes?.[first] || !plan.nodes[last] || !Array.isArray(plan.edges)) return null;
+    return {...plan,nodes:plan.nodes.slice(first,last+1).map(n=>({...n,kilometre:n.kilometre-plan.nodes[first].kilometre})),
+      edges:plan.edges.slice(first,last),stopIndices:plan.stopIndices.slice(from,to+1).map(i=>i-first)};
+  }
   function routingKey(plan) {
     if (!Array.isArray(plan?.nodes) || plan.nodes.length<2 || !Array.isArray(plan.edges) ||
         plan.edges.length!==plan.nodes.length-1 || !plan.nodes.every(n=>n?.station && Number.isFinite(n.kilometre))) return null;
@@ -152,7 +158,7 @@ const RailPaths = (() => {
         catch { return []; }
       }),
       legs,stopCoordinates:sectionNames.map((_,i)=>legs[i]?.[0] || legs[i-1]?.at(-1) || null),
-      geometryAvailable:!gaps.length, gaps, routing:from||to ? null : routing,
+      geometryAvailable:!gaps.length, gaps, routing:from||to ? sectionPlan(routing,a,b) : routing,
       source:{title:"全国铁路车次径路 · "+meta.edition,note:"China Railway GTFS · Jeremy Gao / © OpenStreetMap contributors"},
       geometryKinds:row.k.slice(a,b), indexed:true};
   }
@@ -189,10 +195,10 @@ const RailPaths = (() => {
     const legs=full.slice(a,b),selected=calls.slice(a,b+1),gaps=gapsFor(selected,legs);
     return {...national,id:national?.id??query.id??`routed:${query.train}:${origin}`,train:query.train,serviceDate:origin,
       stops:selected,legs,gaps,geometryAvailable:!gaps.length,indexed:true,
-      routing:(from||to) ? null : routing,referenceLegs:outsideSection(full,a,b),
+      routing:(from||to) ? sectionPlan(routing,a,b) : routing,referenceLegs:outsideSection(full,a,b),
       stopCoordinates:selected.map((_,i)=>legs[i]?.[0]??legs[i-1]?.at(-1)??null),
       geometryKinds:full.map((p,i)=>existing[i]?.length ? seed.geometryKinds[i] : p.length ? 4 : 0).slice(a,b),
       source:national?.source??{title:"路路通经由 · 随包线路几何",note:"China Railway GTFS · Jeremy Gao / © OpenStreetMap contributors"}};
   }
-  return {find,decode,gapsFor,sameRouting,outsideSection};
+  return {find,decode,gapsFor,sameRouting,outsideSection,sectionPlan};
 })();

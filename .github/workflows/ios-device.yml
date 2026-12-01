@@ -43,6 +43,8 @@ jobs:
           cmp "$app/games/outlines.json" Web/games/outlines.json
           cmp "$app/station-directory/national.js" Web/station-directory/national.js
           diff -qr "$app/station-directory/paths" Web/station-directory/paths
+          cmp "$app/station-directory/section-router.js" Web/station-directory/section-router.js
+          diff -qr "$app/station-directory/sections" Web/station-directory/sections
           codesign --verify --deep --strict "$app"
           find "$app" -name 'metro-snapshot-beijing.json' | grep -q .
           mkdir -p out

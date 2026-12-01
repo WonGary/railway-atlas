@@ -2514,6 +2514,10 @@ async function importPassportFile(event) {
 let cardRequest=0, cardRoute=null, cardContext=null, postcardRouteSource="auto";
 async function passengerSection({train,date,from,to,timetable,departure}) {
   if (!train || !date || !from || !to) throw Error("请补全车次、乘车日期和上下车站。");
+  if (!timetable?.routing && !timetable?.trip) {
+    await RailLibrary.restore().catch(()=>{});
+    timetable = RailLibrary.boardedTimetable({train:train.trim().toUpperCase(),date,from,to,departure},timetable);
+  }
   const names=RailLibrary.trainNames(train.trim().toUpperCase()), candidates=[];
   for (const route of state.routes) {
     if (!RailLibrary.trainNames(route.train).some(n=>names.includes(n))) continue;
@@ -2531,7 +2535,7 @@ async function passengerSection({train,date,from,to,timetable,departure}) {
         const legs=route.legs.slice(a,b), stops=route.stops.slice(a,b+1);
         if (RailPaths.gapsFor(stops,legs).length) return;
         candidates.push({...route,legs,stops,referenceLegs:RailPaths.outsideSection(route.legs,a,b),stopCoordinates:route.stopCoordinates.slice(a,b+1),
-          geometryKinds:route.geometryKinds?.slice(a,b),gaps:[],geometryAvailable:true,routing:null});
+          geometryKinds:route.geometryKinds?.slice(a,b),gaps:[],geometryAvailable:true,routing:RailPaths.sectionPlan(route.routing,a,b)});
       });
     });
   }

@@ -1,6 +1,6 @@
 // The native library stays in this browser. Only the selected service becomes a map route.
 const RailLibrary = (() => {
-  let current, database;
+  let current, database, restoring;
   const civil = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
 
   function index(archive) {
@@ -66,7 +66,7 @@ const RailLibrary = (() => {
       tx.onabort = tx.onerror = () => reject(tx.error);
     });
   }
-  async function restore() {
+  async function loadStored() {
     const db = await storage();
     const archive = await new Promise((resolve, reject) => {
       const request = db.transaction("library").objectStore("library").get("active");
@@ -74,6 +74,10 @@ const RailLibrary = (() => {
       request.onerror = () => reject(request.error);
     });
     if (archive && !current) current = index(archive);
+  }
+  function restore() {
+    if (current) return Promise.resolve();
+    return restoring ??= loadStored().catch(error => { restoring = null; throw error; });
   }
   async function install(file) {
     let archive;
@@ -104,6 +108,27 @@ const RailLibrary = (() => {
     return { ...row, routing: row.routing || plan(row), id: `library:${row.id}:${date}`, serviceDate: date, source: row.source || {
       title: `本机时刻库 · ${current.edition}`, note: `排图有效期 ${row.validFrom} 至 ${row.validThrough}。${row.flags && (row.flags[2] || row.flags[4] || row.flags[0]>=48) ? "含条件开行标记。" : ""}实际开行请核对 12306。`
     } };
+  }
+  function boardedTimetable({train,date,from,to,departure}, hint) {
+    if (!current || hint?.routing || hint?.trip) return hint;
+    const rows = new Set(trainNames(train).flatMap(number => current.servicesByTrain.get(number) || []));
+    const matches = [];
+    for (const row of rows) {
+      if (hint && (hint.stops.length !== row.stops.length || !row.stops.every((s,i) => {
+        const call = hint.stops[i];
+        return s.station === (call.station ?? call.name) && (s.arrival ?? null) === (call.arrival ?? null)
+          && (s.departure ?? null) === (call.departure ?? null);
+      }))) continue;
+      for (const [i,stop] of row.stops.entries()) {
+        if (stop.station !== from || !Number.isInteger(stop.departure) ||
+            (departure && parseMinutes(departure) !== stop.departure % 1440)) continue;
+        const origin = StationCatalog.day(date,-Math.floor(stop.departure / 1440));
+        if (!runsOn(row,origin) || (hint && hint.serviceDate !== origin)) continue;
+        for (let j=i+1; j<row.stops.length; j++) if (row.stops[j].station === to) matches.push({row,origin});
+      }
+    }
+    if (matches.length > 1) throw Error("本机车次有多个匹配区间，请从时刻库选定排图和上下车站。");
+    return matches.length ? timetable(matches[0].row,matches[0].origin) : hint;
   }
   function plan(row, library = current) {
     if (!library) return null;
@@ -161,5 +186,5 @@ const RailLibrary = (() => {
     }
     throw Error("未连接到本机 App。可以导入官网 APK 或本机的 lulutong.json。");
   }
-  return { index, install, restore, search, runsOn, timetable, plan, trainNames, fromMac, get current() { return current; } };
+  return { index, install, restore, search, runsOn, timetable, boardedTimetable, plan, trainNames, fromMac, get current() { return current; } };
 })();

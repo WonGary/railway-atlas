@@ -37,6 +37,8 @@ struct JourneyInspectorPanel: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
     let table: RailTimetable
+    private let revision: Int
+    private struct Request: Equatable { let table: RailTimetable; let revision: Int }
     @State private var report: JourneyInspection?
     @State private var reportError: String?
     @State private var rowID: Int?
@@ -58,8 +60,9 @@ struct JourneyInspectorPanel: View {
         let geometry: JourneyTrackComparison
     }
 
-    init(table: RailTimetable) {
+    init(table: RailTimetable, revision: Int = 0) {
         self.table = table
+        self.revision = revision
         _secondDate = State(initialValue: table.serviceDate)
     }
 
@@ -103,7 +106,7 @@ struct JourneyInspectorPanel: View {
             } else if let reportError { Text(reportError).foregroundStyle(.orange) }
             else { ProgressView("正在读取逐段轨迹…").controlSize(.small) }
         }
-        .task(id: table) {
+        .task(id: Request(table: table, revision: revision)) {
             report = nil; reportError = nil
             do {
                 let loaded = try await model.inspectJourney(table)

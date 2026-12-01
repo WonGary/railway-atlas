@@ -43,6 +43,8 @@ jobs:
           "$tools/aapt" dump badging "$apk" | head -n 12
           "$tools/zipalign" -c 4 "$apk"
           unzip -p "$apk" assets/index.html | cmp Web/index.html -
+          unzip -p "$apk" assets/station-directory/section-router.js | cmp Web/station-directory/section-router.js -
+          unzip -p "$apk" assets/station-directory/sections/index.json | cmp Web/station-directory/sections/index.json -
           unzip -p "$apk" assets/data/station-layouts.json | cmp Sources/RailwayAtlas/Resources/station-layouts.json -
           unzip -p "$apk" assets/data/station-layouts.js | cmp Sources/RailwayAtlas/Resources/station-layouts.js -
           unzip -p "$apk" assets/data/world-stations/index.json | cmp Web/data/world-stations/index.json -

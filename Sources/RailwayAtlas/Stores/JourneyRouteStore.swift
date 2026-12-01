@@ -9,14 +9,14 @@ extension ExperienceStore {
         if input.routing == nil, input.routingIssue == nil, let known = trackJourneys.first(where: {
             $0.train == input.train && $0.serviceDate == input.serviceDate && $0.stations == input.stops.map(\.station)
         }) { try known.validate(for: input); return known }
+        let timetable = try await routedTimetable(input, allowNetwork: online && retryMissing)
         do {
-            if let result = try await NationalJourneyPaths.shared.journey(input) { return result }
+            if let result = try await NationalJourneyPaths.shared.journey(timetable) { return result }
         } catch {
             try Task.checkCancellation()
-            if let saved = await routeRepository.savedRoute(input) { return saved }
+            if let saved = await routeRepository.savedRoute(timetable) { return saved }
             if !retryMissing { throw error }
         }
-        let timetable = try await routedTimetable(input, allowNetwork: online && retryMissing)
         if !retryMissing {
             if let saved = await routeRepository.savedRoute(timetable) { return saved }
             throw DataError.invalid("这份时刻表还没有连续轨迹。可用「重新匹配」从地图补查。")
@@ -28,12 +28,19 @@ extension ExperienceStore {
 
     func routedTimetable(_ input: RailTimetable, allowNetwork: Bool) async throws -> RailTimetable {
         var timetable = input
-        if timetable.routing == nil {
+        if timetable.routing == nil, timetable.routingIssue == nil, !timetable.id.hasPrefix("national:") {
             if library.lulu?.routing == nil, library.lulu != nil, allowNetwork { await library.synchronizeLulu() }
-            if let lulu = library.lulu, let service = lulu.services.first(where: {
-                $0.train == input.train && $0.validFrom <= input.serviceDate && input.serviceDate <= $0.validThrough
-                    && $0.stops == input.stops
-            }) { timetable = try lulu.timetable(service, on: input.serviceDate) }
+            if let lulu = library.lulu {
+                let variants = lulu.services.filter {
+                    $0.train == input.train && $0.validFrom <= input.serviceDate && input.serviceDate <= $0.validThrough
+                        && $0.stops == input.stops
+                }
+                if variants.count == 1 {
+                    let enriched = try lulu.timetable(variants[0], on: input.serviceDate)
+                    timetable.routing = enriched.routing
+                    timetable.routingIssue = enriched.routingIssue
+                }
+            }
         }
         try Task.checkCancellation()
         return timetable
@@ -90,8 +97,9 @@ extension ExperienceStore {
             slice.serviceDate = section.serviceDate
             return slice
         }
+        let routed = try await routedTimetable(train, allowNetwork: online && retryMissing)
         do {
-            var full = train
+            var full = routed
             // A game can supply an already sliced public timetable. Verify its original trip
             // and stop times before resolving a narrower passenger interval.
             if train.id.hasPrefix("national:"), let cut = train.id.range(of: "/section/"),
@@ -104,11 +112,10 @@ extension ExperienceStore {
             if let result = try await NationalJourneyPaths.shared.journey(full,from:journey.from,to:journey.to) { return result }
         } catch {
             try Task.checkCancellation()
-            if let section = try? train.passengerSection(from:journey.from,to:journey.to),
-               let saved = await cachedPassengerRoute(section, full: train) { return saved }
+            if let section = try? routed.passengerSection(from:journey.from,to:journey.to),
+               let saved = await cachedPassengerRoute(section, full: routed) { return saved }
             if !retryMissing { throw error }
         }
-        let routed = try await routedTimetable(train, allowNetwork: online && retryMissing)
         let section = try routed.passengerSection(from: journey.from, to: journey.to)
         if let saved = await cachedPassengerRoute(section, full: routed) { return saved }
         if !retryMissing {

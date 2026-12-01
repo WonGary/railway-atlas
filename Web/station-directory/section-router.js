@@ -52,10 +52,9 @@ const RailSectionRouter = (() => {
           if (points.length<2) continue;
           if (dir<0) points.reverse();
           const length=points.slice(1).reduce((s,p,v)=>s+metres(points[v],p),0);
-          const expected=(plan.nodes[j].kilometre-plan.nodes[i].kilometre)*1000;
-          // Tariff marks can jump within one physical line. The stricter length
-          // test applies between passenger stops AND at every line change below.
-          if (expected<=0 || Math.abs(length-expected)>Math.max(2500,expected*.45)) continue;
+          // Tariff marks for the same intermediate station differ between editions.
+          // Check distance between passenger stops and junctions in fill().
+          if (!Number.isFinite(length) || length <= 0) continue;
           jumps[i].push({j,points,length});
         }
       }
