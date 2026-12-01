@@ -195,8 +195,11 @@ const RailPaths = (() => {
     const meta=(sameEdition && hosted.sections?.version===1) ? hosted.sections : await read("../sections/index.json");
     if (meta.version!==1) throw Error("请更新线路分段图集。");
     const files=RailSectionRouter.lineFiles(routing,meta.files);
-    const buckets=Object.fromEntries(await Promise.all([...new Set(Object.values(files).map(v=>v.file))]
-      .map(async f=>[f,await read("../sections/"+f).catch(()=>({}))])));
+    const filenames = new Set(Object.values(files).map(entry => entry.file));
+    const buckets = Object.fromEntries(await Promise.all(Array.from(filenames, async file => {
+      const embedded = sameEdition ? hosted.buckets?.[file] : null;
+      return [file, embedded ?? await read("../sections/" + file).catch(() => ({}))];
+    })));
     const full=RailSectionRouter.complete(routing,names,files,buckets,decode,existing);
     const legs=full.slice(a,b),selected=calls.slice(a,b+1),gaps=gapsFor(selected,legs);
     return {...national,id:national?.id??query.id??`routed:${query.train}:${origin}`,train:query.train,serviceDate:origin,

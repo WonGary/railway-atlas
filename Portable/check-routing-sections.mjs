@@ -6,8 +6,12 @@ import vm from "node:vm";
 const root = new URL("../Web/",import.meta.url);
 const read = name => readFileSync(new URL(name,root),"utf8");
 const context = vm.createContext({URL,document:{baseURI:root.href}});
-for (const file of ["national.js","section-router.js","paths.js"])
-  vm.runInContext(read("station-directory/"+file),context);
+vm.runInContext(read("library.js"), context);
+vm.runInContext(read("station-directory/national.js"), context);
+const manifest = process.argv[2] ? readFileSync(process.argv[2], "utf8") : read("station-directory/paths/manifest.js");
+vm.runInContext(manifest, context);
+for (const file of ["section-router.js", "paths.js"])
+  vm.runInContext(read("station-directory/" + file), context);
 const {atlasRailDirectory:directory} = context;
 const router = vm.runInContext("RailSectionRouter",context);
 const paths = vm.runInContext("RailPaths",context);
@@ -52,4 +56,17 @@ assert.equal(complete(files,seeds)[1],seeds[1]);
 const partial = complete(Object.fromEntries(Object.entries(files).filter(([name])=>name!=="徐兰高速线")));
 assert.deepEqual(Array.from(partial,p=>p.length>1),[true,true,true,false,true,true]);
 assert.equal(paths.sectionPlan(plan,4,6).nodes.at(-1).kilometre,274);
+if (context.atlasHostedRouting) {
+  const requests = [];
+  context.fetch = async url => {
+    requests.push(String(url));
+    throw Error("Network disabled for the hosted routing check");
+  };
+  const times = [[null,1168], [1252,1256], [1299,1301], [1376,1389], [1758,1760], [1815,1817], [1847,null]];
+  const stops = stations.map((station, i) => ({station, arrival: times[i][0], departure: times[i][1]}));
+  const route = await paths.find({train: "D996", date: "2026-11-26", stops, routing: plan});
+  assert.deepEqual(requests, []);
+  assert.equal(route.geometryAvailable, true);
+  assert.deepEqual(route.legs, legs);
+}
 console.log("D996: 6 continuous intervals via 郑州东; boarding slice, retained geometry and missing-line recovery passed.");
