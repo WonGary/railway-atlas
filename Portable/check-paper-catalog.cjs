@@ -91,12 +91,16 @@ withBrowser(async ({browser,url}) => {
       return {
         loaded:Array.from(document.fonts, f => f.status === "loaded" ? f.family : "").filter(Boolean),
         year:width("2026","body","year"), train:width("7777","train",""),
-        time:width("7777","body","time"), fare:width("7777","body","fare")
+        time:width("7777","body","time"), clock:width("07:17","body","time"), fare:width("7777","body","fare"),
+        trainCode:width("7777","train","trainCode")
       };
     });
     for (const family of ["AtlasTicketSong","AtlasTicketHei"]) assert.ok(typography.loaded.includes(family),family);
     assert.equal(typography.year,180); assert.equal(typography.train,200);
-    assert.ok(typography.time < typography.year && typography.fare > typography.year);
+    // At 100 px/em: 45 px body digits, 50 px service digits, a 24 px time colon.
+    // Assert the measured advances, including each of the actual inter-glyph gaps.
+    for (const [field,want] of Object.entries({time:190.5,clock:218,fare:192.849,trainCode:211.4}))
+      assert.ok(Math.abs(typography[field]-want)<0.01,`${field}: measured ${typography[field]}, expected ${want}`);
     await search("ＹＷ","硬卧");
     await id("postcardSeat").selectOption("03中铺");
     assert.ok((await payload()).includes("席位：03中铺"));
