@@ -145,6 +145,13 @@
               <button id="exportPassportCSV" class="text-button">导出 CSV</button>
               <label class="file-button">导入记录<input id="importPassport" type="file" accept=".json,.csv,application/json,text/csv"></label>
             </div>
+            <details id="passportPointsHelp">
+              <summary>用 12306 积分助手导入（桌面 Edge）</summary>
+              <p class="panel-note">在电脑 Edge 安装扩展，登录 12306 官网并亲自展开积分明细。点「导出护照导入文件」，再用上面的「导入记录」选 CSV。手机也可以接收并导入这份文件。</p>
+              <p class="panel-note"><strong>座位号、铺位不能自动填写。</strong>可对照手机 12306 手填，也可留空；有填写的票面信息会保存在网页版的行程备注里。</p>
+              <p><a href="https://github.com/WonGary/railway-atlas/releases/download/points-helper-v1.4.0/railway-passport-points-1.4.0.zip" target="_blank" rel="noopener noreferrer">下载 Edge 扩展 ZIP</a> ·
+                <a href="https://github.com/WonGary/railway-atlas/tree/main/BrowserExtensions/12306-points" target="_blank" rel="noopener noreferrer">安装和使用说明</a></p>
+            </details>
             <div id="passportSummary" class="passport-summary"></div>
             <details id="footprintPanel">
               <summary>我的足迹与护照章</summary>

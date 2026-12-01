@@ -6,6 +6,8 @@ on:
     paths:
       - "Web/**"
       - "Portable/verify.mjs"
+      - "BrowserExtensions/12306-points/**"
+      - "Portable/check-points-extension.mjs"
       - "Portable/check-track.mjs"
       - "Scripts/build-hosted-routing.cjs"
       - ".github/workflows/pages.yml"
@@ -25,6 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check Edge helper and passport import with offline fixtures
+        run: node Portable/check-points-extension.mjs
       - run: test ! -e Web/station-directory/card-contours.json
       - run: node Scripts/build-hosted-routing.cjs
       - run: node Portable/verify.mjs

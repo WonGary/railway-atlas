@@ -125,6 +125,15 @@ struct RailwayPassportView: View {
                 metric("\(passport.pendingCount)", label: "待核对")
             }
             PassportFootprintPanel(rides: passport.travelled, activity: model.passportActivity, library: model.library)
+            DisclosureGroup("用 12306 积分助手导入（桌面 Edge）") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("在电脑 Edge 安装扩展，在 12306 官网上展开自己的积分明细。点「导出护照导入文件」，再用这里的「导入票据」选 CSV。手机也可以接收并导入这份文件。")
+                    Text("座位号、铺位不能自动填写。可对照手机 12306 手填，也可留空。")
+                        .fontWeight(.medium)
+                    Link("下载 Edge 扩展 ZIP", destination: URL(string: "https://github.com/WonGary/railway-atlas/releases/download/points-helper-v1.4.0/railway-passport-points-1.4.0.zip")!)
+                    Link("安装和使用说明", destination: URL(string: "https://github.com/WonGary/railway-atlas/tree/main/BrowserExtensions/12306-points")!)
+                }.font(.callout).padding(.top, 6)
+            }.accessibilityIdentifier("passport-points-helper")
             ViewThatFits {
                 HStack { actions }
                 VStack(alignment: .leading, spacing: 8) { actions }

@@ -1,0 +1,51 @@
+// Offline fixtures only. Exercise the actual Web CSV importer and export code.
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+const read = p => readFile(new URL('../'+p,import.meta.url),'utf8');
+const ext='BrowserExtensions/12306-points/';
+const manifest=JSON.parse(await read(ext+'manifest.json'));
+assert.deepEqual(manifest.permissions,['activeTab','scripting']);assert(!manifest.host_permissions && !manifest.content_scripts);
+const ctx=vm.createContext({});vm.runInContext(await read(ext+'ledger.js'),ctx);
+const L=ctx.RailwayPassportPoints;
+const base={day:'2025-01-02',train:'G123',from:'甲东',to:'乙南',type:'乘车积分',
+  kind:'二等座',coach:'03',attr:'全价票',rawPoints:'125',partCount:1,partIndex:0,ownerMark:'本人',seat:'017a'};
+const counts=[];
+const tabctx=vm.createContext({URL,chrome:{action:{onClicked:{addListener(fn){tabctx.run=fn;}},
+  async setBadgeText(){},async setTitle(){}},scripting:{async executeScript(a){counts.push(a);}}}});
+vm.runInContext(await read(ext+'background.js'),tabctx);
+for(const url of ['https://example.invalid/tlcx/jfinformation.html','https://cx.12306.cn.example.invalid/tlcx/jfinformation.html',
+  'https://cx.12306.cn/tlcx/memberApp.html','http://cx.12306.cn/tlcx/jfinformation.html']) await tabctx.run({id:1,url});
+assert.equal(counts.length,0);await tabctx.run({id:2,url:'https://cx.12306.cn/tlcx/jfinformation.html'});
+assert.equal(counts.length,1);assert.deepEqual(Array.from(counts[0].files),['ledger.js','panel.js']);
+const panel=await read(ext+'panel.js');
+assert(!/\b(?:fetch|XMLHttpRequest|sendBeacon|WebSocket|localStorage|indexedDB)\b|document\.cookie/u.test(panel));
+assert.equal((panel.match(/\b(?:[a-zA-Z_$]+)\.click\(\)/gu)||[]).sort().join(','),'a.click(),old.click()');
+assert.equal(L.fare(base).amount,'');assert.equal(L.fare(base,true).amount,'12.5');
+assert.equal(L.fare({...base,attr:'学生票'},true).amount,'25.0');
+assert.equal(L.fare({...base,partCount:2},true).amount,'');
+assert.equal(L.fare({...base,type:'兑换车票',rawPoints:-2350}).amount,'23.5');
+assert.equal(L.fare({...base,manual:'0'}).amount,'0.0');assert.equal(L.seatInfo('3下铺','硬卧').code,'0031');
+const sleeper={...base,train:'K12',seat:'3下铺',kind:'硬卧',manual:'86.5',note:'有"引号",有逗号\n有换行'};
+const emptySeat={...base,train:'G125',seat:'',note:''};
+const input=[base,sleeper,emptySeat,{...base,ownerMark:'非本人',decision:'保留'},
+  {...base,ownerMark:'待核对'},{...base,decision:'排除'},{...base,to:''},{...base,decision:'待核对'},
+  {...base,type:'兑换车票'},{...base,type:'积分过期',decision:'保留'}];
+const text=L.passportCSV(input,true);
+const app=await read('Web/app.js'),start=app.indexOf('function parseCSV('),end=app.indexOf('\nlet cardRequest',start);
+assert(start>0&&end>start);
+const saved=vm.createContext({state:{journeys:[]},JourneyKeepsakes:{idFor:r=>[r.date,r.train,r.from,r.to,r.departure].join('|')},
+  STORAGE:{passport:'test'},writeStored:()=>true,renderPassport:()=>{},showToast:()=>{}});
+vm.runInContext(app.slice(start,end)+';this.parse=parseCSV;this.ingest=importPassportFile;',saved);
+const rows=saved.parse(text);assert.equal(rows.length,3);assert.equal(rows[0]['席位编码'],'017a');
+assert.equal(rows[1]['席位编码'],'0031');assert.equal(rows[1]['票价（元）'],'86.5');assert.equal(rows[2]['座位号'],'');
+assert(rows.every(r=>r.status==='needsReview'));assert(rows[1].note.includes(sleeper.note));
+assert(rows[0].note.includes('017a')&&rows[0].note.includes('12.5 元'));
+const f={target:{value:'fixture',files:[{name:'synthetic.csv',size:text.length,text:async()=>'\uFEFF'+text}]}};
+await saved.ingest(f);await saved.ingest(f);assert.equal(saved.state.journeys.length,3);
+assert.equal(saved.state.journeys[0].note,rows[0].note);
+const other={...base,seat:'',ownerMatch:'本人',ownerMark:''};assert.equal(L.merge([other],L.csv([base])).rows,1);assert.equal(other.seat,'017a');
+const links=await Promise.all(['Web/index.html','Sources/RailwayAtlas/Views/RailwayPassportView.swift',ext+'README.md'].map(read));
+for(const item of links){assert(item.includes(`/download/points-helper-v${manifest.version}/railway-passport-points-${manifest.version}.zip`));
+  assert(item.includes('不能自动填写'));assert(item.includes('导出护照导入文件'));}
+console.log('OK: restricted origin and permissions, local-only capture, fares, manual seats, exclusions, extension export → Web import, duplicate handling and in-app links.');
