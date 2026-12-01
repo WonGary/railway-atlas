@@ -2,6 +2,7 @@ import RailwayCore
 import SwiftUI
 
 struct PassportFootprintPanel: View {
+    @Environment(\.colorScheme) private var scheme
     @EnvironmentObject private var model: ExperienceStore
     let rides: [RailJourney]
     @ObservedObject var activity: PassportActivityStore
@@ -37,7 +38,8 @@ struct PassportFootprintPanel: View {
                     let sections = focus.flatMap { id in snapshot.sections.first { $0.id == id }.map { [$0] } } ?? snapshot.sections
                     if let s = sections.first, sections.count == 1 {
                         JourneyContextMap(legs: s.legs, from: s.journey.from, to: s.journey.to,
-                                         ink: .railwayAccent, paper: .railwayCanvas)
+                                         ink: FootprintInk(scheme).route, paper: FootprintInk(scheme).paper)
+                            .background(FootprintInk(scheme).paper, in: RoundedRectangle(cornerRadius: 8))
                             .frame(height: 200).accessibilityIdentifier("passport-section-map")
                         Text("\(s.journey.train) · \(s.journey.from) → \(s.journey.to) · 约 \(km(s.metres)) km")
                             .font(.caption)
@@ -105,9 +107,23 @@ struct PassportFootprintPanel: View {
     }
 }
 
-private struct PassportOverviewMap: View {
+struct FootprintInk {
+    let paper, station, city, border, route: Color
+    init(_ scheme: ColorScheme) {
+        let dark = scheme == .dark
+        paper = dark ? Color(red:0.085, green:0.125, blue:0.15) : Color(red:0.965,green:0.97,blue:0.96)
+        station = dark ? .white : Color(red:0.08,green:0.13,blue:0.16)
+        city = dark ? Color(red:0.78,green:0.84,blue:0.86) : Color(red:0.26,green:0.31,blue:0.33)
+        border = dark ? Color(red:0.46,green:0.56,blue:0.60) : Color(red:0.40,green:0.47,blue:0.48)
+        route = dark ? Color(red:0.38,green:0.81,blue:1) : Color(red:0.02,green:0.36,blue:0.55)
+    }
+}
+
+struct PassportOverviewMap: View {
+    @Environment(\.colorScheme) private var scheme
     let sections: [PassportFootprint.Section]
     var body: some View {
+        let ink = FootprintInk(scheme)
         Canvas { context, size in
             let bounds = MapBounds(points: sections.flatMap { $0.legs.flatMap { $0 } })
             let center = bounds.center, cosine = max(0.1, cos(center.latitude * .pi / 180))
@@ -129,12 +145,12 @@ private struct PassportOverviewMap: View {
             }
             let geography = CardGeography.shared
             if let c = CardGeography.Contours.shared {
-                context.stroke(contours(c.provinceLines), with: .color(.secondary.opacity(0.4)), style: .init(lineWidth: 0.7, dash: [3, 2]))
-                context.stroke(contours(c.coastLines + c.hainan), with: .color(.secondary), lineWidth: 0.8)
-                context.stroke(contours(c.settled), with: .color(.secondary), style: .init(lineWidth: 1, dash: [6, 2, 1, 2]))
-                context.stroke(contours(c.undelimited), with: .color(.secondary), style: .init(lineWidth: 1, dash: [4, 3]))
+                context.stroke(contours(c.provinceLines), with: .color(ink.border), style: .init(lineWidth: 0.8, dash: [3, 2]))
+                context.stroke(contours(c.coastLines + c.hainan), with: .color(ink.border), lineWidth: 0.9)
+                context.stroke(contours(c.settled), with: .color(ink.border), style: .init(lineWidth: 1, dash: [6, 2, 1, 2]))
+                context.stroke(contours(c.undelimited), with: .color(ink.border), style: .init(lineWidth: 1, dash: [4, 3]))
             } else if let geography {
-                context.stroke(contours(geography.coastLines + geography.hainan), with: .color(.secondary), lineWidth: 0.8)
+                context.stroke(contours(geography.coastLines + geography.hainan), with: .color(ink.border), lineWidth: 0.9)
             }
             var labels = [(String, CGPoint)]()
             for section in sections {
@@ -145,7 +161,7 @@ private struct PassportOverviewMap: View {
                         for c in leg.dropFirst() { p.addLine(to: point(c.latitude, c.longitude)) }
                     }
                 }
-                context.stroke(track, with: .color(.railwayAccent), style: .init(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                context.stroke(track, with: .color(ink.route), style: .init(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 for (name, c) in [(section.journey.from, section.legs.first?.first), (section.journey.to, section.legs.last?.last)] {
                     if let c { labels.append((name, point(c.latitude, c.longitude))) }
                 }
@@ -159,20 +175,21 @@ private struct PassportOverviewMap: View {
             for (i, item) in (labels + cities).enumerated() {
                 let (name, location) = item, isStop = i < labels.count
                 let dot = Path(ellipseIn: CGRect(x: location.x - 2, y: location.y - 2, width: 4, height: 4))
-                if isStop { context.fill(dot, with: .color(.railwayAccent)) }
+                if isStop { context.fill(dot, with: .color(ink.route)) }
                 guard used.count < 14, !usedNames.contains(name) else { continue }
-                let label = context.resolve(Text(name).font(.caption2).foregroundStyle(isStop ? Color.primary : Color.secondary))
+                let label = context.resolve(Text(name).font(.caption2).foregroundStyle(isStop ? ink.station : ink.city))
                 let dim = label.measure(in: size)
                 let position = CGPoint(x: max(2, min(size.width - dim.width - 2, location.x + 4)),
                                        y: max(1, min(size.height - dim.height - 1, location.y - dim.height)))
                 let rect = CGRect(origin: position, size: dim).insetBy(dx: -2, dy: -1)
                 if !used.contains(where: { $0.intersects(rect) }) {
                     used.append(rect); usedNames.insert(name)
-                    if !isStop { context.fill(dot, with: .color(.secondary.opacity(0.65))) }
+                    if !isStop { context.fill(dot, with: .color(ink.city)) }
+                    context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(ink.paper.opacity(0.92)))
                     context.draw(label, at: position, anchor: .topLeading)
                 }
             }
-        }.background(Color.railwayCanvas).clipShape(RoundedRectangle(cornerRadius: 8))
+        }.background(ink.paper).clipShape(RoundedRectangle(cornerRadius: 8))
         .accessibilityLabel("实乘足迹地图，共 \(sections.count) 段，可用地图区间逐段查看")
     }
 }

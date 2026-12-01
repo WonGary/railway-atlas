@@ -5,6 +5,11 @@
 .station-directory details { margin:.3em 0; }
 .station-directory details > div { padding:.35em .55em .55em; }
 .station-directory summary { cursor:pointer; padding:.4em 0; border-bottom:1px solid color-mix(in srgb,currentColor 15%,transparent); }
+.station-directory [data-directory-group] > summary { font-weight:600; }
+#infoContent > [data-station-actions] { margin-bottom:.5rem; }
+@media (max-width:600px) {
+  #infoContent > [data-station-actions] > button { min-height:44px; font-size:13px; padding-inline:10px; }
+}
 .station-directory summary span,.station-directory summary small { display:block; padding-inline-start:1.05em; }
 .station-directory summary span { font-size:.92em; }
 .station-directory summary small,.station-directory .rail-sequence small { font-variant-numeric:tabular-nums; }

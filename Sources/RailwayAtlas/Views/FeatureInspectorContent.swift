@@ -19,7 +19,10 @@ struct FeatureInspectorContent: View {
     @Environment(\.openWindow) private var openWindow
     #endif
     @State private var showsInformation = false
-    #if !os(macOS)
+    #if os(macOS)
+    @State private var showsBoard = false
+    #else
+    @State private var showsFeatureAssistant = false
     @State private var showsStationDirectory = false
     @State private var returnToTrainMap = false
     @State private var stationPostcard: RailJourney?
@@ -48,17 +51,26 @@ struct FeatureInspectorContent: View {
         VStack(alignment: .leading, spacing: 12 * uiScale) {
             heading(model)
             if model.isStation {
-                if !store.historyMapActive {
-                    Button("查看站区细节", systemImage: "map") {
-                        store.focusStationLayouts(at: item.coordinate)
-                    }
-                    .accessibilityIdentifier("focus-station-layouts")
-                    .help("放大到本站，查看已收录的站厅、站台和通道")
-                }
+                StationActionLayout(spacing: 6 * uiScale) { stationActions }
+                    .buttonStyle(.bordered)
                 if !["subway", "tram", "light_rail", "monorail"].contains(model.tags["station"] ?? model.tags["railway"] ?? "") {
                     let name = model.tags["name:zh-Hans"] ?? model.tags["name:zh"] ?? model.name
                     #if os(macOS)
-                    StationInspectorBoard(name: name).id(item.id)
+                    Button { showsBoard.toggle() } label: {
+                        HStack(spacing: 6 * uiScale) {
+                            Image(systemName: showsBoard ? "chevron.down" : "chevron.right")
+                                .accessibilityHidden(true)
+                            Text("车站经由与车次")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 3 * uiScale)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(showsBoard ? "已展开" : "已收起")
+                    .accessibilityIdentifier("station-directory-disclosure")
+                    .inspectionProbe("station-directory-disclosure/\(item.id)")
+                    if showsBoard { StationInspectorBoard(name: name) }
                     #else
                     Button {
                         showsStationDirectory = true
@@ -79,7 +91,11 @@ struct FeatureInspectorContent: View {
                             showStationPostcard = true
                         }
                     }) {
-                        StationTravelDirectory(name: name, initialDate: stationBoardInitialDate, postcard: { draft in
+                        StationTravelDirectory(name: name, initialDate: stationBoardInitialDate, showLine: { line in
+                            store.focusDirectoryLine(line.title, names: line.stops.map(\.name), fit: true, inspection: line)
+                            returnToTrainMap = true
+                            showsStationDirectory = false
+                        }, postcard: { draft in
                             stationPostcard = draft
                             showsStationDirectory = false
                         }) { timetable, track in
@@ -119,11 +135,14 @@ struct FeatureInspectorContent: View {
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         #if os(macOS)
         .accessibilityIdentifier("feature-inspector-content")
-        #endif
-        .onChange(of: item.id) { _, _ in
-            showsInformation = false
-            showsRawFields = false
+        #else
+        .sheet(isPresented: $showsFeatureAssistant) {
+            AtlasAssistantView()
+                .atlasMapSheet(mode: configuration.interfaceSettings.surfaceMode,
+                               opacity: configuration.interfaceSettings.backgroundOpacity(store.inspectorBackgroundOpacity))
+                .presentationDragIndicator(.visible)
         }
+        #endif
     }
 
     private func heading(_ model: FeatureInspectorModel) -> some View {
@@ -306,21 +325,35 @@ struct FeatureInspectorContent: View {
         }
     }
 
+    @ViewBuilder private var stationActions: some View {
+        if !store.historyMapActive {
+            Button("查看站区细节", systemImage: "map") { store.focusStationLayouts(at: item.coordinate) }
+                .accessibilityIdentifier("focus-station-layouts")
+                .help("放大到本站，查看已收录的站厅、站台和通道")
+        }
+        Button("询问 GPT", systemImage: "sparkles", action: askAboutFeature)
+            .accessibilityIdentifier("feature-inspector-ask-gpt")
+            .inspectionProbe("feature-inspector-ask-gpt/\(item.id)")
+    }
+
+    private func askAboutFeature() {
+        assistant.focus(map: store, scope: .feature)
+        #if os(macOS)
+        assistant.show(map: store)
+        if assistant.settings.presentation == .window { openWindow(id: "railway-assistant") }
+        #else
+        // The iPhone inspector is already a sheet. Present on it to keep the station underneath.
+        showsFeatureAssistant = true
+        #endif
+    }
+
     private func actions(_ model: FeatureInspectorModel) -> some View {
         VStack(spacing: 6 * uiScale) {
-            Button {
-                assistant.focus(map: store, scope: .feature)
-                #if os(macOS)
-                assistant.show(map: store)
-                if assistant.settings.presentation == .window { openWindow(id: "railway-assistant") }
-                #else
-                store.showAssistant = true
-                #endif
-            } label: {
-                actionLabel("询问 GPT", icon: "sparkles")
+            if !model.isStation {
+                Button(action: askAboutFeature) { actionLabel("询问 GPT", icon: "sparkles") }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("feature-inspector-ask-gpt")
             }
-            .buttonStyle(.bordered)
-            .accessibilityIdentifier("feature-inspector-ask-gpt")
             if let url = model.osmURL {
                 Link(destination: url) {
                     actionLabel("查看 OSM", icon: "arrow.up.right.square")
@@ -603,6 +636,32 @@ private struct FeatureInspectorRouteMarker: View {
             }
         }
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Reflow the same buttons on a narrow inspector; a second copy would also enter the accessibility tree.
+private struct StationActionLayout: Layout {
+    let spacing: CGFloat
+
+    private func fits(_ sizes: [CGSize], width: CGFloat) -> Bool {
+        sizes.reduce(CGFloat.zero) { $0 + $1.width } + CGFloat(max(0, sizes.count - 1)) * spacing <= width
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }, gaps = CGFloat(max(0, sizes.count - 1)) * spacing
+        if fits(sizes, width: proposal.width ?? .infinity) {
+            return CGSize(width: sizes.reduce(0) { $0 + $1.width } + gaps, height: sizes.map(\.height).max() ?? 0)
+        }
+        return CGSize(width: sizes.map(\.width).max() ?? 0, height: sizes.reduce(0) { $0 + $1.height } + gaps)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }, horizontal = fits(sizes, width: bounds.width + 0.01)
+        var point = bounds.origin
+        for (subview, size) in zip(subviews, sizes) {
+            subview.place(at: point, anchor: .topLeading, proposal: ProposedViewSize(size))
+            if horizontal { point.x += size.width + spacing } else { point.y += size.height + spacing }
+        }
     }
 }
 

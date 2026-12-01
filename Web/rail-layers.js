@@ -54,9 +54,9 @@ const RailMapLayers = (() => {
     const raw=document.createElement("details"), summary=document.createElement("summary"), data=document.createElement("pre");
     summary.textContent="原始属性";data.textContent=JSON.stringify(tags,null,2);raw.append(summary,data);$("infoContent").append(raw);
     if (station) {
-      StationLayoutLayer.addFocusButton($("infoContent"),coordinate);
       if (!urbanType(tags.station || tags.subclass || tags.railway))
         StationMapBoard.mount($("infoContent"),tags["name:zh-Hans"] || tags["name:zh"] || name);
+      StationLayoutLayer.addStationActions($("infoContent"),coordinate);
     }
     $("infoPanel").hidden = false;
     if (window.matchMedia("(max-width: 900px)").matches) setWorkspaceOpen(false);

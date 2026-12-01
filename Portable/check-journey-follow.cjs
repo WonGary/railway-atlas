@@ -41,6 +41,7 @@ async function exercise(browser, phone) {
       await press("#stationBoard");
       const board = page.locator("#infoContent .station-directory");
       await board.locator("input[type=date]").fill(day);
+      await board.locator("[data-directory-group=trains] > summary").tap();
       await board.locator("input[type=search]").fill("D174");
       await board.locator("summary").filter({hasText: /^D174/}).tap();
       before = await camera(page);

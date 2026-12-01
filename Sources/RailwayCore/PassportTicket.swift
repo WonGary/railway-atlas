@@ -1,0 +1,85 @@
+import Foundation
+
+/// Personal passport conventions. Never uppercase seat suffixes or guess a berth from a hard-seat number.
+public struct PassportSeat: Equatable, Sendable {
+    public var code: String
+    public var label: String
+    public var kind: String
+    public static func read(_ input: String, seatClass: String = "") -> Self {
+        let raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        var s = raw.precomposedStringWithCompatibilityMapping.filter { !$0.isWhitespace }
+        if s.hasPrefix("'") { s.removeFirst() } // Excel text prefix, not a formula.
+        let levels = ["下":"1","中":"2","上":"3"]
+        func berth(_ n: Int, _ word: String) -> Self {
+            .init(code:String(format:"%03d",n) + levels[word]!, label:"\(n)号\(word)铺", kind:"卧铺")
+        }
+        if let m = s.wholeMatch(of: #/([0-9]{1,3})号?([上中下])铺?/#), let n = Int(m.1), n > 0 {
+            return berth(n,String(m.2))
+        }
+        if let m = s.wholeMatch(of: #/([上中下])铺([0-9]{1,3})号?/#), let n = Int(m.2), n > 0 {
+            return berth(n,String(m.1))
+        }
+        if let m = s.wholeMatch(of: #/([上中下])铺?/#) {
+            return .init(code:"",label:"\(m.1)铺",kind:"仅知铺别")
+        }
+        if let m = s.wholeMatch(of: #/([0-9]{1,3})([a-zA-Z])号?/#), let n = Int(m.1), n > 0 {
+            let suffix = String(m.2)
+            return .init(code:String(format:"%03d",n) + suffix, label:"\(n)\(suffix)",
+                         kind:suffix == suffix.lowercased() ? "卧代座" : "座位")
+        }
+        if ["无座","不对号入座"].contains(s) { return .init(code:"",label:s,kind:s) }
+        let sleeper = (seatClass.contains("卧") || seatClass.contains("双软")) && !seatClass.contains("代")
+        if let m = s.wholeMatch(of: #/([0-9]{1,4})(号?)/#), let value = Int(m.1), value > 0 {
+            if sleeper && m.2.isEmpty && value >= 11 {
+                if let word = ["1":"下","2":"中","3":"上"][String(m.1.suffix(1))] {
+                    return berth(value / 10,word)
+                }
+            }
+            if !sleeper && !seatClass.isEmpty && !seatClass.contains("卧") && m.1.count <= 3 {
+                return .init(code:"",label:"\(value)号",kind:"数字座号")
+            }
+        }
+        return .init(code:"",label:raw,kind:raw.isEmpty ? "" : "待核对")
+    }
+}
+
+public struct PassportTicket: Codable, Hashable, Sendable {
+    public var seatClass = "", coach = "", seat = "", attribute = "", fare = "", basis = ""
+    public init() {}
+    public static func fromColumns(_ get: ([String]) -> String) -> Self? {
+        var t = Self()
+        t.seatClass = get(["席别","seatclass"]); t.coach = get(["车厢号","车厢","coach"])
+        t.seat = get(["座位号","铺位","seat"])
+        if t.seat.isEmpty { t.seat = get(["席位编码","seatcode"]) }
+        t.attribute = get(["车票属性","票种","tickettype"])
+        t.fare = get(["票价（元）","票价(元)","票价","fare"]); t.basis = get(["计价依据","farebasis"])
+        return t.isEmpty ? nil : t
+    }
+    public var isEmpty: Bool { [seatClass,coach,seat,attribute,fare,basis].allSatisfy(\.isEmpty) }
+    public var valid: Bool { [seatClass,coach,seat,attribute,fare].allSatisfy { $0.count <= 100 } && basis.count <= 250 }
+    public var place: PassportSeat { .read(seat, seatClass:seatClass) }
+    public var description: String {
+        [seatClass, coach.isEmpty ? "" : "\(coach)车", place.label,
+         place.kind == "卧代座" && !seatClass.contains("代") ? "卧代座" : "",
+         place.code.isEmpty ? "" : "编码 \(place.code)", attribute,
+         fare.isEmpty ? "" : "\(fare) 元"].filter { !$0.isEmpty }.joined(separator:" · ")
+    }
+    /// Only blank fields are filled. Conflicting seats keep their original provenance.
+    public mutating func fillBlanks(from other: Self) -> Bool {
+        let before = self
+        if !seat.isEmpty && !other.seat.isEmpty {
+            let lhs = PassportSeat.read(seat,seatClass:seatClass.isEmpty ? other.seatClass : seatClass)
+            let rhs = PassportSeat.read(other.seat,seatClass:other.seatClass)
+            guard lhs.label == rhs.label && lhs.kind == rhs.kind else { return false }
+        }
+        if !coach.isEmpty && !other.coach.isEmpty && coach != other.coach &&
+            (Int(coach) == nil || Int(coach) != Int(other.coach)) { return false }
+        if !seatClass.isEmpty && !other.seatClass.isEmpty && seatClass != other.seatClass { return false }
+        if seatClass.isEmpty { seatClass = other.seatClass }; if coach.isEmpty { coach = other.coach }
+        if seat.isEmpty { seat = other.seat }
+        if attribute.isEmpty || attribute == "待定" { if !other.attribute.isEmpty { attribute = other.attribute } }
+        if fare.isEmpty && !other.fare.isEmpty { fare = other.fare; basis = other.basis }
+        if basis.isEmpty && fare == other.fare { basis = other.basis }
+        return before != self
+    }
+}

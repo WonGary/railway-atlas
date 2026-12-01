@@ -285,8 +285,31 @@ final class StationBoardUITests: XCTestCase {
         func selectTrain(_ train: String, id: String) {
             let entry = app.buttons["open-station-directory"]
             let inspector = app.scrollViews.containing(.button, identifier: "open-station-directory").firstMatch
+            let ask = app.buttons["feature-inspector-ask-gpt"]
+            XCTAssertTrue(ask.waitForExistence(timeout: 10))
+            XCTAssertLessThan(ask.frame.minY, entry.frame.minY)
+            if train == "D174" {
+                tap(ask, in: app, scrolling: inspector)
+                XCTAssertTrue(app.buttons["gpt-send"].waitForExistence(timeout: 10))
+                tap(app.buttons["关闭"], in: app)
+            }
             tap(entry, in: app, scrolling: inspector)
             let search = app.textFields["station-board-search"]
+            XCTAssertFalse(search.exists)
+            if train == "D174" {
+                let lines = app.buttons["station-board-lines"]
+                let line = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "station-board-line-")).firstMatch
+                tap(lines, in: app)
+                XCTAssertTrue(line.waitForExistence(timeout: 10))
+                tap(lines, in: app)
+                XCTAssertFalse(line.exists)
+            }
+            let trains = app.buttons["station-board-trains"]
+            tap(trains, in: app)
+            XCTAssertTrue(search.waitForExistence(timeout: 5))
+            tap(trains, in: app)
+            XCTAssertFalse(search.exists)
+            tap(trains, in: app)
             tap(search, in: app)
             search.typeText(train + "\n")
             tap(app.buttons[id], in: app)

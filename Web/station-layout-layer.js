@@ -303,7 +303,13 @@ const StationLayoutLayer = (() => {
     const p=AtlasPrefs.value, cell=currentCell(p.showsStationLayouts && map.getZoom()>=StationLayoutOSM.minimumZoom.outline,p);
     if (cell) { schedule(cell,true); refresh(); }
   }
-  function addFocusButton(parent,coordinate) {
+  function addStationActions(parent,coordinate) {
+    const actions=document.createElement("div"), ask=document.createElement("button");
+    actions.className="record-actions"; actions.dataset.stationActions="";
+    ask.type="button"; ask.className="text-button";
+    ask.textContent="询问 GPT";
+    ask.onclick=askAboutSelectedStation;
+    actions.append(ask); parent.prepend(actions);
     if (!coordinate) return;
     const button=document.createElement("button");
     button.type="button";
@@ -319,7 +325,7 @@ const StationLayoutLayer = (() => {
       map.setView(coordinate,Math.max(StationLayoutOSM.minimumZoom.entrance,map.getZoom()),{animate:false});
       refresh();
     };
-    parent.prepend(button);
+    actions.prepend(button);
   }
-  return {setup,refresh,supplement,addFocusButton};
+  return {setup,refresh,supplement,addStationActions};
 })();

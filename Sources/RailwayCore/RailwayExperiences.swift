@@ -197,13 +197,16 @@ public struct RailJourney: Codable, Equatable, Identifiable, Sendable {
     public var status: Status
     public var source: String
     public var note: String
+    public var ticket: PassportTicket? = nil
     /// Preserve the selected dated service and its routing when the library updates.
     public var timetable: RailTimetable? = nil
 
     public init(id: UUID = UUID(), date: String = "", train: String = "", from: String = "", to: String = "",
-                departure: String = "", status: Status = .needsReview, source: String = "手动录入", note: String = "") {
+                departure: String = "", status: Status = .needsReview, source: String = "手动录入",
+                note: String = "", timetable: RailTimetable? = nil) {
         self.id = id; self.date = date; self.train = train; self.from = from; self.to = to
         self.departure = departure; self.status = status; self.source = source; self.note = note
+        self.timetable = timetable
     }
 
     public var validationMessage: String? {
@@ -212,7 +215,7 @@ public struct RailJourney: Codable, Equatable, Identifiable, Sendable {
             || to.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "请补全出发站和到达站" }
         if from == to { return "出发站与到达站相同，请核对" }
         if !departure.isEmpty && RailCivilDate.minute(departure) == nil { return "发车时间须为 24 小时制 HH:mm，或留空" }
-        if from.count > 80 || to.count > 80 || train.count > 40 || source.count > 120 || note.count > 2000 {
+        if from.count > 80 || to.count > 80 || train.count > 40 || source.count > 120 || note.count > 2000 || ticket?.valid == false {
             return "记录文字过长"
         }
         return nil
@@ -254,7 +257,7 @@ public struct RailJourneyArchive: Codable, Sendable {
 public enum JourneyImport {
     /// RFC 4180 subset with UTF-8 BOM, CRLF, quoted newlines and escaped quotes.
     /// A malformed row aborts the parse instead of shifting columns silently.
-    public static func csv(_ text: String) throws -> [RailJourney] {
+    static func csvRows(_ text: String, delimiter: Character = ",") throws -> [[String]] {
         guard text.utf8.count <= 5_000_000 else { throw DataError.invalid("CSV 超过 5 MB") }
         var rows: [[String]] = [], row: [String] = [], field = ""
         var quoted = false, closed = false
@@ -272,7 +275,7 @@ public enum JourneyImport {
             } else if c == "\"" {
                 guard field.isEmpty, !closed else { throw DataError.invalid("CSV 引号位置无效") }
                 quoted = true
-            } else if c == "," { finishField() }
+            } else if c == delimiter { finishField() }
             else if c == "\n" {
                 finishField()
                 if row.contains(where: { !$0.isEmpty }) { rows.append(row) }
@@ -287,19 +290,33 @@ public enum JourneyImport {
         guard !quoted else { throw DataError.invalid("CSV 的引号未闭合") }
         finishField()
         if row.contains(where: { !$0.isEmpty }) { rows.append(row) }
+        guard rows.count <= 10_001 else { throw DataError.invalid("CSV 超过 10,000 条") }
+        return rows
+    }
+    public static func csv(_ text: String) throws -> [RailJourney] {
+        let delim: Character = text.prefix(while: { !$0.isNewline }).contains("\t") ? "\t" : ","
+        let rows = try csvRows(text, delimiter:delim)
         guard let header = rows.first, rows.count >= 2 else { throw DataError.invalid("CSV 需要表头和至少一条记录") }
         let aliases = ["日期": "date", "乘车日期": "date", "车次": "train", "出发站": "from",
-                       "到达站": "to", "发车时间": "departure", "备注": "note"]
+                       "到达站": "to", "发站":"from","到站":"to","发车时间": "departure", "备注": "note","人工备注":"note"]
         let keys = header.map { let key = $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(); return aliases[key] ?? key }
         guard Set(keys).count == keys.count, ["date", "from", "to"].allSatisfy(keys.contains) else {
             throw DataError.invalid("CSV 至少需要 date,from,to（或 日期,出发站,到达站），且表头不能重复")
         }
-        return try rows.dropFirst().enumerated().map { number, values in
+        return try rows.dropFirst().enumerated().compactMap { (number, values) -> RailJourney? in
             guard values.count == keys.count else { throw DataError.invalid("CSV 第 \(number + 2) 行列数不一致") }
             let v = Dictionary(uniqueKeysWithValues: zip(keys, values.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }))
-            return RailJourney(date: v["date"] ?? "", train: v["train"] ?? "",
+            guard v["核对决定"] != "排除" else { return nil }
+            let original = v["date"] ?? ""
+            let day = PassportEvidence.serviceDate(original) ?? original
+            var ride = RailJourney(date: day, train: v["train"] ?? "",
                                from: v["from"] ?? "", to: v["to"] ?? "", departure: v["departure"] ?? "",
                                source: "CSV 导入", note: v["note"] ?? "")
+            ride.ticket = PassportTicket.fromColumns { names in names.compactMap { v[$0] }.first ?? "" }
+            if let review = v["核对说明"], !review.isEmpty {
+                ride.note = [ride.note,review].filter { !$0.isEmpty }.joined(separator:"；")
+            }
+            return ride
         }
     }
 

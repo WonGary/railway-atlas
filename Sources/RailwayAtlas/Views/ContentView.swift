@@ -532,5 +532,5 @@ struct DataControls: View {
 
 struct FeatureDetails: View {
     let item: RailwaySelection
-    var body: some View { FeatureInspectorContent(item: item) }
+    var body: some View { FeatureInspectorContent(item: item).id(item.id) }
 }

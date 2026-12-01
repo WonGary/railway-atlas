@@ -22,6 +22,7 @@ async function main() {
     }
     await page.evaluate(()=>{setWorkspaceOpen(false);showStationBoard("北京西");});
     const board=page.locator("#infoContent .station-directory");
+    await board.locator("[data-directory-group=lines] > summary").click();
     await board.locator("summary").filter({hasText:/^京九线 ·/}).click();
     await page.waitForFunction(()=>LineFocus.active?.title==="京九线" && LineFocus.active.parts.length>0);
     await board.getByRole("button",{name:/地图查看沿线站点/}).click();

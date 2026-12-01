@@ -111,7 +111,7 @@ enum OnlineUIValidation {
                 return
             }
             if arguments.contains("--station-directory-check") {
-                try await checkStationDirectory(store, window: window, directory: directory)
+                try await checkStationDirectory(store, assistant: assistant, window: window, directory: directory)
                 NSApp.terminate(nil)
                 return
             }
@@ -453,11 +453,17 @@ enum OnlineUIValidation {
             .write(to:directory.appendingPathComponent("native-window.json"),options:.atomic)
     }
 
+    private static func toggleStationDirectory(for id: String, in root: NSView) async throws {
+        guard let window = root.window else { throw DataError.invalid("未找到车站所在窗口") }
+        try await JourneyInspectionValidation.press("station-directory-disclosure/\(id)", label: "", window)
+    }
+
     private static func checkFocusAndCards(_ store: RailwayMapStore, window: NSWindow?, directory: URL) async throws {
         guard let root = window?.contentView else { throw DataError.invalid("未找到主窗口") }
         func child<T:NSView>(_ v:NSView,_ t:T.Type) -> T? { (v as? T) ?? v.subviews.lazy.compactMap { child($0,t) }.first }
         guard let west = NationalDirectoryPins.all.first(where: { $0.name == "北京西" }) else { throw DataError.invalid("缺少北京西站坐标") }
         store.changeMode(.apple); store.panelVisible=false; store.select(RailwayMapStore.item(west))
+        try await toggleStationDirectory(for: west.id, in: root)
         var board: WKWebView?
         for _ in 0..<65 {
             try await Task.sleep(for:.milliseconds(150))
@@ -466,7 +472,10 @@ enum OnlineUIValidation {
             }
         }
         guard let board else { throw DataError.invalid("车站侧栏未载入") }
-        _ = try await board.evaluateJavaScript("[...document.querySelectorAll('summary')].find(s=>s.textContent.startsWith('京九线 ·')).click()")
+        _ = try await board.evaluateJavaScript("""
+            document.querySelector('[data-directory-group=lines] > summary').click();
+            [...document.querySelectorAll('summary')].find(s=>s.textContent.startsWith('京九线 ·')).click()
+            """)
         for _ in 0..<40 where store.lineFocus?.title != "京九线" { try await Task.sleep(for:.milliseconds(80)) }
         guard let focus=store.lineFocus, !focus.paths.isEmpty, focus.includes(west), !store.stationBoardPins.isEmpty else {
             throw DataError.invalid("从车站展开线路后缺少轨迹或站点")
@@ -525,8 +534,11 @@ enum OnlineUIValidation {
         try JSONEncoder().encode(timings).write(to:directory.appendingPathComponent("native-ms.json"))
     }
 
-    private static func checkStationDirectory(_ store: RailwayMapStore, window: NSWindow?, directory: URL) async throws {
+    private static func checkStationDirectory(_ store: RailwayMapStore, assistant: AssistantStore, window: NSWindow?, directory: URL) async throws {
         guard let root = window?.contentView else { throw DataError.invalid("验证窗口未打开") }
+        // Set the test's presentation preference before selecting a station. Changing it
+        // while clicking would itself open the assistant via ContentView.onChange.
+        assistant.settings.presentation = .sidebar
         func child<T: NSView>(_ view: NSView, _ type: T.Type) -> T? {
             (view as? T) ?? view.subviews.lazy.compactMap { child($0,type) }.first
         }
@@ -551,7 +563,10 @@ enum OnlineUIValidation {
                     if store.selection?.name == name { picked = true; break }
                 }
             }
-            guard picked else { throw DataError.invalid("地图上未找到 \(name) 的可选标记") }
+            guard picked, let selectionID = store.selection?.id else { throw DataError.invalid("地图上未找到 \(name) 的可选标记") }
+            for _ in 0..<30 where child(root,WKWebView.self) != nil { try await Task.sleep(for:.milliseconds(80)) }
+            guard child(root,WKWebView.self) == nil else { throw DataError.invalid("切到\(name)后经由与车次未收起") }
+            try await toggleStationDirectory(for: selectionID, in: root)
             var contents = ""
             for _ in 0..<100 {
                 try await Task.sleep(for:.milliseconds(200))
@@ -559,8 +574,10 @@ enum OnlineUIValidation {
                       let text = try? await web.evaluateJavaScript("""
                     (() => { const d=document.querySelector('input[type=date]'); if (!d) return '';
                       if(d.value!=='2026-11-24'){d.value='2026-11-24';d.dispatchEvent(new Event('change'));}
+                      const box=document.querySelector('[data-directory-group=trains]');
+                      if(box && !box.open) box.firstElementChild.click();
                       return document.body.innerText; })()
-                    """) as? String, text.contains("本站车次") else { continue }
+                    """) as? String, text.contains("条记录") || text.contains("没有匹配的车次记录") else { continue }
                 contents = text; break
             }
             guard store.inspectorVisible, contents.contains(count == 0 ? "没有匹配的车次记录" : "\(count) 条记录") else {
@@ -576,13 +593,29 @@ enum OnlineUIValidation {
                     await new Promise(r=>setTimeout(r,120));
                     if(!document.body.innerText.includes('7 个停站')) return false;
                     select.value='original';select.dispatchEvent(new Event('change'));
+                    document.querySelector('[data-directory-group=lines] > summary').click();
                     [...document.querySelectorAll('summary')].find(s=>s.textContent.includes('京西联络线')).click();
                     await new Promise(r=>setTimeout(r,120));
                     return document.body.innerText.includes('杜家坎所') && document.body.innerText.includes('426 条记录');
                     """, arguments:[:],in:nil,contentWorld:.page)
                 guard result as? Bool == true else { throw DataError.invalid("车次全表或原站线路缺失") }
+                try await toggleStationDirectory(for: selectionID, in: root)
+                for _ in 0..<20 where store.lineFocus?.directory == true { try await Task.sleep(for:.milliseconds(100)) }
+                guard store.lineFocus?.directory != true else { throw DataError.invalid("收起后仍有线路高亮") }
+                if let window { _ = try await capture("station-inspector-collapsed", directory: directory, window: window) }
+                verified.append("收起京西联络线 → 撤销高亮")
             }
             verified.append("\(name) · \(count) 条 · 地图标记 → 右栏")
+        }
+        if let window {
+            guard let selectionID = store.selection?.id else { throw DataError.invalid("最后点选的车站已关闭") }
+            guard store.inspectorPane == .feature else { throw DataError.invalid("点击前未显示车站面板") }
+            try await JourneyInspectionValidation.press("feature-inspector-ask-gpt/\(selectionID)", label: "", window)
+            for _ in 0..<25 where store.inspectorPane != .assistant { try await Task.sleep(for:.milliseconds(80)) }
+            guard store.inspectorPane == .assistant, assistant.reference?.title == "杜家坎所" else {
+                throw DataError.invalid("顶部问答未引用所选车站：\(store.inspectorPane) / \(assistant.contextTitle)")
+            }
+            verified.append("顶部询问 GPT → 杜家坎所")
         }
         try verified.joined(separator:"\n").write(to: directory.appendingPathComponent("station-directory-check.txt"), atomically:true, encoding:.utf8)
     }

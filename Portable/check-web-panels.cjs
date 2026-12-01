@@ -206,6 +206,7 @@ async function exercise({browser,url}, phone, opacityOnly = false) {
     await workspace("stations"); await $("#stationSearch").fill("北京西"); await press("#stationBoard");
     await closeWorkspace();
     const board = $("#infoContent .station-directory");
+    await board.locator("[data-directory-group=lines] > summary").click();
     const line = board.locator("summary").filter({hasText:/^京九线 ·/});
     if (phone) await line.tap(); else await line.click();
     const showLine = board.getByRole("button",{name:/地图查看沿线站点/});

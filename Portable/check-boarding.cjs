@@ -4,15 +4,18 @@ const {chromium} = require("playwright-core");
 async function main() {
   const browser = await chromium.launch({executablePath:process.env.RAILWAY_BROWSER});
   try {
-    const page = await browser.newPage({locale:"zh-CN", timezoneId:"Asia/Shanghai", viewport:{width:1360,height:900}});
+    const page = await browser.newPage({locale:"zh-CN", timezoneId:"Asia/Shanghai", viewport:{width:1360,height:900},serviceWorkers:"block"});
+    const origin = new URL(process.argv[2]).origin;
+    await page.route(/^https?:/, route=>new URL(route.request().url()).origin===origin ? route.continue() : route.abort());
     await page.goto(process.argv[2], {waitUntil:"domcontentloaded"});
     await page.waitForFunction(() => typeof state !== "undefined" && state.corridor && state.map);
     async function board(name="菏泽") {
       await page.evaluate(name => showStationBoard(name), name);
       const panel = page.locator("#infoContent .station-directory");
       await panel.locator("input[type=date]").fill("2026-11-27");
+      await panel.locator("[data-directory-group=trains] > summary").click();
       await panel.locator("input[type=search]").fill("V571");
-      const row = panel.locator("details").filter({has:page.locator("summary").filter({hasText:/^V571/})});
+      const row = panel.locator("summary").filter({hasText:/^V571/}).locator("..");
       await row.locator("summary").first().click();
       return row;
     }

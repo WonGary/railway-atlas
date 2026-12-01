@@ -324,6 +324,16 @@ actor StationTravelCatalog {
     static let shared = StationTravelCatalog()
     private var lookup: JSValue?
 
+    func lines(at station: String) throws -> [InspectionLine] {
+        try Task.checkCancellation()
+        let directory = try InspectionDirectory.bundled.get()
+        let name = RailJourneyMatcher.normalized(station)
+        let candidates = [name, name.hasSuffix("站") ? String(name.dropLast()) : name,
+                          name.replacingOccurrences(of: "线路所", with: "所")]
+        let titles = candidates.lazy.compactMap { directory.atStation[$0] }.first ?? []
+        return titles.sorted().compactMap { directory.byTitle[$0] }
+    }
+
     func rows(at station: String, on day: String) throws -> [StationTravelRow] {
         if lookup == nil {
             guard let js = JSContext() else { throw DataError.invalid("无法打开本机站表。") }
@@ -363,6 +373,7 @@ actor StationTravelCatalog {
 
 struct StationTravelDirectory: View {
     let name: String
+    let showLine: (InspectionLine) -> Void
     var open: (RailTimetable, RailTrackJourney) throws -> Void
     var postcard: (RailJourney) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -374,10 +385,13 @@ struct StationTravelDirectory: View {
     @State private var rows: [StationTravelRow] = []
     @State private var loaded: String?
     @State private var failure: String?
+    @State private var showsLines = false
+    @State private var showsTrains = false
 
-    init(name: String, initialDate: Date = .now, postcard: @escaping (RailJourney) -> Void,
+    init(name: String, initialDate: Date = .now, showLine: @escaping (InspectionLine) -> Void, postcard: @escaping (RailJourney) -> Void,
          open: @escaping (RailTimetable, RailTrackJourney) throws -> Void) {
         self.name = name
+        self.showLine = showLine
         self.open = open
         self.postcard = postcard
         _date = State(initialValue: initialDate)
@@ -395,7 +409,7 @@ struct StationTravelDirectory: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("\(name) · 本站车次").font(.headline)
+                Text("\(name) · 线路与车次").font(.headline)
                 Spacer()
                 Button("完成") { dismiss() }
             }
@@ -403,44 +417,20 @@ struct StationTravelDirectory: View {
                 Button("返回本站车次") { self.selection = nil }
                 StationTravelSection(row: selection, open: open, postcard: postcard).id(selection.id)
             } else {
-                DatePicker("本站日期", selection: $date, displayedComponents: .date)
-                    .environment(\.timeZone, Self.zone)
-                    .accessibilityIdentifier("station-board-date")
-                Button("查看原站线路和车次") { original = true }
-                if let reference {
-                    Text("原站 \(reference.number)　\(reference.from) → \(reference.to)").font(.caption)
-                    Button("查看本站其他车次") { self.reference = nil; search = "" }
-                }
-                TextField("查车次、始发站或终到站", text: $search)
-                    .textFieldStyle(.roundedBorder).accessibilityIdentifier("station-board-search")
-                if loaded != key { ProgressView("读取本机时刻表…") }
-                else if let failure { Text(failure) }
-                else {
-                    let found = rows.filter { row in
-                        (reference.map(row.matches) ?? true) &&
-                        (search.isEmpty || [row.train, row.stops[0].station, row.stops[row.stops.count - 1].station]
-                            .contains { $0.localizedCaseInsensitiveContains(search) })
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        DatePicker("本站日期", selection: $date, displayedComponents: .date)
+                            .environment(\.timeZone, Self.zone)
+                            .accessibilityIdentifier("station-board-date")
+                        DisclosureGroup("途经线路", isExpanded: $showsLines) {
+                            if showsLines { StationTravelLines(name: name, showLine: showLine) }
+                        }.accessibilityIdentifier("station-board-lines")
+                        DisclosureGroup("本站车次", isExpanded: $showsTrains) {
+                            if showsTrains { trainList }
+                        }.accessibilityIdentifier("station-board-trains")
+                        Button("查看原站线路和车次") { original = true }
                     }
-                    if found.isEmpty { Text("该站、日期和筛选条件下没有匹配班次。").font(.callout) }
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 6) {
-                            ForEach(found) { row in
-                                Button {
-                                    selection = row
-                                } label: {
-                                    let call = row.stops[row.index]
-                                    VStack(alignment: .leading) {
-                                        Text("\(row.train)　\(row.stops[0].station) → \(row.stops[row.stops.count - 1].station)")
-                                        if let minute = call.departure ?? call.arrival {
-                                            Text("\(call.departure == nil ? "本站到达" : "本站开车") \(RailTimetable.clock(Double(minute % 1440) * 60, includeSeconds: false))")
-                                                .font(.caption)
-                                        }
-                                    }.frame(maxWidth: .infinity, alignment: .leading)
-                                }.accessibilityIdentifier("station-board-run-\(row.id)")
-                                Divider()
-                            }
-                        }
-                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             Spacer(minLength: 0)
@@ -448,11 +438,48 @@ struct StationTravelDirectory: View {
         .padding()
         .sheet(isPresented: $original) {
             StationDirectoryView(name: name, findJourney: { train in
-                reference = train; search = ""; original = false
+                reference = train; search = ""; showsTrains = true; original = false
             })
+        }
+    }
+
+    private var trainList: some View {
+        LazyVStack(alignment: .leading, spacing: 6) {
+            if let reference {
+                Text("原站 \(reference.number)　\(reference.from) → \(reference.to)").font(.caption)
+                Button("查看本站其他车次") { self.reference = nil; search = "" }
+            }
+            TextField("查车次、始发站或终到站", text: $search)
+                .textFieldStyle(.roundedBorder).accessibilityIdentifier("station-board-search")
+            if loaded != key { ProgressView("读取本机时刻表…") }
+            else if let failure { Text(failure) }
+            else {
+                let found = rows.filter { row in
+                    (reference.map(row.matches) ?? true) &&
+                    (search.isEmpty || [row.train, row.stops[0].station, row.stops[row.stops.count - 1].station]
+                        .contains { $0.localizedCaseInsensitiveContains(search) })
+                }
+                if found.isEmpty { Text("该站、日期和筛选条件下没有匹配班次。").font(.callout) }
+                ForEach(found) { row in
+                    Button {
+                        selection = row
+                    } label: {
+                        let call = row.stops[row.index]
+                        VStack(alignment: .leading) {
+                            Text("\(row.train)　\(row.stops[0].station) → \(row.stops[row.stops.count - 1].station)")
+                            if let minute = call.departure ?? call.arrival {
+                                Text("\(call.departure == nil ? "本站到达" : "本站开车") \(RailTimetable.clock(Double(minute % 1440) * 60, includeSeconds: false))")
+                                    .font(.caption)
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.accessibilityIdentifier("station-board-run-\(row.id)")
+                    Divider()
+                }
+            }
         }
         .task(id: key) {
             let request = key
+            guard loaded != request else { return }
             do {
                 let result = try await StationTravelCatalog.shared.rows(at: name, on: Self.civilDay(date))
                 try Task.checkCancellation()
@@ -460,6 +487,42 @@ struct StationTravelDirectory: View {
             } catch {
                 if !Task.isCancelled { rows = []; failure = error.localizedDescription; loaded = request }
             }
+        }
+    }
+}
+
+private struct StationTravelLines: View {
+    let name: String
+    let showLine: (InspectionLine) -> Void
+    @State private var lines: [InspectionLine]?
+    @State private var failure: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let lines {
+                if lines.isEmpty { Text("这份资料未收录本站所属线路。").font(.callout) }
+                ForEach(lines) { line in
+                    Button {
+                        showLine(line)
+                    } label: {
+                        HStack {
+                            Text(line.title)
+                            Spacer()
+                            Text("\(line.stops.count) 个站所").font(.caption)
+                            Image(systemName: "map")
+                        }.contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("station-board-line-\(line.title)")
+                }
+            } else if let failure { Text(failure).font(.callout) }
+            else { ProgressView("读取途经线路…") }
+        }
+        .task(id: name) {
+            do {
+                let result = try await StationTravelCatalog.shared.lines(at: name)
+                try Task.checkCancellation()
+                lines = result
+            } catch { if !Task.isCancelled { failure = error.localizedDescription } }
         }
     }
 }

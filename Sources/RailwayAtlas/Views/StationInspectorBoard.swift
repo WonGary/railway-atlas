@@ -44,6 +44,7 @@ struct StationInspectorBoard: View {
     @State private var online = false
     @State private var localRevision = 0
     @State private var message: String?
+    @State private var focusedLine: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -59,23 +60,32 @@ struct StationInspectorBoard: View {
             } else {
                 StationInspectorWeb(name: name, revision: localRevision, action: handle, report: { message = $0 })
                     .frame(maxWidth: .infinity).frame(height: 465)
-                Button("读取本机时刻库与列车径路") { localRevision += 1 }
+                Button("读取本机时刻库与列车径路") { endLine(); localRevision += 1 }
                     .accessibilityIdentifier("station-load-local-library")
                 if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
             }
         }.accessibilityIdentifier("geo-station-directory")
+        .onDisappear { endLine() }
+        .onChange(of: online) { _, _ in endLine() }
     }
+    private func endLine(_ title: String? = nil) {
+        guard let focusedLine, title == nil || title == focusedLine else { return }
+        if map.lineFocus?.directory == true, map.lineFocus?.inspectionOwner == nil, map.lineFocus?.title == focusedLine {
+            map.clearLineFocus()
+        }
+        self.focusedLine = nil
+    }
+
     private func handle(_ event: StationBoardAction) {
         if event.mode == "line" {
             if let title = event.line, let names = event.names {
+                focusedLine = title
                 map.focusDirectoryLine(title, names: Array(names.prefix(1000)), fit: event.fit == true)
             }
             return
         }
         if event.mode == "endLine" {
-            if map.lineFocus?.directory == true && (event.line == nil || map.lineFocus?.title == event.line) {
-                map.clearLineFocus()
-            }
+            endLine(event.line)
             return
         }
         guard let number=event.train, let date=event.date, let stops=event.stops,

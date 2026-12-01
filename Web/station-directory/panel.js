@@ -107,24 +107,33 @@ const StationPanel = (() => {
       const primary=data.number.split("/")[0];
       if (/^[A-Z0-9]+$/.test(primary)) panel.append(link("在中国铁路地图核对车次",geo+"route/"+encodeURIComponent("CN/"+primary)));
     }
+    function group(key,title,open) {
+      const box=node("details"), head=node("summary",title), body=node("div");
+      box.dataset.directoryGroup=key; box.open=open;
+      box.append(head,body); content.append(box);
+      if (key==="lines") box.ontoggle=()=>{
+        if (!box.open) for (const item of body.querySelectorAll("details[open]")) item.open=false;
+      };
+      return {box,head,body};
+    }
     function draw() {
+      const open = new Set(Array.from(content.querySelectorAll("[data-directory-group][open]"), el=>el.dataset.directoryGroup));
       if (content.children.length) options.endLine?.();
       content.replaceChildren();
       const isOriginal=source.value==="original", catalog=current(), name=StationCatalog.resolve(rawName,catalog);
       dateLabel.hidden=isOriginal;
       const lines=isOriginal ? original.lines.map(([title,id])=>({title,stops:globalThis.atlasGeoGV.lines[id] || [],id})) :
         catalog.lines.get(name) || [];
-      const section=node("section");
-      section.append(node("h3",`途经线路 · ${lines.length}`)); content.append(section);
+      const lineGroup=group("lines",`途经线路 · ${lines.length}`,open.has("lines")), section=lineGroup.body;
       for (const line of lines) {
         const names=line.stops.map(s=>s[0]);
-        const points=names.map(n=>[n,options.coordinate?.(n)]).filter(([,p])=>p && Math.abs(p[0])>1 && Math.abs(p[1])>1);
+        let points;
+        const positions=()=>points ??= names.map(n=>[n,options.coordinate?.(n)]).filter(([,p])=>p && Math.abs(p[0])>1 && Math.abs(p[1])>1);
         const box=disclosure(section,`${line.title} · ${line.stops.length} 个站所`, body=>{
           if (line.stops.length) body.append(node("p",`${line.stops[0][0]} → ${line.stops.at(-1)[0]}`));
           if (line.id) body.append(link("原站全线图",geo+"rail/"+line.id));
-          if (options.locate && line.stops.length) {
-            if (points.length) body.append(button(`地图查看沿线站点（${points.length}）`,()=>options.locate(points,line.title,names,true)));
-          }
+          if (options.locate && positions().length)
+            body.append(button(`地图查看沿线站点（${points.length}）`,()=>options.locate(points,line.title,names,true)));
           const list=node("ol",null,"rail-sequence");
           line.stops.forEach(([n,km,note])=>{
             const row=node("li"); if (n===name) row.className="here";
@@ -133,15 +142,16 @@ const StationPanel = (() => {
           body.append(list);
         });
         box.addEventListener("toggle",()=>{
-          if(!root.isConnected) return;
+          if(!root.isConnected || !content.contains(box)) return;
           if(box.open) {
+            if (!lineGroup.box.open) { box.open=false; return; }
             for(const other of section.querySelectorAll("details[open]")) if(other!==box) other.open=false;
-            options.locate?.(points,line.title,names,true);
+            options.locate?.(positions(),line.title,names,true);
           } else options.endLine?.(line.title);
         });
       }
       if (!lines.length) section.append(node("small","这份资料未收录本站所属线路。"));
-      const heading=node("h3","本站车次"), filter=node("input");
+      const filter=node("input");
       filter.type="search"; filter.placeholder="查车次、始发站或终到站"; filter.setAttribute("aria-label",filter.placeholder);
       let rows;
       if (isOriginal) {
@@ -151,15 +161,16 @@ const StationPanel = (() => {
         rows.sort((a,b)=>Number(!!a.pass)-Number(!!b.pass) ||
           ((a.arr??a.dep??0)%1440)-((b.arr??b.dep??0)%1440) || a.number.localeCompare(b.number,"zh",{numeric:true}));
       }
-      content.append(heading,node("small",isOriginal ? original.hasBoard ? `原站班表更新于 ${original.update || "未知日期"}` : "原站未提供本站班表。" :
+      const trains=group("trains",`本站车次 · ${rows.length}`,open.has("trains")), services=trains.body;
+      services.append(node("small",isOriginal ? original.hasBoard ? `原站班表更新于 ${original.update || "未知日期"}` : "原站未提供本站班表。" :
         `${source.value==="local" ? "本机库" : "全国铁路快照"} ${catalog.edition} · ${date.value}`),filter);
       const status=node("p"), result=node("div"), pager=node("div",null,"directory-pager");
-      status.setAttribute("role","status"); content.append(status,result,pager);
+      status.setAttribute("role","status"); services.append(status,result,pager);
       if (!isOriginal && !rows.length && source.value==="national" &&
         (date.value.replaceAll("-","")<base.range[0] || date.value.replaceAll("-","")>base.range[1])) {
-        content.append(node("small",`所选日期超出全国快照的开行日历（${base.range.join(" 至 ")}）。`));
+        services.append(node("small",`所选日期超出全国快照的开行日历（${base.range.join(" 至 ")}）。`));
       }
-      if (!isOriginal && !rows.length && name.endsWith("所")) content.append(node("small","线路所通常没有客运时刻。有匹配径路的本机库可查通过车次。"));
+      if (!isOriginal && !rows.length && name.endsWith("所")) services.append(node("small","线路所通常没有客运时刻。有匹配径路的本机库可查通过车次。"));
       let page=0;
       function display() {
         result.replaceChildren(); pager.replaceChildren();
@@ -186,12 +197,17 @@ const StationPanel = (() => {
         }
         if (pages>1) {
           [["首页",0],["上一页",page-1],["下一页",page+1],["末页",pages-1]].forEach(([text,target])=>{
-            const b=button(text,()=>{page=target;display();heading.scrollIntoView({block:"nearest"});});
+            const b=button(text,()=>{page=target;display();trains.head.scrollIntoView({block:"nearest"});});
             b.disabled=target===page || target<0 || target>=pages; pager.append(b);
           });
         }
       }
-      filter.oninput=()=>{page=0;display();}; display();
+      filter.oninput=()=>{page=0;display();};
+      let rendered=false;
+      const showTrains=()=>{
+        if (!rendered && trains.box.open) { display(); rendered=true; }
+      };
+      trains.box.ontoggle=showTrains; showTrains();
     }
     source.onchange=draw; date.onchange=()=>{if(date.value) draw();}; draw();
     return {selectSource(value){source.value=value;draw();}};

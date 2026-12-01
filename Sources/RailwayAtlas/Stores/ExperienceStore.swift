@@ -8,8 +8,13 @@ final class JourneyStore: ObservableObject {
     @Published var error: String?
     @Published private(set) var readOnly = false
     @Published private(set) var deleted: RailJourney?
+    @Published private(set) var databaseSummary: RailwayPassportDatabase.Summary?
+    @Published private(set) var databaseError: String?
+    @Published private(set) var archiveForReview: URL?
+    private(set) var hasReadableSnapshot = false
     let directory: URL
     var file: URL { directory.appendingPathComponent("journeys-v1.json") }
+    var databaseFile: URL { directory.appendingPathComponent("railway-atlas-passport.railwaydb") }
 
     init(directory: URL? = nil) {
         let args = CommandLine.arguments
@@ -20,16 +25,35 @@ final class JourneyStore: ObservableObject {
             self.directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("RailwayAtlas/Passport", isDirectory: true)
         }
+        let databaseExists = FileManager.default.fileExists(atPath: databaseFile.path)
+        var jsonJourneys: [RailJourney]?
         if FileManager.default.fileExists(atPath: file.path) {
             do {
-                try PassportLocalFiles.prepare(self.directory)
-                let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                guard size <= 10_000_000 else { throw DataError.invalid("护照文件过大") }
-                journeys = try RailJourneyArchive.decode(Data(contentsOf: file)).journeys
+                jsonJourneys = try RailJourneyArchive.decode(readArchiveData()).journeys
+                journeys = jsonJourneys ?? []
+                hasReadableSnapshot = true
             } catch {
                 readOnly = true
-                self.error = "护照暂时只读，原文件已保留：\(error.localizedDescription)"
+                self.error = "JSON 护照无法读取，已保留原文件。\(error.localizedDescription)"
             }
+        }
+        do {
+            try PassportLocalFiles.prepare(self.directory)
+            if databaseExists {
+                let stored = try RailwayPassportDatabase.readJourneys(at: databaseFile)
+                databaseSummary = try RailwayPassportDatabase.summary(at: databaseFile)
+                journeys = stored
+                hasReadableSnapshot = true
+                if let jsonJourneys, !RailwayPassportDatabase.sameJourneys(stored, jsonJourneys) {
+                    archiveForReview = file
+                }
+            } else if !readOnly {
+                databaseSummary = try RailwayPassportDatabase.replaceJourneys(journeys, at: databaseFile, expecting: [])
+                hasReadableSnapshot = true
+            }
+        } catch {
+            readOnly = true
+            databaseError = "护照暂时只读。\(error.localizedDescription)"
         }
     }
 
@@ -58,12 +82,59 @@ final class JourneyStore: ObservableObject {
         return commit(journeys + new)
     }
 
+    @discardableResult
+    func fillTicketFields(_ evidence: [RailJourney], expecting preview: [RailJourney]) -> Bool {
+        let proposals = PassportEvidence.ticketUpdates(book:journeys,evidence:evidence)
+        guard !proposals.isEmpty, proposals == preview else {
+            error = "护照或 CSV 明细已变化，请重新核对。"; return false
+        }
+        let byID = Dictionary(uniqueKeysWithValues:proposals.map { ($0.id,$0) })
+        return commit(journeys.map { byID[$0.id] ?? $0 })
+    }
+
+    /// All selected rows change together or none do. An old selection cannot silently update a different set.
+    @discardableResult
+    func setStatus(_ status: RailJourney.Status, ids: Set<UUID>) -> Bool {
+        guard !readOnly, !ids.isEmpty else { return false }
+        guard ids.isSubset(of: Set(journeys.map(\.id))) else {
+            error = "所选行程已经变化，请重新选择。"; return false
+        }
+        guard journeys.contains(where: { ids.contains($0.id) && $0.status != status }) else { return true }
+        return commit(journeys.map { original in
+            guard ids.contains(original.id) else { return original }
+            var ride = original; ride.status = status; return ride
+        })
+    }
+
     func remove(_ item: RailJourney) {
         if commit(journeys.filter { $0.id != item.id }) { deleted = item }
     }
     func undoRemoval() {
         guard let deleted, !journeys.contains(where: { $0.id == deleted.id }) else { return }
         if commit(journeys + [deleted]) { self.deleted = nil }
+    }
+
+    @discardableResult
+    func syncDatabase() -> Bool {
+        commit(journeys)
+    }
+
+    func databaseData() throws -> Data {
+        guard hasReadableSnapshot else { throw DataError.invalid("没有可导出的护照记录副本") }
+        // Export the loaded records, also when a damaged original must stay untouched.
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: false,
+                                               attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let snapshot = temp.appendingPathComponent(databaseFile.lastPathComponent)
+        try RailwayPassportDatabase.replaceJourneys(journeys, at: snapshot)
+        return try Data(contentsOf: snapshot)
+    }
+
+    private func readArchiveData() throws -> Data {
+        let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        guard size <= 10_000_000 else { throw DataError.invalid("护照文件超过 10 MB") }
+        return try Data(contentsOf: file)
     }
 
     private func commit(_ input: [RailJourney]) -> Bool {
@@ -74,12 +145,28 @@ final class JourneyStore: ObservableObject {
             _ = try RailJourneyArchive.decode(data)
             try PassportLocalFiles.prepare(directory)
             if FileManager.default.fileExists(atPath: file.path) {
-                let existing = try Data(contentsOf: file)
-                _ = try RailJourneyArchive.decode(existing)
-                try existing.write(to: directory.appendingPathComponent("journeys-previous.json"), options: .atomic)
+                let existing = try readArchiveData()
+                let old = try RailJourneyArchive.decode(existing).journeys
+                if RailwayPassportDatabase.sameJourneys(old, journeys) {
+                    try existing.write(to: directory.appendingPathComponent("journeys-previous.json"), options: .atomic)
+                } else if let saved = archiveForReview, saved != file,
+                          (try? Data(contentsOf: saved)) == existing {
+                    // An earlier attempt already preserved this exact archive.
+                } else {
+                    let recovery = directory.appendingPathComponent("journeys-recovery-\(UUID().uuidString).json")
+                    try existing.write(to: recovery, options: .withoutOverwriting)
+                    archiveForReview = recovery
+                }
             }
-            try data.write(to: file, options: .atomic)
-            journeys = sorted; error = nil
+            databaseSummary = try RailwayPassportDatabase.replaceJourneys(sorted, at: databaseFile, expecting: journeys)
+            journeys = sorted
+            do {
+                try data.write(to: file, options: .atomic)
+                databaseError = nil
+            } catch {
+                databaseError = "行程已存入数据库。JSON 备份未写入，可用「同步数据库」重试。\(error.localizedDescription)"
+            }
+            error = nil
             return true
         } catch { self.error = "未保存：\(error.localizedDescription)"; return false }
     }

@@ -1,0 +1,97 @@
+import Foundation
+import RailwayCore
+import CSQLite
+
+enum PassportEvidenceChecks {
+    static func run() throws {
+        var count = 0
+        func check(_ condition: @autoclosure () -> Bool, _ label: String) throws {
+            guard condition() else { throw DataError.invalid("Passport evidence: \(label)") }
+            count += 1
+        }
+        let points = """
+        乘车日期：2025-04-06
+        车次：G123 发站：甲东站 到站：乙南站
+        入账日期：2025-04-08
+        乘车日期：2025-04-09
+        车次：D321
+        丙东 → 丁北
+        """
+        let rides = PassportEvidence.extract(points, source: .points).rides
+        try check(rides.count == 2, "two detail cards")
+        try check(rides[0].date == "2025-04-06" && rides[0].from == "甲东" && rides[0].to == "乙南", "service date and labelled stations")
+        try check(rides[1].train == "D321" && rides[1].to == "丁北", "second record boundary")
+        try check(rides.allSatisfy { $0.status == .needsReview && $0.departure.isEmpty }, "no guessed boarding or time")
+        let tsv = "到账日期\t车次\t到站\t乘车日期\t发站\t积分\t订单号\n2025-04-08\tG123\t乙南\t2025-04-06\t甲东\t500\tPRIVATE"
+        let table = PassportEvidence.extract(tsv, source: .points).rides
+        try check(table.count == 1 && table[0].duplicateKey == rides[0].duplicateKey && table[0].note.isEmpty, "table/PII")
+        try check(PassportEvidence.unique(rides + table).count == 2, "overlapping captures")
+        try check(PassportEvidence.extract("入账日期：2025-04-08 G123 甲东→乙南", source: .points).rides.isEmpty, "account date")
+        try check(PassportEvidence.extract("入账日期\n2025-04-08\n车次 G123\n甲东→乙南", source: .points).rides.isEmpty, "OCR split account date")
+        let splitDate = PassportEvidence.extract("乘车日期\n2025-04-06\n入账日期\n2025-04-08\n车次 G123\n甲东→乙南", source: .points)
+        try check(splitDate.rides.first?.date == "2025-04-06", "OCR service date before accounting date")
+        try check(PassportEvidence.extract("乘车日期：2025-04-06 G123 甲东→乙南 积分过期", source: .points).rides.isEmpty, "non-ride points")
+        try check(PassportEvidence.extract("2025-04-06 航班号：CZ319 甲机场→乙机场", source: .umetrip).rides.isEmpty, "flight")
+        try check(PassportEvidence.extract("04月06日 G123 甲东→乙南", source: .points).rides.isEmpty, "missing year")
+        try check(PassportEvidence.extract("2025-04-06 G123 甲东→乙南\n2025-04-09 D321 丙东→丁北", source: .umetrip).rides.count == 2, "two railway itinerary rows")
+        try check(PassportEvidence.extract("2025-04-06 G123 甲东→乙南\nG555 甲东→丁北", source: .points).rides.isEmpty, "mixed services")
+        let numeric = PassportEvidence.extract("乘车日期\t车次\t发站\t到站\n2025-04-06\t1461\t甲东\t乙南", source: .points)
+        try check(numeric.rides.first?.train == "1461", "numeric service with explicit column")
+        var ticket = rides[0]; ticket.to = ""; ticket.departure = "06:10"; ticket.note = "RA-QA"
+        let filled = PassportEvidence.reconcile(book: [ticket], evidence: [rides[0], rides[0]])
+        try check(filled.filled == 1 && filled.drafts[0].id == ticket.id && filled.drafts[0].to == "乙南"
+                  && filled.drafts[0].status == .needsReview && filled.drafts[0].note.contains("12306 积分明细"), "one match, preserved card ID and source")
+        var collision = rides[0]; collision.to = "戊北"
+        let different = PassportEvidence.reconcile(book: [ticket], evidence: [rides[0], collision])
+        try check(different.filled == 0 && different.drafts[0].to.isEmpty && different.options[ticket.id]?.count == 2, "two destinations")
+        var second = ticket; second.id = UUID()
+        let ambiguous = PassportEvidence.reconcile(book: [ticket, second], evidence: [rides[0]])
+        try check(ambiguous.filled == 0 && ambiguous.options.count == 2, "one record cannot fill two tickets")
+        var conflict = rides[0]; conflict.departure = "06:15"
+        try check(PassportEvidence.reconcile(book: [ticket], evidence: [conflict]).unmatched == 1, "contradictory time")
+        try check(PassportEvidence.reconcile(book: [rides[0]], evidence: [collision]).drafts == [rides[0]], "known destination preserved")
+        for (raw,kind,code,label) in [
+            ("17B","二等座","017B","17B"),("017a","软卧代软座","017a","17a"),("13b","硬卧代硬座","013b","13b"),
+            ("0031","硬卧","0031","3号下铺"),("31","硬卧","0031","3号下铺"),("8上铺","动卧","0083","8号上铺"),
+            ("0083","二等双软","0083","8号上铺"),("20中","硬卧","0202","20号中铺"),("下铺","","","下铺"),
+            ("31","硬座","","31号"),("109","硬座","","109号"),("31","","","31"),("无座","二等座","","无座"),
+            ("3号下铺","硬卧","0031","3号下铺"),("03下","二等卧","0031","3号下铺"),("０１７ａ","","017a","17a")] {
+            let p = PassportSeat.read(raw,seatClass:kind)
+            try check(p.code == code && p.label == label,"seat \(raw) / \(kind)")
+        }
+        let input = "乘车日期,车次,发站,到站,席别,车厢号,座位号,车票属性,票价（元）,计价依据,核对决定\n2025/4/6,G123,甲东,乙南,硬卧,03,31,学生票,12.5,按积分估价,\n2025/4/7,G123,乙南,丙西,硬座,03,31,,,,排除"
+        let exact = PassportEvidence.extract(input,source:.points).rides
+        let general = try JourneyImport.csv(input)
+        try check(exact.count == 1 && general.count == 1 && exact[0].ticket == general[0].ticket && general[0].date == "2025-04-06","both imports and exclusions")
+        try check(exact[0].ticket?.place.code == "0031" && exact[0].ticket?.attribute == "学生票" &&
+                  exact[0].ticket?.seat == "31" && exact[0].ticket?.fare == "12.5","raw and interpreted fields")
+        let merged = PassportEvidence.reconcile(book:[ticket],evidence:exact)
+        try check(merged.filled == 1 && merged.ticketFilled == 1 && merged.drafts[0].ticket == exact[0].ticket,"book keeps seat")
+        var old = exact[0]; old.ticket = nil; old.status = .travelled
+        let updates = PassportEvidence.ticketUpdates(book:[old],evidence:exact)
+        try check(updates.count == 1 && updates[0].id == old.id && updates[0].status == .travelled,"existing update retains id and travel status")
+        var other = exact[0]; other.ticket?.seat = "0083"
+        try check(PassportEvidence.ticketUpdates(book:[old],evidence:exact+[other]).isEmpty,"two seats cannot fill one ride")
+        try check(PassportEvidence.ticketUpdates(book:exact,evidence:[other]).isEmpty,"no seat overwrite")
+        let restored = try RailJourneyArchive.decode(RailJourneyArchive(journeys:exact).encode()).journeys
+        try check(restored == exact,"JSON backup preserves raw ticket")
+        // Construct a v1 database from a fresh synthetic snapshot and migrate only on a successful write.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:false)
+        defer { try? FileManager.default.removeItem(at:dir) }
+        let url = dir.appendingPathComponent("old.railwaydb")
+        try RailwayPassportDatabase.replaceJourneys([old],at:url)
+        var db: OpaquePointer?
+        let opened = sqlite3_open(url.path,&db)
+        let migrationSQL = "ALTER TABLE passport_journeys DROP COLUMN ticket_json; PRAGMA user_version=1; UPDATE atlas_meta SET value='1' WHERE key='schema_version';"
+        let rc = opened == SQLITE_OK ? sqlite3_exec(db,migrationSQL,nil,nil,nil) : opened
+        sqlite3_close(db); try check(rc == SQLITE_OK,"synthetic v1 fixture")
+        let before = try RailwayPassportDatabase.readJourneys(at:url)
+        let v1 = try RailwayPassportDatabase.summary(at:url)
+        try check(before == [old] && v1.schemaVersion == 1,"read-only v1 stays v1")
+        let v2 = try RailwayPassportDatabase.replaceJourneys(updates,at:url,expecting:before)
+        let reopened = try RailwayPassportDatabase.readJourneys(at:url)
+        try check(v2.schemaVersion == 2 && reopened == updates,"v1 to v2 and reopen")
+        print("PASS \(count) passport evidence and seat checks")
+    }
+}

@@ -16,6 +16,7 @@ async function main() {
       await page.evaluate(()=>showStationBoard("北京西"));
       await board.locator("input[type=date]").fill("2026-11-25");
       await board.locator("input[type=date]").dispatchEvent("change");
+      await board.locator("[data-directory-group=trains] > summary").click();
       await board.locator("input[type=search]").fill("G337");
       await board.locator("summary").filter({hasText:/^G337北京西/}).click();
     }

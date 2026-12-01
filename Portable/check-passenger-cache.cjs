@@ -14,10 +14,11 @@ async function board(page, item) {
   const panel=page.locator("#infoContent .station-directory");
   await panel.locator("input[type=date]").fill(item.date);
   await panel.locator("input[type=date]").dispatchEvent("change");
+  await panel.locator("[data-directory-group=trains] > summary").click();
   await panel.locator("input[type=search]").fill(item.train);
-  const row=panel.locator("details").filter({has:page.locator("summary").filter({
+  const row=panel.locator("summary").filter({
     hasText:new RegExp(`^${item.train}(?:/|${item.origin})`)
-  })}).filter({hasText:item.origin});
+  }).locator("..").filter({hasText:item.origin});
   assert.equal(await row.count(),1);
   await row.locator("summary").first().click();
   return row;

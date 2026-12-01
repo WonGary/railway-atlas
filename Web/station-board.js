@@ -36,9 +36,11 @@ const StationMapBoard = (() => {
     const bounds=state.map.getBounds();
     for (const [name,p] of positions()) if (bounds.contains(p)) railPoint(name,p,points);
   }
-  function mount(parent,name) {
+  function mount(parent,name,previous=null) {
     if (!name) return;
-    const root=document.createElement("section");root.dataset.stationDirectory=name; parent.prepend(root);
+    const root=document.createElement("section");root.dataset.stationDirectory=name;
+    if (previous) previous.replaceWith(root);
+    else parent.prepend(root);
     StationPanel.mount(root,name,{library:RailLibrary.current,coordinate:n=>positions().get(n),
       locate:(rows,title,names,fit)=>LineFocus.directory(title,rows,names,fit),
       endLine:LineFocus.endDirectory,trainAction:openStationTrain});
@@ -54,7 +56,10 @@ const StationMapBoard = (() => {
   }
   function reload() {
     const old=document.querySelector("#infoContent [data-station-directory]");
-    if (old) { const parent=old.parentNode, name=old.dataset.stationDirectory;old.remove();mount(parent,name); }
+    if (old) {
+      LineFocus.endDirectory();
+      mount(old.parentNode,old.dataset.stationDirectory,old);
+    }
   }
   return {setup,mount,focus,refresh,reload,coordinate:name=>positions().get(name)};
 })();

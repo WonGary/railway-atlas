@@ -74,6 +74,7 @@ const state = {
   quiz: null,
   quizScore: { correct: 0, total: 0 },
   parentContext: null,
+  assistantStation: null,
   selectedMetroStation: null,
   selectedMetroRoute: null,
   directoryLimit: 100,
@@ -640,6 +641,7 @@ function selectRoute(id, { fit = true, from = 0, to } = {}) {
   state.selectedMapFeature=null;
   to ??= full.stops.length - 1;
   if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to >= full.stops.length || from >= to) return;
+  state.assistantStation = null;
   const partial = from !== 0 || to !== full.stops.length - 1;
   let route = full;
   if (partial) {
@@ -1144,7 +1146,7 @@ function renderMetroStationInfo(city, station) {
     const route = routes.find(item => item.id === button.dataset.metroRoute);
     if (route) selectMetroRoute(city, route, {fit: true});
   }));
-  StationLayoutLayer.addFocusButton($("infoContent"),coordinate);
+  StationLayoutLayer.addStationActions($("infoContent"),coordinate);
   refreshMetroDetailVisibility();
 }
 
@@ -1215,7 +1217,7 @@ function renderInfo(name) {
     <p class="station-source">随包坐标用于线路示意，站场股道不在本数据范围内。${info.coordinate ? `<br>${info.coordinate[0].toFixed(5)}, ${info.coordinate[1].toFixed(5)}` : ""}
     </p>`;
   StationMapBoard.mount($("infoContent"),name);
-  StationLayoutLayer.addFocusButton($("infoContent"),info.coordinate);
+  StationLayoutLayer.addStationActions($("infoContent"),info.coordinate ?? StationMapBoard.coordinate(name));
   $("infoContent").querySelectorAll(".station-route-link").forEach(button => button.addEventListener("click", () => {
     const route = state.routes.find(item => item.train === button.dataset.train);
     if (route) selectRoute(route.id);
@@ -1457,6 +1459,18 @@ function openStationDialog() {
   $("stationDialog").showModal();
 }
 
+function askAboutSelectedStation() {
+  state.assistantStation = state.selectedStation;
+  const panel = $("assistantPanel");
+  if (AtlasPrefs.value.assistantPresentation === "window") {
+    $("popoutAssistant").click();
+    return;
+  }
+  if (panel.hidden || panel.hasAttribute("data-ui-folded")) $("toggleAssistant").click();
+  $("infoPanel").hidden = true;
+  $("questionInput").focus();
+}
+
 function contextText(mode) {
   if (mode === "none") return "";
   if (state.assistantWindow) return state.parentContext?.[mode] || "";
@@ -1469,6 +1483,13 @@ function contextText(mode) {
     const summary = `${selection.city.name} · ${feature.name} · OSM ${selection.city.sourceDate}`;
     return mode === "summary" ? summary : JSON.stringify({summary,routes:feature.routes?.map(r=>r.name),
       stops:feature.stops?.map(s=>s.name),operator:feature.operator,coordinate:feature.coordinate});
+  }
+  if (state.assistantStation && state.assistantStation === state.selectedStation) {
+    const name = state.assistantStation, info = stationInfo(name);
+    const lines = (StationPanel.national.lines.get(name) || []).map(line => line.title);
+    return mode === "summary" ? `所选车站：${name}${lines.length ? "。途经线路：" + lines.join("、") : ""}` :
+      JSON.stringify({station:name, lines, coordinate:info.coordinate ?? StationMapBoard.coordinate(name) ?? null,
+        trains:info.routes.map(route=>route.train)});
   }
   const route = state.route;
   if (!route) return state.selectedStation ? `所选车站 ${state.selectedStation}。${$("infoContent").innerText}`.slice(0,mode==="summary"?350:8000) :

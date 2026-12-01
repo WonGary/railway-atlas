@@ -245,7 +245,7 @@ enum JourneyInspectionValidation {
         }
         return result
     }
-    private static func press(_ id: String, label: String, _ window: NSWindow) async throws {
+    static func press(_ id: String, label: String, _ window: NSWindow) async throws {
         var labels = Set<String>()
         do { try await until("按钮 \(id.isEmpty ? label : id)") {
             if clickProbe(id, in: window) { return true }
@@ -310,7 +310,9 @@ enum JourneyInspectionValidation {
 extension View {
     @ViewBuilder func inspectionProbe(_ name: String) -> some View {
         #if os(macOS)
-        if CommandLine.arguments.contains(JourneyInspectionValidation.flag) {
+        if CommandLine.arguments.contains(JourneyInspectionValidation.flag) ||
+            (CommandLine.arguments.contains("--ui-smoke") &&
+             (CommandLine.arguments.contains("--station-directory-check") || CommandLine.arguments.contains("--line-focus-check"))) {
             background(InspectionControlMarker(name: name).allowsHitTesting(false))
         } else { self }
         #else

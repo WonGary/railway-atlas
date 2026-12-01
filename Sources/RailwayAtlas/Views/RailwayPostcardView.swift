@@ -127,7 +127,12 @@ struct RailwayPostcardTicket: Equatable, Sendable {
     var ticketMark: String { (orderedMarks + [customMark]).joined() }
     var displayedMark: String { ticketMark.isEmpty ? "成人" : ticketMark }
     var seatLabel: String {
-        seatNumber.isEmpty || ["无座","不对号入座"].contains(seatNumber) || seatNumber.hasSuffix("铺") || seatNumber.hasSuffix("包厢") || seatNumber.hasSuffix("号")
+        if seatNumber.hasSuffix("上") || seatNumber.hasSuffix("中") || seatNumber.hasSuffix("下") ||
+            (seatClass.contains("卧") && seatNumber.allSatisfy(\.isNumber)) {
+            let place = PassportSeat.read(seatNumber,seatClass:seatClass)
+            if place.kind == "卧铺" || place.kind == "仅知铺别" { return place.label }
+        }
+        return seatNumber.isEmpty || ["无座","不对号入座"].contains(seatNumber) || seatNumber.hasSuffix("铺") || seatNumber.hasSuffix("包厢") || seatNumber.hasSuffix("号")
             ? seatNumber : seatNumber + "号"
     }
     private(set) var linksNumbers = true
@@ -229,7 +234,14 @@ struct RailwayPostcardTicket: Equatable, Sendable {
         value.route = routeText(from: journey.from, to: journey.to)
         value.originLatin = TicketText.stationLatin(for: journey.from)
         value.destinationLatin = TicketText.stationLatin(for: journey.to)
+        value.applyPassport(journey.ticket)
         return value
+    }
+    mutating func applyPassport(_ t: PassportTicket?) {
+        guard let t else { return }
+        seatClass = t.seatClass; coachNumber = t.coach; seatNumber = t.place.label
+        fare = t.fare
+        if t.attribute == "学生票" { marks.insert("学") } else { marks.remove("学") }
     }
 
     static func randomSample(for journey: RailJourney) -> Self {
@@ -351,7 +363,11 @@ struct RailwayPostcardView: View {
     @State private var preparing = false
     @State private var retry = 0
     @State private var ticket = RailwayPostcardTicket()
-    @State private var ticketSeedKey = ""
+    private struct TicketSeed: Equatable {
+        let id: UUID, route: String, fields: PassportTicket?
+    }
+    @State private var ticketSeed: TicketSeed?
+    private var currentTicketSeed: TicketSeed { TicketSeed(id:journey.id,route:routeKey,fields:journey.ticket) }
     @State private var mapLayers = PostcardMapLayers.standard
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -569,17 +585,22 @@ struct RailwayPostcardView: View {
         .onChange(of:style) { _,newStyle in
             if newStyle.usesTicketStock { ticket.selectKind(newStyle == .stockReceipt ? .receipt : .ride) }
         }
-        .task(id: routeKey + "/\(retry)") {
-            let key = routeKey
-            let draft = journey
-            if ticketSeedKey != key {
+        .onChange(of:currentTicketSeed,initial:true) { _,seed in
+            if ticketSeed != seed {
+                if ticketSeed?.fields != nil && seed.fields == nil {
+                    ticket.seatClass = ""; ticket.coachNumber = ""; ticket.seatNumber = ""; ticket.fare = ""; ticket.marks.remove("学")
+                }
                 synchronizeTicket()
                 shareCode = nil
                 shareURL = nil
                 shareKey = ""
                 printShareCode = false
-                ticketSeedKey = key
+                ticketSeed = seed
             }
+        }
+        .task(id: routeKey + "/\(retry)") {
+            let key = routeKey
+            let draft = journey
             route = nil
             loadedKey = ""
             error = nil
@@ -624,6 +645,7 @@ struct RailwayPostcardView: View {
     }
 
     private func synchronizeTicket() {
+        ticket.applyPassport(journey.ticket)
         ticket.date = journey.date
         ticket.departureTime = journey.departure
         ticket.route = RailwayPostcardTicket.routeText(from: journey.from, to: journey.to)

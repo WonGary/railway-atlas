@@ -26,7 +26,7 @@ jobs:
           sdk=$(xcrun --sdk iphoneos --show-sdk-version)
           test "${sdk%%.*}" -ge 26
           version=$(cat Mobile/VERSION)
-          build="$GITHUB_RUN_NUMBER"
+          build=$(plutil -extract CFBundleVersion raw Config/Info.plist)
           archive="$RUNNER_TEMP/Railway-Atlas.xcarchive"
           xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS \
             -configuration Release -destination 'generic/platform=iOS' \
