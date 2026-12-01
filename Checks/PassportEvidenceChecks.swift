@@ -62,6 +62,26 @@ enum PassportEvidenceChecks {
         let input = "乘车日期,车次,发站,到站,席别,车厢号,座位号,车票属性,票价（元）,计价依据,核对决定\n2025/4/6,G123,甲东,乙南,硬卧,03,31,学生票,12.5,按积分估价,\n2025/4/7,G123,乙南,丙西,硬座,03,31,,,,排除"
         let exact = PassportEvidence.extract(input,source:.points).rides
         let general = try JourneyImport.csv(input)
+        if let path = ProcessInfo.processInfo.environment["ATLAS_POINTS_FIXTURES"] {
+            let legacy = ProcessInfo.processInfo.environment["ATLAS_PREVIOUS_LEDGER"] != nil
+            for file in ["ledger.csv","passport.csv"] + (legacy ? ["older-ledger.csv","older-candidates.csv"] : []) {
+                let bytes = try Data(contentsOf:URL(fileURLWithPath:path).appendingPathComponent(file))
+                let text = try JourneyImport.tableText(bytes)
+                for candidates in [try JourneyImport.csv(text), PassportEvidence.extract(text,source:.points).rides] {
+                    try check(candidates.map(\.train) == ["G123","K12","G125","D99","D7","D8"],"producer export and ownership: \(file)")
+                    try check(candidates.suffix(2).map { $0.ticket?.seat } == ["17A","17a"] &&
+                              candidates.suffix(2).map { $0.ticket?.fare } == ["0.0",""],"seat case and blank/zero fare")
+                }
+            }
+        }
+        let tab = "date\tfrom\tto\ttrain\n2025-01-02\t甲\t乙\tD1"
+        for (bom,codec) in [([UInt8](arrayLiteral:255,254),String.Encoding.utf16LittleEndian),
+                            ([UInt8](arrayLiteral:254,255),String.Encoding.utf16BigEndian)] {
+            let decoded = try JourneyImport.tableText(Data(bom) + tab.data(using:codec)!)
+            let imported = try JourneyImport.csv(decoded)
+            try check(imported.first?.to == "乙","UTF-16 tabular file")
+        }
+        try check((try? JourneyImport.tableText(Data([0xff,0xfe,0x64]))) == nil,"truncated spreadsheet")
         try check(exact.count == 1 && general.count == 1 && exact[0].ticket == general[0].ticket && general[0].date == "2025-04-06","both imports and exclusions")
         try check(exact[0].ticket?.place.code == "0031" && exact[0].ticket?.attribute == "学生票" &&
                   exact[0].ticket?.seat == "31" && exact[0].ticket?.fare == "12.5","raw and interpreted fields")

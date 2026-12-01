@@ -94,6 +94,14 @@ struct RailwayPostcardTicket: Equatable, Sendable {
         if document == "HZ" { return "HZ" + region.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(3) }
         return document == "JM" ? "JM" : ""
     }
+    func withDefaultPassenger(_ profile: TicketPassengerIdentity?) -> Self {
+        guard named, kind == .receipt, passengerName.isEmpty, identityNumber.isEmpty,
+              let profile else { return self }
+        var copy = self
+        copy.passengerName = profile.name; copy.identityNumber = profile.number
+        copy.document = profile.document
+        return copy
+    }
     var maskedID: String { named ? TicketText.maskedIdentityNumber(identityNumber,placeholder:"",document:document) : "" }
     var shownPassenger: String { named ? passengerName : "" }
     var fifth: String { kind == .ride || kind == .refund ? usageText : "" }
@@ -140,10 +148,27 @@ struct RailwayPostcardTicket: Equatable, Sendable {
     var printStationCode = "00000"
     var printStationHint = ""
 
+    static func officeStem(_ raw: String) -> String {
+        var name = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        for suffix in ["自售","站售","售"] where name.hasSuffix(suffix) {
+            name.removeLast(suffix.count); break
+        }
+        if name.hasSuffix("站") { name.removeLast() }
+        return name.trimmingCharacters(in:.whitespacesAndNewlines)
+    }
+    var printedIssuer: String {
+        let value = issuer.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard value.isEmpty else { return value }
+        let literal = printStationName.trimmingCharacters(in:.whitespacesAndNewlines)
+        let station = Self.officeStem(printStationName)
+        return station.isEmpty ? "" : literal.hasSuffix("售") ? literal : station + "售"
+    }
+    func printedDocument(blue: Bool) -> String {
+        blue && document == "JM" && printedIssuer.hasSuffix("售") ? "" : documentLabel
+    }
     mutating func setPrintStation(_ value: String) {
         printStationName = value
-        var name = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        if name.hasSuffix("站") { name.removeLast() }
+        let name = Self.officeStem(value)
         printStationHint = ""
         guard !name.isEmpty else { printStationCode = "00000"; return }
         let codes = PaperCatalog.printStationCodes[name] ?? []
@@ -363,6 +388,16 @@ struct RailwayPostcardView: View {
     @State private var preparing = false
     @State private var retry = 0
     @State private var ticket = RailwayPostcardTicket()
+    @AppStorage(TicketPassengerVault.defaultKey) private var useLocalPassenger = false
+    @AppStorage(TicketPassengerVault.revisionKey) private var passengerRevision = 0
+    @State private var localPassenger: TicketPassengerIdentity?
+    @State private var passengerNotice: String?
+    private var canUsePassenger: Bool {
+        useLocalPassenger && style == .stockReceipt && ticket.named && ticket.kind == .receipt
+    }
+    private var printedTicket: RailwayPostcardTicket {
+        ticket.withDefaultPassenger(canUsePassenger ? localPassenger : nil)
+    }
     private struct TicketSeed: Equatable {
         let id: UUID, route: String, fields: PassportTicket?
     }
@@ -455,7 +490,7 @@ struct RailwayPostcardView: View {
                         legs: currentRoute?.legs,
                         referenceLegs: currentRoute?.referenceLegs ?? [],
                         stations: currentRoute?.stations ?? [],
-                        ticket: ticket,
+                        ticket: printedTicket,
                         mapLayers: mapLayers,
                         shareCode: ticketCode
                     )
@@ -540,6 +575,13 @@ struct RailwayPostcardView: View {
                 .font(.subheadline)
 
                 PostcardTicketEditor(ticket: $ticket, origin: journey.from, showUsage: style.usesTicketStock, redStock: style == .stockRed)
+                if canUsePassenger {
+                    if let passengerNotice { Text(passengerNotice).font(.caption).foregroundStyle(.secondary) }
+                    else if localPassenger != nil && ticket.passengerName.isEmpty && ticket.identityNumber.isEmpty {
+                        Text("本张使用密码本的乘车人。手填姓名或证件号即可覆盖；关闭「实名票」可留空。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 if style.usesTicketStock {
                     DisclosureGroup("关于历史纸票") {
                         Text("自 2025 年 10 月 1 日起，境内铁路客运普遍使用电子发票。当时，跨境车票、应急纸质车票及通过铁路客票系统以外渠道办理的非实名制车票沿用原报销凭证。这里可按任意乘车日期制作旅程收藏。[铁路公告](https://www.12306.cn/mormhweb/zxdt/202410/t20241023_43048.html)")
@@ -578,6 +620,14 @@ struct RailwayPostcardView: View {
             }
             .frame(maxWidth: 920, alignment: .leading)
             .padding(24)
+        }
+        .onChange(of:"\(canUsePassenger):\(passengerRevision)",initial:true) { _,_ in
+            localPassenger = nil; passengerNotice = nil
+            guard canUsePassenger else { return }
+            do {
+                localPassenger = try TicketPassengerVault.read()
+                if localPassenger == nil { passengerNotice = "密码本为空，可在设置的「界面」页保存乘车人。" }
+            } catch { passengerNotice = error.localizedDescription }
         }
         .onChange(of: journey.from) { _, _ in
             model.postcardDraft.updateBoardingTime()
@@ -667,7 +717,7 @@ struct RailwayPostcardView: View {
                 legs: currentRoute?.legs,
                 referenceLegs: currentRoute?.referenceLegs ?? [],
                 stations: currentRoute?.stations ?? [],
-                ticket: ticket,
+                ticket: printedTicket,
                 mapLayers: mapLayers,
                 shareCode: ticketCode
             )
@@ -813,8 +863,8 @@ struct PostcardTicketEditor: View {
                 GridRow {
                     Text("第二行说明")
                     TextField("第二行说明", text: $ticket.secondNotice)
-                    Text("发售处")
-                    TextField("车站或收藏地", text: $ticket.issuer)
+                    Text("票面发售处")
+                    TextField(ticket.printedIssuer.isEmpty ? "默认随出票站，可自填" : ticket.printedIssuer, text: $ticket.issuer)
                 }
             }
             .textFieldStyle(.roundedBorder)
@@ -824,7 +874,7 @@ struct PostcardTicketEditor: View {
             if ticket.linksNumbers {
                 Toggle("使用完整上票号作为后缀",isOn:$ticket.fullSuffix)
                 DisclosureGroup("下票号组成") {
-                    TextField("打印站名", text: Binding(get: { ticket.printStationName },
+                    TextField("购票／出票站（以实际打印站查码）", text: Binding(get: { ticket.printStationName },
                         set: { ticket.setPrintStation($0) }))
                     Button("使用乘车出发站") { ticket.setPrintStation(origin) }
                         .disabled(origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -833,10 +883,10 @@ struct PostcardTicketEditor: View {
                     if !ticket.printStationHint.isEmpty {
                         Text(ticket.printStationHint).font(.caption).foregroundStyle(.secondary)
                     }
-                    TextField("中间代码（五位）",text:$ticket.middleCode)
+                    TextField("售票方式（2 位）＋窗口编号（3 位）",text:$ticket.middleCode)
                     TextField("发售日期 YYYY-MM-DD（留空采用票面日期）",text:$ticket.issueDate)
-                    TextField("四位日期码（可覆盖发售日期）",text:$ticket.dateCode)
-                    Text("00000 为站码占位值。发售日期按月日写入第 11–14 位，留空时暂用乘车日期。")
+                    TextField("原票财收结账月日（四位，可覆盖发售日期）",text:$ticket.dateCode)
+                    Text("前五位按实际出票站查码；00000 表示未选站。按 2015 年上海铁路警方的纸票说明，第 6–7 位为售票方式，第 8–10 位为窗口编号；00010 是本工具默认值。第 11–14 位为财收结账月日，可能与购票日不同。未填原码时用发售月日，两者都没填时用乘车月日。")
                         .font(.caption).foregroundStyle(.secondary)
                     if let message = ticket.serialValidationMessage {
                         Text(message).font(.caption).foregroundStyle(.red)

@@ -21,8 +21,8 @@ public enum PassportEvidence {
     }
 
     private static var dateRE: Regex<(Substring, Substring, Substring, Substring)> { #/([12][0-9]{3})[-年/.]([0-9]{1,2})[-月/.]([0-9]{1,2})日?(?![0-9])/# }
-    private static var trainRE: Regex<(Substring, Substring)> { #/(?i)(?:^|[^A-Z0-9])([GDCZTKYSLN][ ]?[0-9]{1,5}(?:/[0-9]{1,5})?)(?![A-Z0-9])/# }
-    private static var trainOnly: Regex<Substring> { #/^[GDCZTKYSLN]?[0-9]{1,5}(?:/[0-9]{1,5})?$/# }
+    private static var trainRE: Regex<(Substring, Substring)> { #/(?i)(?:^|[^A-Z0-9])([GDCZTKYSLNVX][ ]?[0-9]{1,5}(?:/[0-9]{1,5})?)(?![A-Z0-9])/# }
+    private static var trainOnly: Regex<Substring> { #/^[GDCZTKYSLNVX]?[0-9]{1,5}(?:/[0-9]{1,5})?$/# }
     private static var stationOnly: Regex<Substring> { #/^[\p{Han}A-Za-z·・（）()]{1,32}$/# }
     private static var clockRE: Regex<(Substring, Substring, Substring)> { #/([0-2]?[0-9])[:：]([0-5][0-9])(?![0-9])/# }
     private static func trim(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -69,15 +69,17 @@ public enum PassportEvidence {
     /// Tabular clipboard data uses header names, not column positions. Extra columns (e.g. ID and ticket number) are discarded.
     private static func table(_ text: String, source: PassportEvidenceSource) -> Extraction? {
         let first = text.prefix(while: { !$0.isNewline })
-        guard first.contains("车次") || first.contains("train") else { return nil }
+        let ledger = first.contains("积分项目") || first.contains("乘车人归属") || first.contains("归属标记")
+        guard ledger || first.contains("车次") || first.contains("train") else { return nil }
         let sep: Character = first.contains("\t") ? "\t" : ","
         guard first.contains(sep) else { return nil }
         guard let rows = try? JourneyImport.csvRows(text,delimiter:sep), let firstRow = rows.first else { return Extraction(skipped:1) }
         let header = firstRow.map(trim)
         guard header.contains(where: { ["车次", "列车车次", "train"].contains($0) }),
               header.contains(where: { (dateLabels + ["日期","date"]).contains($0) }),
-              header.contains(where: { (originLabels + ["区间","乘车区间","from"]).contains($0) }) else { return nil }
-        guard Set(header).count == header.count else { return Extraction(skipped:rows.count - 1) }
+              header.contains(where: { (originLabels + ["区间","乘车区间","from"]).contains($0) }) else { return ledger ? Extraction(skipped:max(1,rows.count-1)) : nil }
+        guard !header.contains(""), Set(header).count == header.count,
+              rows.dropFirst().allSatisfy({ $0.count == header.count }) else { return Extraction(skipped:max(1,rows.count - 1)) }
         var result = Extraction()
         func column(_ row: [String], _ names: [String]) -> String {
             for name in names {
@@ -88,8 +90,8 @@ public enum PassportEvidence {
         for values in rows.dropFirst() {
             let row = values.map(trim)
             let project = column(row,["积分项目"])
-            guard row.count == header.count, column(row,["核对决定"]) != "排除",
-                  project == "积分兑换车票" || !excluded(project),
+            guard JourneyImport.eligible(Dictionary(uniqueKeysWithValues:zip(header,row))),
+                  ["兑换车票","车票兑换","积分兑换车票"].contains(project) || !excluded(project),
                   !header.contains("航班号") else { result.skipped += 1; continue }
             let day = column(row, dateLabels + ["date"] + (header.contains(where: { containsAny($0, accountDates) }) ? [] : ["日期"]))
             let number = train(column(row, ["车次", "列车车次", "train"]))
@@ -100,7 +102,7 @@ public enum PassportEvidence {
                 to: b.isEmpty ? pair?.1 ?? "" : b, departure: clock(column(row, ["开车时间", "发车时间", "开点", "departure"])),
                 source: source.rawValue)
             ride.ticket = PassportTicket.fromColumns { column(row,$0) }
-            ride.note = [column(row,["核对说明"]),column(row,["人工备注"])].filter { !$0.isEmpty }.joined(separator:"；")
+            ride.note = [column(row,["核对说明"]),column(row,["人工备注","备注","note"])].filter { !$0.isEmpty }.joined(separator:"；")
             if ride.validationMessage == nil { result.rides.append(ride) } else { result.skipped += 1 }
         }
         return result
@@ -114,7 +116,7 @@ public enum PassportEvidence {
             .map(trim).filter { !$0.isEmpty }
         var result = Extraction(), block: [String] = []
         let labelledDate = #/(?:乘车日期|开车日期|出发日期|乘车时间)\s*[:：]?\s*([12][0-9]{3}[-年/.][0-9]{1,2}[-月/.][0-9]{1,2}日?)/#
-        let labelledTrain = #/(?i)(?:列车车次|车次)\s*[:：]?\s*([GDCZTKYSLN]?\s?[0-9]{1,5}(?:/[0-9]{1,5})?)(?![A-Z0-9])/#
+        let labelledTrain = #/(?i)(?:列车车次|车次)\s*[:：]?\s*([GDCZTKYSLNVX]?\s?[0-9]{1,5}(?:/[0-9]{1,5})?)(?![A-Z0-9])/#
         let labelledStart = #/(?:出发车站|出发站|出发地|发车站|始发站|上车站|发站)\s*[:：]?\s*([\p{Han}A-Za-z·・]{1,32}?)(?=\s|[,，;；]|到达站|到站|$)/#
         let labelledEnd = #/(?:到达车站|到达站|到达地|下车站|终到站|到站)\s*[:：]?\s*([\p{Han}A-Za-z·・]{1,32})(?=\s|[,，;；]|$)/#
         let pairRE = #/([\p{Han}A-Za-z·・]{1,32})\s*(?:→|->|—|–|－|-|\s至\s|至)\s*([\p{Han}A-Za-z·・]{1,32})/#

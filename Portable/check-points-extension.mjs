@@ -35,7 +35,7 @@ const text=L.passportCSV(input,true);
 const app=await read('Web/app.js'),start=app.indexOf('function parseCSV('),end=app.indexOf('\nlet cardRequest',start);
 assert(start>0&&end>start);
 const saved=vm.createContext({state:{journeys:[]},JourneyKeepsakes:{idFor:r=>[r.date,r.train,r.from,r.to,r.departure].join('|')},
-  STORAGE:{passport:'test'},writeStored:()=>true,renderPassport:()=>{},showToast:()=>{}});
+  STORAGE:{passport:'test'},confirm:()=>true,TextDecoder,Uint8Array,writeStored:()=>true,renderPassport:()=>{},showToast:()=>{}});
 vm.runInContext(app.slice(start,end)+';this.parse=parseCSV;this.ingest=importPassportFile;',saved);
 const rows=saved.parse(text);assert.equal(rows.length,3);assert.equal(rows[0]['席位编码'],'017a');
 assert.equal(rows[1]['席位编码'],'0031');assert.equal(rows[1]['票价（元）'],'86.5');assert.equal(rows[2]['座位号'],'');
@@ -47,6 +47,40 @@ assert.equal(saved.state.journeys[0].note,rows[0].note);
 assert.equal(saved.state.journeys[0].ticket.seat,'017a');
 assert.equal(saved.state.journeys[1].ticket.fare,'86.5');
 assert.equal(saved.state.journeys[1].ticket.basis,rows[1]['计价依据']);
+const sources=[...input,{...base,train:"D99",decision:"保留",type:"积分兑换车票",rawPoints:-1000},
+  {...base,train:"G901",decision:"保留",adjustment:true},
+  {...base,train:"D7",seat:"17A",manual:"0"},{...base,train:"D8",seat:"17a",rawPoints:"",manual:""}];
+const raw=L.csv(sources,true), passports=L.passportCSV(sources,true);
+const rawFile=(name,text)=>({target:{files:[{name,size:text.length,text:async()=>text}]}});
+const fixtures=[["ledger.csv",raw],["passport.csv",passports]];
+if(process.env.ATLAS_PREVIOUS_LEDGER) {
+  const prev=vm.createContext({});vm.runInContext(await readFile(process.env.ATLAS_PREVIOUS_LEDGER,"utf8"),prev);
+  const old=prev.RailwayPassportPoints || Object.values(prev).find(v=>v?.csv&&v?.candidate);
+  fixtures.push(["older-ledger.csv",old.csv(sources)],["older-candidates.csv",old.csv(sources.filter(old.candidate))]);
+}
+for(const [,source] of fixtures){
+  saved.state.journeys=[];
+  await saved.ingest(rawFile("source.csv",source));
+  assert.deepEqual(Array.from(saved.state.journeys,r=>r.train),["G123","K12","G125","D99","D7","D8"]);
+  assert.deepEqual(Array.from(saved.state.journeys.slice(-2),r=>[r.ticket.seat,r.ticket.fare]),[["17A","0.0"],["17a",""]]);
+}
+if(process.env.ATLAS_POINTS_FIXTURES) {
+  const {writeFile}=await import("node:fs/promises"),{join}=await import("node:path");
+  for(const [name,value] of fixtures) await writeFile(join(process.env.ATLAS_POINTS_FIXTURES,name),value);
+}
+for(const bad of ['date,from,to\n2026-01-01,A,",x','date,from,to\n2026-01-01,"A"xx,B','date,from,to\n2026-01-01,A"x,B',
+  'date,from,to\n2026-01-01,A,B,C','date,from,发站,to\n2026-01-01,A,B,C']) assert.throws(()=>saved.parse(bad));
+saved.state.journeys=[];
+await saved.ingest(rawFile("conflict.csv","date,from,to,train,seat\n2026-01-01,A,B,G1,17a\n2026-01-01,A,B,G1,17A"));
+assert.equal(saved.state.journeys.length,0);
+const tsv='date\tfrom\tto\ttrain\n2026-01-01\t甲东\t乙西\tD1';
+await saved.ingest({target:{files:[{name:'excel.tsv',size:tsv.length*2+2,arrayBuffer:async()=>new Uint8Array(Buffer.from('\uFEFF'+tsv,'utf16le')).buffer}]}});
+assert.equal(saved.state.journeys[0].from,"甲东");
+saved.confirm=()=>false;const before=JSON.stringify(saved.state.journeys);
+await saved.ingest(rawFile("source.csv",raw));assert.equal(JSON.stringify(saved.state.journeys),before);
+saved.confirm=()=>true;
+await saved.ingest(rawFile("bad.csv","date,from,to,train\n2026-02-31,甲,乙,D7\n2026-03-01,甲,甲,D2"));
+assert.equal(JSON.stringify(saved.state.journeys),before);
 saved.state.journeys=[{id:'kept',date:'2025-01-02',train:'K12',from:'甲东',to:'乙南',departure:'10:35',status:'travelled',note:'保留'}];
 const chinese={target:{files:[{name:'fixture.csv',size:80,text:async()=>'乘车日期,车次,发站,到站,席别,座位号,票价（元）,计价依据\n2025/1/2,K12,甲东,乙南,硬卧,3下铺,0,票面'}]}};
 saved.confirm=()=>false;await saved.ingest(chinese);assert(!saved.state.journeys[0].ticket);

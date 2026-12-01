@@ -26,6 +26,11 @@ enum PaperCatalog {
     static let seats: [[String]] = load("ticket-seats", fallback: [])
     static let codes: [String:String] = load("ticket-seat-codes", fallback: [:])
     static let digits: [String: [String: Loops]] = load("ticket-digits", fallback: [:])
+    struct ServiceLetter: Decodable {
+        let loops: Loops
+        let scale, baseline, advance, origin: CGFloat
+    }
+    static let letters: [String:ServiceLetter] = load("ticket-service-letters",fallback:[:])
     struct DigitMetrics: Decodable {
         let scale, baseline: CGFloat
         let advance, origin: [CGFloat]
@@ -80,10 +85,17 @@ enum PaperCatalog {
 }
 
 struct PaperType: Codable, Equatable {
+    enum BottomInk: String, Codable, CaseIterable {
+        case tall, compact
+        var title: String { self == .tall ? "瘦高" : "稍短" }
+        var serialSize: CGFloat { self == .tall ? 1.0 : 0.82 }
+        var width: CGFloat { self == .tall ? 0.76 : 0.98 }
+    }
     static let key = "railway-atlas-paper-type-v1"
     var family = "classic"
     var customFont = ""
     var overrides: [String:PaperCatalog.Loops] = [:]
+    var bottomInk: BottomInk?
     static let families = [("classic","按纸票分配（站名黑体，正文中宋）"),("song","宋体"),("hei","黑体"),("kai","楷体"),
                            ("core","Core Sans DS（本机字体）"),("custom","自填本机字体名称")]
     static func read(_ data: Data) -> Self { (try? JSONDecoder().decode(Self.self,from:data)) ?? Self() }
@@ -147,6 +159,9 @@ struct PaperTypeSettings: View {
             }
             if type.family == "custom" {
                 TextField("本机字体名称",text:Binding(get:{type.customFont},set:{ val in update { $0.customFont=String(val.prefix(80)) } }))
+            }
+            Picker("下票号字形",selection:Binding(get:{type.bottomInk ?? .tall},set:{ val in update { $0.bottomInk=val } })) {
+                ForEach(PaperType.BottomInk.allCases,id:\.self) { Text($0.title).tag($0) }
             }
             Picker("字形组",selection:$group) { Text("票面数字").tag("body"); Text("车次数字").tag("train") }
                 .pickerStyle(.segmented)
@@ -220,13 +235,20 @@ struct PaperInkText: View {
                 let metrics = PaperCatalog.metrics[group]
                 let track = (PaperCatalog.print.tracking[span.field] ?? 0) * em
                 let font = type.printFont(em, role:span.role)
-                let widthScale = span.field == "serialNumber" ? PaperCatalog.print.serialWidth : 1
+                let widthScale = span.field == "serialNumber" ? (type.bottomInk ?? .tall).width : 1
                 var punctuationFont: CTFont?
                 let y = -span.rise * size
                 width += span.gap * size
                 for (index, char) in span.text.enumerated() {
                     if index > 0 { width += track }
                     let text = String(char)
+                    if span.field == "trainCode", let g = PaperCatalog.letters[text] {
+                        let height = em * 1.04
+                        glyphs.append((CGPoint(x:width + height*g.origin,y:y + height*g.baseline),nil,
+                                       PaperType.path(g.loops).cgPath,height*g.scale,1))
+                        width += height*g.advance
+                        continue
+                    }
                     if let n = char.asciiValue, (48...57).contains(n),
                        let m = metrics, m.advance.count == 10, m.origin.count == 10,
                        span.role == "body" || span.role == "train" || type.overrides[group+text] != nil {
@@ -239,8 +261,9 @@ struct PaperInkText: View {
                                     attributes:[.init(kCTFontAttributeName as String):font]))
                                 slot = CGFloat(CTLineGetTypographicBounds(line,nil,nil,nil))
                             }
-                            let sx = widthScale * slot/vectorSlot
-                            glyphs.append((CGPoint(x:width + em*m.origin[digit]*sx, y:y + em*m.baseline),
+                            let scaleX: CGFloat = span.field == "trainCode" ? 0.94 : span.field == "time" ? 0.93 : 1
+                            let sx = widthScale * slot/vectorSlot * scaleX
+                            glyphs.append((CGPoint(x:width + (1-scaleX)*slot/2 + em*m.origin[digit]*sx, y:y + em*m.baseline),
                                            nil, PaperType.path(loops).cgPath, em*m.scale, sx))
                             width += slot*widthScale
                             continue
@@ -248,14 +271,16 @@ struct PaperInkText: View {
                     }
                     let punct = !span.field.isEmpty && ".:".contains(char)
                     if punct && punctuationFont == nil { punctuationFont = type.printFont(em, role:"punctuation") }
-                    let seatLetter = span.field == "seat" && char.isASCII && char.isLetter
-                    let letterFont = seatLetter ? CTFontCreateCopyWithAttributes(font,em*PaperCatalog.print.seatLetterSize,nil,nil) : font
+                    let latinScale: CGFloat = span.field == "seat" && char.isASCII && char.isLetter ? PaperCatalog.print.seatLetterSize :
+                        (span.field == "trainCode" && char.isASCII && char.isLetter ? 0.96 : 1)
+                    let letterFont = latinScale == 1 ? font : CTFontCreateCopyWithAttributes(font,em*latinScale,nil,nil)
                     let line = CTLineCreateWithAttributedString(NSAttributedString(string:text, attributes:[
                         .init(kCTFontAttributeName as String): punct ? punctuationFont ?? font : letterFont,
                         .init(kCTForegroundColorFromContextAttributeName as String): true
                     ]))
                     let natural = CGFloat(CTLineGetTypographicBounds(line,nil,nil,nil))
-                    let slot = punct ? (metrics?.advance.first.map { $0*em } ?? natural) : natural
+                    let slot = span.field == "time" && char == ":" ? em*0.24 :
+                        (punct ? (metrics?.advance.first.map { $0*em } ?? natural) : natural)
                     glyphs.append((CGPoint(x:width + (slot-natural)*widthScale/2,y:y),line,nil,1,widthScale))
                     width += slot*widthScale
                 }

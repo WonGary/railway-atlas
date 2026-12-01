@@ -14,7 +14,7 @@ Noto Serif SC Medium: © 2017–2024 Adobe (http://www.adobe.com/).
 Noto Sans SC Regular: © 2014–2021 Adobe (http://www.adobe.com/).
 两款字体均采用下列 SIL Open Font License 1.1。
 
-车次数字为铁路图鉴使用的轮廓，取自 Liberation Serif。其许可如下。
+车次数字和 A–Z 字母的矢量轮廓取自 Liberation Serif。其许可如下。
 https://github.com/liberationfonts/liberation-fonts
 
 Digitized data copyright (c) 2010 Google Corporation

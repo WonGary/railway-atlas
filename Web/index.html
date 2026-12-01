@@ -143,7 +143,7 @@
             <div class="record-actions">
               <button id="exportPassport" class="text-button">导出 JSON</button>
               <button id="exportPassportCSV" class="text-button">导出 CSV</button>
-              <label class="file-button">导入记录<input id="importPassport" type="file" accept=".json,.csv,application/json,text/csv"></label>
+              <label class="file-button">导入记录<input id="importPassport" type="file" accept=".json,.csv,.tsv,application/json,text/csv,text/tab-separated-values"></label>
             </div>
             <details id="passportPointsHelp">
               <summary>用 12306 积分助手导入（桌面 Edge）</summary>
@@ -210,7 +210,7 @@
               <fieldset id="postcardMarks" class="ticket-marks"><legend>票面标记（可多选）</legend></fieldset>
               <div class="two-fields">
                 <label>其他标记<input id="postcardMark" type="text" placeholder="可留空"></label>
-                <label>售票处<input id="postcardIssuer" type="text" placeholder="铁路图鉴·纪念样张"></label>
+                <label>票面发售处<input id="postcardIssuer" type="text" placeholder="默认随出票站，可自填"></label>
               </div>
               <div class="two-fields">
                 <label>出发站拼音<input id="postcardFromLatin" type="text" placeholder="可留空"></label>
@@ -220,14 +220,14 @@
               <label class="toggle-row"><input id="linkTicketNumbers" type="checkbox" checked>下票号末七位跟随上票号</label>
               <label>联动方式<select id="paperSuffix"><option value="tail">末七位（短票号取全部）</option><option value="full">完整上票号</option></select></label>
               <details open><summary>下票号组成</summary>
-                <label>打印站名<input id="paperPrintStation" type="text" placeholder="按实际取票或打印车站填写"></label>
+                <label>购票／出票站<input id="paperPrintStation" type="text" placeholder="按实际打印站查码，票面自动加「售」"></label>
                 <button id="paperUseOrigin" type="button">使用乘车出发站</button>
                 <label>打印站代码（前五位）<input id="paperStationPrefix" type="text" inputmode="numeric" maxlength="5" value="00000"></label>
                 <span id="paperStationHint" aria-live="polite"></span>
-                <label>中间代码（第六至十位）<input id="paperMiddleCode" type="text" inputmode="numeric" maxlength="5" value="00010"></label>
+                <label>售票方式（2 位）＋窗口编号（3 位）<input id="paperMiddleCode" type="text" inputmode="numeric" maxlength="5" value="00010"></label>
                 <label>发售日期<input id="paperIssueDate" type="date"></label>
-                <label>四位发售日期码<input id="paperDateCode" inputmode="numeric" maxlength="4" placeholder="可覆盖发售日期"></label>
-                <p>站名可离线查码，也可手填。00000 为占位值。发售日期按月日写入第 11–14 位，留空时暂用乘车日期。</p>
+                <label>原票财收结账月日<input id="paperDateCode" inputmode="numeric" maxlength="4" placeholder="四位 MMDD，优先于发售日期"></label>
+                <p>前五位按实际出票站查码；00000 表示未选站。按 2015 年上海铁路警方的纸票说明，第 6–7 位为售票方式，第 8–10 位为窗口编号；00010 是本工具默认值。第 11–14 位为财收结账月日，可能与购票日不同。未填原码时用发售月日，两者都没填时用乘车月日。</p>
                 <p id="paperSerialStatus" aria-live="polite"></p>
               </details>
               <label>下票号<input id="postcardBottomNo" type="text" readonly></label>
@@ -348,9 +348,23 @@
         </section>
         <section class="workspace-page" data-page="settings" hidden>
           <div id="mapSettings"></div>
+          <details class="postcard-fields"><summary>报销凭证 · 本机乘车人密码本</summary>
+            <p>资料用口令加密，只存在这个浏览器，不进入行程备份。刷新或关闭页面会锁定，忘记口令只能删除重建。导出的实名票面和文字二维码含姓名及脱敏证件号。</p>
+            <fieldset id="paperVaultFields"><legend>本地乘车人</legend>
+              <label>口令<input id="paperVaultPass" type="password" autocomplete="off" maxlength="256"></label>
+              <button type="button" id="paperVaultUnlock">解锁</button> <button type="button" id="paperVaultLock">锁定</button>
+              <label>姓名<input id="paperVaultName" autocomplete="off" maxlength="80"></label>
+              <label>证件类型<select id="paperVaultDoc"><option value="JM">居民身份证</option><option value="HZ">护照</option><option value="other">其他证件</option></select></label>
+              <label>证件号<input id="paperVaultID" type="password" autocomplete="off" maxlength="80"></label>
+              <button type="button" id="paperVaultSave">加密保存并用于报销凭证</button>
+              <label><input id="paperVaultUse" type="checkbox">用于实名报销凭证</label>
+              <button type="button" id="paperVaultDelete">删除本机资料</button>
+            </fieldset><p id="paperVaultStatus" role="status"></p>
+          </details>
           <details class="postcard-fields" id="ticketTypeSettings">
             <summary>铁路明信片 · 纸票字体</summary>
             <label>票面中文字体<select id="ticketBodyFont"><option value="classic">按纸票分配（站名黑体，正文中宋）</option><option value="song">宋体</option><option value="hei">黑体</option><option value="kai">楷体</option><option value="core">Core Sans DS（本机字体）</option><option value="custom">自填本机字体名称</option></select></label>
+            <label>下票号字形<select id="ticketBottomInk"><option value="tall">瘦高</option><option value="compact">稍短</option></select></label>
             <input id="ticketCustomFont" aria-label="本机字体名称" maxlength="80" hidden>
             <div class="two-fields"><label>字形组<select id="ticketDigitGroup"><option value="body">票面数字</option><option value="train">车次数字</option></select></label><label>编辑数字<select id="ticketDigit"></select></label></div>
             <svg id="ticketDigitCanvas" viewBox="-10 -6 100 112" tabindex="0" role="group" aria-label="拖动数字轮廓上的点，方向键可微调"></svg>
@@ -611,7 +625,7 @@
   <script src="./station-directory/paths/manifest.js"></script>
   <script src="./station-directory/section-router.js"></script>
   <script src="./station-directory/paths.js"></script>
-  <script src="./data/ticket-stock.js"></script><script src="./paper-ticket.js"></script>
+  <script src="./data/ticket-stock.js"></script><script src="./paper-ticket.js"></script><script src="./ticket-vault.js"></script>
   <script src="./ticket-face.js"></script>
   <script src="./data/station-transliterations.js"></script>
   <script src="./card-map.js"></script>

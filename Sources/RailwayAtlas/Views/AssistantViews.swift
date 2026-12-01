@@ -72,6 +72,7 @@ struct AtlasSettingsView: View {
                     PanelSettingsView()
                     #endif
                     Divider()
+                    TicketPassengerSettings()
                     PaperTypeSettings()
                     Toggle("显示地图状态卡", isOn: $map.statusVisible)
                     Button("重置状态卡位置") { map.statusOffset = .zero; map.statusVisible = true }

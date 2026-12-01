@@ -40,9 +40,13 @@ enum JourneyDocumentImport {
                         guard evidence == nil else { throw DataError.invalid("请用截图、PDF 或表格文字提供来源明细。") }
                         result.journeys += try RailJourneyArchive.decode(data).journeys
                     case "csv", "tsv":
-                        guard let text = String(data: data, encoding: .utf8) else { throw DataError.invalid("请使用 UTF-8 CSV") }
+                        let text = try JourneyImport.tableText(data)
                         if evidence != nil { addText(text, ordinarySource: "") }
-                        else { result.journeys += try JourneyImport.csv(text) }
+                        else {
+                            let batch = try JourneyImport.csvBatch(text)
+                            result.journeys += batch.rides
+                            if batch.skipped > 0 { result.notes.append("\(url.lastPathComponent)：\(batch.skipped) 行未列入候选。请在积分助手中核对乘车人、交易类型和核对决定。") }
+                        }
                     case "pdf":
                         guard let doc = PDFDocument(data: data), !doc.isLocked, doc.pageCount <= 30 else {
                             throw DataError.invalid("PDF 加密、损坏或超过 30 页")

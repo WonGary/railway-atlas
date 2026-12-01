@@ -9,7 +9,7 @@ extension RailwayPostcardTicket {
             ("席别", seatClass), ("车厢", coachNumber), ("席位", seatLabel), ("票价", fare),
             ("标记", ticketMark), ("检票", checkNumber), ("上票号", ticketNumber), ("下票号", serialNumber),
             ("乘车人", shownPassenger), ("证件", maskedID), ("证件类型", documentLabel),
-            ("发售处", issuer), ("出发站拼音", originLatin), ("到达站拼音", destinationLatin),
+            ("发售处", printedIssuer), ("出发站拼音", originLatin), ("到达站拼音", destinationLatin),
             ("票种",kind.rawValue), ("票面用语", usageText), ("补充用语", fifth.isEmpty ? "" : sixth),
             ("说明", notice), ("补充", secondNotice)
         ]
@@ -62,7 +62,7 @@ struct ReferenceTicketFace: View {
                      PaperSpan(String(components[2]),field:"day",gap:0.12),.unit("日")]
         }
         let time = ticket.departureTime.isEmpty ? journey.departure : ticket.departureTime
-        return spans + [PaperSpan(time.isEmpty ? "—" : time,field:"time",gap:0.35),.unit("开")]
+        return spans + [PaperSpan(time.isEmpty ? "—" : time,factor:0.94,field:"time",gap:0.35),.unit("开")]
     }
     private var seat: [PaperSpan] {
         var spans = [PaperSpan(ticket.coachNumber,field:"coach"),.unit("车")]
@@ -134,7 +134,7 @@ struct ReferenceTicketFace: View {
             }
             station(journey.from,ticket.originLatin,140)
             station(journey.to,ticket.destinationLatin,494)
-            label(journey.train,262,90,116,32,.center,role:"train")
+            label([PaperSpan(journey.train,role:"train",field:"trainCode")],252,90,136,36,.center)
             Path { p in p.move(to:.init(x:260,y:98));p.addLine(to:.init(x:380,y:98));p.addLine(to:.init(x:372,y:93)) }.stroke(ink,lineWidth:1.6)
             label(calendar,26,156,365,29)
             label(seat,371.5,156,217,27,.center)
@@ -166,9 +166,12 @@ struct ReferenceTicketFace: View {
                 label("文字过长，无法编码",478,304,137,13,.center)
             }
             tint.opacity(0.38).frame(width:640,height:34).position(x:320,y:387)
-            label([PaperSpan(ticket.serialNumber,role:"serial",field:"serialNumber")],27,395,315,26)
-            label(ticket.issuer,350,394,ticket.documentLabel.isEmpty ? 260 : 179,16)
-            label(ticket.documentLabel,536,394,79,16,.trailing)
+            let doc = ticket.printedDocument(blue: blue)
+            let bottomInk = type.bottomInk ?? .tall
+            label([PaperSpan(ticket.serialNumber,role:"serial",factor:bottomInk.serialSize,field:"serialNumber"),
+                   PaperSpan(doc,role:"serial",factor:0.82,field:"docSuffix",gap:0.48)],
+                  27,395,ticket.printedIssuer.isEmpty ? 576 : 320,26)
+            label(ticket.printedIssuer,350,394,266,19)
             }
             cutEdges
         }

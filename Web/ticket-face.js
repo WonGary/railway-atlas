@@ -11,6 +11,11 @@
   const defaults = () => PaperTicket.defaultNotices;
   const rawField = (id,fallback="") => element(id)?.value.trim() ?? fallback;
   const paperKind = () => rawField("paperKind","报销凭证");
+  const officeStem = raw => String(raw).trim().replace(/(?:自售|站售|售)$/u,"").replace(/站$/u,"").trim();
+  const officeLabel = raw => officeStem(raw) ? (raw.trim().endsWith("售") ? raw.trim() : officeStem(raw)+"售") : "";
+  const printedOffice = () => {
+    return rawField("postcardIssuer") || officeLabel(rawField("paperPrintStation"));
+  };
   const saleMarks = ["网","现","支"];
   const numbered = (count, width=2) => Array.from({length: count}, (_, i) => String(i+1).padStart(width,"0"));
   function seatsFor(kind) {
@@ -46,7 +51,8 @@
     let stationIndex, lookupRevision = 0;
     async function applyPrintStation() {
       const revision = ++lookupRevision;
-      const name = printStation.value.trim().replace(/站$/, "");
+      const name = officeStem(printStation.value);
+      element("postcardIssuer").placeholder = officeLabel(printStation.value) || "默认随出票站，可自填";
       prefix.value = name ? "" : "00000";
       stationHint.textContent = "";
       syncNumbers(); redraw();
@@ -76,6 +82,7 @@
     };
     PaperTicket.setupSeatSearch(()=>element("postcardSeatClass").dispatchEvent(new Event("change")));
     PaperTicket.setupFonts(redraw);
+    PaperVault.setup(redraw);
     setOptions("postcardCar", numbered(24));
     setOptions("postcardSeat", seatsFor(element("postcardSeatClass").value));
     for (const id of ["postcardSeatClass","postcardCar","postcardSeat"]) {
@@ -441,7 +448,7 @@
       valueFromJourney(journey, ["note"], "山川迢迢，来日方长。")
     );
     const stops = journey?.stops?.map(stop => stop?.name).filter(Boolean) || [];
-
+    const profile = options.usePassenger === false ? undefined : global.PaperVault?.forReceipt();
     return {
       from,
       to,
@@ -454,10 +461,11 @@
       arrival,
       fromLatin,
       toLatin,
-      passenger: element("paperNamed")?.checked === false ? "" : rawField("postcardPassenger",passenger),
+      passenger: element("paperNamed")?.checked === false ? "" : profile?.name ?? rawField("postcardPassenger",passenger),
       ticketNo,
       idNo,
-      idNoDisplay: element("paperNamed")?.checked === false ? "" : maskedIdentity(rawField("postcardIdNo",idNo)),
+      idNoDisplay: element("paperNamed")?.checked === false ? "" : profile?.masked ?? maskedIdentity(rawField("postcardIdNo",idNo)),
+      profileDocument: profile?.document,
       price: (rawField("postcardStyle").startsWith("stock-") ? rawField("postcardPrice", price) : price).replace(/^¥\s*/, ""),
       car,
       seat,
@@ -1377,13 +1385,13 @@
       "https://wongary.github.io/railway-atlas"].join("\n");
   }
   function stockFields(data, receipt) {
-    const kind=paperKind(), doc=rawField("paperDocument");
+    const kind=paperKind(), doc=data.profileDocument ?? rawField("paperDocument");
     const usage=rawField("postcardUsage")==="blank" ? "" : inputValue(["postcardUsage"]);
     const fifth=kind==="退票费凭证" || (kind==="乘车票" && usage!=="仅供报销使用");
     return {
       top:rawField("postcardTicketNo",data.ticketNo),bottom:rawField("postcardBottomNo",data.bottomNo),
       seat: !data.seat || /号$|铺$|包厢$|^无座$|^不对号入座$/.test(data.seat) ? data.seat : data.seat+"号",
-      issuer:rawField("postcardIssuer"),kind,usage,
+      issuer:printedOffice(),kind,usage,
       fifth:fifth?usage:"",sixth:fifth?(kind==="退票费凭证"?"仅供报销使用":""):usage,
       document: element("paperNamed")?.checked===false?"":(doc==="HZ"?"HZ"+rawField("paperRegion").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,3):doc==="JM"?"JM":""),
       notice:rawField("postcardNotice",defaults()[0]),notice2:rawField("postcardNotice2",defaults()[1])
@@ -1448,13 +1456,13 @@
     if(data.gate)row(/^检票/.test(data.gate)?data.gate:`检票：${data.gate}`,615,37,19,268,"right");
     station(data.fromTicket,data.fromLatin==="ORIGIN" ? "" : data.fromLatin,140);
     station(data.toTicket,data.toLatin==="DESTINATION" ? "" : data.toLatin,494);
-    row([{text:data.train,role:"train"}],320,90,32,116,"center");
+    row([{text:data.train,role:"train",field:"trainCode"}],320,90,36,136,"center");
     line(ctx,261,98,379,98,ink,1.6);line(ctx,372,93,379,98,ink,1.6);
     const unit = (text,gap=.07) => ({text,factor:.59,rise:.16,gap});
     const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(data.date);
     const calendar = date ? [{text:date[1],field:"year"},unit("年"),{text:date[2],field:"month",gap:.12},
       unit("月"),{text:date[3],field:"day",gap:.12},unit("日")] : [{text:data.dateText}];
-    row([...calendar,{text:data.departure || "—",field:"time",gap:.35},unit("开")],26,156,29,365);
+    row([...calendar,{text:data.departure || "—",factor:.94,field:"time",gap:.35},unit("开")],26,156,29,365);
     const seat = /^([0-9A-Za-z]+)(.*)$/u.exec(stock.seat);
     row([{text:data.car,field:"coach"},unit("车"), ...(seat ?
       [{text:seat[1],field:"seat",gap:.31},unit(seat[2])] : [{text:stock.seat,gap:.31}])],480,156,27,217,"center");
@@ -1488,16 +1496,17 @@
       row("文字过长，无法编码",547,302,13,134,"center");
     }
     ctx.fillStyle=blue?"#8ac5cb":"#db9d98";ctx.fillRect(0,370,640,34);
-    row([{text:stock.bottom,role:"serial",field:"serialNumber"}],27,395,26,315);
-    row(stock.issuer,350,394,16,stock.document?179:260);
-    row(stock.document,615,394,16,79,"right");
+    const printedDoc = blue && stock.document === "JM" && stock.issuer.endsWith("售") ? "" : stock.document;
+    row([{text:stock.bottom,role:"serial",factor:PaperTicket.serialSize(),field:"serialNumber"},
+      {text:printedDoc,role:"serial",factor:.82,gap:.48,field:"docSuffix"}],27,395,26,stock.issuer?320:576);
+    row(stock.issuer,350,394,19,266);
   }
 
   function drawTicketFace(ctx, style, palette, journey) {
     const key = normalizeStyle(style);
     const variant = String(style || "");
     const colours = { ...PALETTES[key], ...(palette || {}) };
-    const data = resolveData(journey);
+    const data = resolveData(journey,{usePassenger:variant==="stock-receipt"});
     ctx.save();
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
     if (variant === "stock-receipt" || variant === "stock-red" || variant === "stock-blue") stockTicket(ctx,data,variant !== "stock-red",variant === "stock-receipt");
@@ -1522,7 +1531,7 @@
     setupEditor,
     syncNumbers,
     ticketText(journey, receipt = true) {
-      const data = resolveData(journey);
+      const data = resolveData(journey,{usePassenger:receipt});
       return ticketText(data,stockFields(data,receipt));
     },
     styles: Object.keys(STYLE_ALIASES),

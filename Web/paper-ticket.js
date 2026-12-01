@@ -1,6 +1,6 @@
 (function () {
   "use strict";
-  const {seats, codes, digits, metrics, print} = globalThis.TicketStockCatalog;
+  const {seats, codes, digits, metrics, print, letters} = globalThis.TicketStockCatalog;
   const byID = id => document.getElementById(id);
   const fontFamilies = print.families;
   let loadedFaces;
@@ -16,12 +16,13 @@
     refund: ["报销凭证 遗失不补", "退票改签请交回车站"],
     ferry: ["温馨提示：本次列车途经琼州海峡，特殊季节遇台风等恶劣天气，", "轮渡可能停航，敬请关注天气预报。"]
   };
-  const prefs = {family:"classic", customFont:"", overrides:{}};
+  const prefs = {family:"classic", customFont:"", overrides:{}, bottomInk:"tall"};
   try {
     const saved = JSON.parse(localStorage.getItem(key));
     if (saved && (fontFamilies[saved.family] || saved.family === "custom")) {
       prefs.family = saved.family;
       prefs.customFont = String(saved.customFont || "").slice(0,80);
+      prefs.bottomInk = saved.bottomInk === "compact" ? "compact" : "tall";
       for (const [id,loops] of Object.entries(saved.overrides || {})) {
         if (/^(body|train)[0-9]$/.test(id) && Array.isArray(loops) && loops.length <= 12 &&
             loops.every(loop=>Array.isArray(loop) && loop.length >= 3 && loop.length <= 512 &&
@@ -63,18 +64,26 @@
       const m = metrics[group];
       const track = (print.tracking[field] || 0) * em;
       chars.forEach((c,i) => {
+        if(field==="trainCode" && Object.hasOwn(letters,c)) {
+          const g=letters[c], h=em*1.04;
+          glyphs.push({service:g,em:h,x:total+h*g.origin,y:-rise*size+h*g.baseline});
+          total+=h*g.advance+(i+1<chars.length?track:0);return;
+        }
         const digit = /^[0-9]$/.test(c);
         const usePath = digit && (["body","train"].includes(role) || prefs.overrides[group+c]);
         const punctuation = field && ".:".includes(c);
         const face = family(punctuation ? "punctuation" : role === "train" ? "times" : role);
-        const letterSize = field === "seat" && /^[A-Z]$/i.test(c) ? print.seatLetterSize : 1;
+        const letterSize = field === "seat" && /^[A-Z]$/i.test(c) ? print.seatLetterSize :
+          (field === "trainCode" && /^[A-Z]$/i.test(c) ? .96 : 1);
         const font = `400 ${em*letterSize}px ${face}`;
         ctx.font = font;
-        const widthScale = field === "serialNumber" ? print.serialWidth : 1;
+        const widthScale = field === "serialNumber" ? (prefs.bottomInk === "compact" ? .98 : .76) : 1;
         const vectorSlot = digit && ["train","body"].includes(role);
-        const slot = (vectorSlot || punctuation) ? em * m.advance[digit ? Number(c) : 0] : ctx.measureText(c).width;
-        const glyphScale = usePath && !vectorSlot ? widthScale*slot/(em*m.advance[Number(c)]) : widthScale;
-        const offset = punctuation ? (slot - ctx.measureText(c).width)/2 : 0;
+        const slot = field === "time" && c === ":" ? em*.24 :
+          (vectorSlot || punctuation) ? em * m.advance[digit ? Number(c) : 0] : ctx.measureText(c).width;
+        const squeeze = digit && field === "trainCode" ? .94 : digit && field === "time" ? .93 : 1;
+        const glyphScale = usePath && !vectorSlot ? widthScale*slot/(em*m.advance[Number(c)]) : widthScale*squeeze;
+        const offset = punctuation ? (slot - ctx.measureText(c).width)/2 : (1-squeeze)*slot/2;
         glyphs.push({c,font,em,group,m,usePath,glyphScale,x:total + offset*widthScale,y:-rise*size});
         total += slot*widthScale + (i + 1 < chars.length ? track : 0);
       });
@@ -85,6 +94,9 @@
     for (const g of glyphs) {
       ctx.save();
       ctx.translate(g.x,g.y);
+      if(g.service) {
+        ctx.scale(g.em*g.service.scale,g.em*g.service.scale);path(ctx,g.service.loops);ctx.fill("evenodd");ctx.restore();continue;
+      }
       ctx.scale(g.glyphScale,1);
       if (g.usePath) {
         ctx.translate(g.em*g.m.origin[Number(g.c)], g.em*g.m.baseline);
@@ -220,7 +232,10 @@
     byID("ticketDigitReset").onclick=()=>{delete prefs.overrides[group.value+digit.value];selected=[0,0];paint();persist();};
     font.onchange=()=>{prefs.family=font.value;custom.hidden=font.value!=="custom";persist();};
     custom.oninput=()=>{prefs.customFont=custom.value;persist();};
+    const bottom = byID("ticketBottomInk");
+    bottom.value=prefs.bottomInk; bottom.onchange=()=>{prefs.bottomInk=bottom.value;persist();};
     paint();
   }
-  globalThis.PaperTicket={seatOptions,searchSeats,setupSeatSearch,setupFonts,readyFonts,row,family,mask,travelKind,notices,defaultNotices};
+  globalThis.PaperTicket={seatOptions,searchSeats,setupSeatSearch,setupFonts,readyFonts,row,family,mask,travelKind,notices,defaultNotices,
+    serialSize:()=>prefs.bottomInk === "compact" ? .82 : 1};
 })();

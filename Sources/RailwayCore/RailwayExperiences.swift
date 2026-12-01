@@ -255,6 +255,39 @@ public struct RailJourneyArchive: Codable, Sendable {
 }
 
 public enum JourneyImport {
+    public static func tableText(_ data: Data) throws -> String {
+        guard data.count <= 5_000_000 else { throw DataError.invalid("表格超过 5 MB") }
+        let encoding: String.Encoding
+        let skip: Int
+        if data.starts(with: [0xff, 0xfe]) { encoding = .utf16LittleEndian; skip = 2 }
+        else if data.starts(with: [0xfe, 0xff]) { encoding = .utf16BigEndian; skip = 2 }
+        else { encoding = .utf8; skip = data.starts(with:[0xef,0xbb,0xbf]) ? 3 : 0 }
+        guard (skip != 2 || (data.count - skip).isMultiple(of:2)),
+              let text = String(data: data.dropFirst(skip), encoding: encoding), !text.contains("\0") else {
+            throw DataError.invalid("请将表格另存为 UTF-8 或带字节序标记的 UTF-16。")
+        }
+        return text
+    }
+
+    /// The full points ledger can include other passengers, refunds and unreviewed redemptions.
+    /// Its exporter records adjustments in the fare basis, even for explicitly retained rows.
+    static func eligible(_ v: [String:String]) -> Bool {
+        let decision = v["核对决定"] ?? ""
+        guard ["","保留"].contains(decision) else { return false }
+        let owners = ["乘车人归属","归属标记"].compactMap { v[$0] }
+        let ledger = v["积分项目"] != nil
+        guard owners.allSatisfy({ $0 == "本人" }), !ledger || !owners.isEmpty else { return false }
+        guard ledger else { return true }
+        let project = v["积分项目"] ?? ""
+        let redeem = ["兑换车票","车票兑换","积分兑换车票"].contains(project)
+        guard (redeem || project == "乘车积分"), let basis = v["计价依据"], !basis.isEmpty,
+              !basis.contains("调整流水"), !basis.contains("退改"),
+              decision == "保留" || (!redeem && (v["核对说明"] ?? "").isEmpty) else { return false }
+        let stops = (v["from"] ?? v["发站"] ?? "", v["to"] ?? v["到站"] ?? "")
+        return !stops.0.isEmpty && !stops.1.isEmpty && stops.0 != stops.1 &&
+            !(v["train"] ?? v["车次"] ?? "").isEmpty && !(v["date"] ?? v["乘车日期"] ?? "").isEmpty
+    }
+
     /// RFC 4180 subset with UTF-8 BOM, CRLF, quoted newlines and escaped quotes.
     /// A malformed row aborts the parse instead of shifting columns silently.
     static func csvRows(_ text: String, delimiter: Character = ",") throws -> [[String]] {
@@ -293,20 +326,21 @@ public enum JourneyImport {
         guard rows.count <= 10_001 else { throw DataError.invalid("CSV 超过 10,000 条") }
         return rows
     }
-    public static func csv(_ text: String) throws -> [RailJourney] {
+    public static func csv(_ text: String) throws -> [RailJourney] { try csvBatch(text).rides }
+    public static func csvBatch(_ text: String) throws -> (rides:[RailJourney], skipped:Int) {
         let delim: Character = text.prefix(while: { !$0.isNewline }).contains("\t") ? "\t" : ","
         let rows = try csvRows(text, delimiter:delim)
         guard let header = rows.first, rows.count >= 2 else { throw DataError.invalid("CSV 需要表头和至少一条记录") }
         let aliases = ["日期": "date", "乘车日期": "date", "车次": "train", "出发站": "from",
                        "到达站": "to", "发站":"from","到站":"to","发车时间": "departure", "备注": "note","人工备注":"note"]
         let keys = header.map { let key = $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(); return aliases[key] ?? key }
-        guard Set(keys).count == keys.count, ["date", "from", "to"].allSatisfy(keys.contains) else {
+        guard !keys.contains(""), Set(keys).count == keys.count, ["date", "from", "to"].allSatisfy(keys.contains) else {
             throw DataError.invalid("CSV 至少需要 date,from,to（或 日期,出发站,到达站），且表头不能重复")
         }
-        return try rows.dropFirst().enumerated().compactMap { (number, values) -> RailJourney? in
+        let rides = try rows.dropFirst().enumerated().compactMap { (number, values) -> RailJourney? in
             guard values.count == keys.count else { throw DataError.invalid("CSV 第 \(number + 2) 行列数不一致") }
             let v = Dictionary(uniqueKeysWithValues: zip(keys, values.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }))
-            guard v["核对决定"] != "排除" else { return nil }
+            guard eligible(v) else { return nil }
             let original = v["date"] ?? ""
             let day = PassportEvidence.serviceDate(original) ?? original
             var ride = RailJourney(date: day, train: v["train"] ?? "",
@@ -318,6 +352,7 @@ public enum JourneyImport {
             }
             return ride
         }
+        return (rides,rows.count - 1 - rides.count)
     }
 
     /// Extraction is deliberately tentative. Neither a ticket nor an email

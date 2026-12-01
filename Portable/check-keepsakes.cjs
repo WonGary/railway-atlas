@@ -180,10 +180,11 @@ async function checkBackup({browser,url},folder) {
       const restored=await browser.newContext({serviceWorkers:"block"});
       try {
         const view=await restored.newPage();
+        view.on("dialog",dialog=>dialog.accept());
         await view.goto(url,{waitUntil:"domcontentloaded"});
         for(const added of [2,0]) {
           await view.locator("#importPassport").setInputFiles(target);
-          await view.waitForFunction(n=>document.querySelector("#appToast")?.textContent.includes(`已导入 ${n} 条新记录`),added);
+          await view.waitForFunction(n=>document.querySelector("#appToast")?.textContent.includes(n ? `已导入 ${n} 条新记录` : "没有可写入的新记录"),added);
         }
         await view.reload({waitUntil:"domcontentloaded"});
         await view.waitForFunction(()=>typeof state!=="undefined" && state.map);

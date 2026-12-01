@@ -95,6 +95,7 @@ enum PostcardDeliveryValidation {
 
     private static func verifyPaperCatalog(journey: RailJourney, directory: URL) throws {
         var sample=RailwayPostcardTicket.forJourney(journey)
+        try verifyProfilesAndInk(in:directory)
         sample.setPrintStation("北京西")
         guard sample.printStationCode == "21152" else { throw DataError.invalid("异地打印站取码错误") }
         sample.setPrintStation("杭州东")
@@ -199,6 +200,39 @@ enum PostcardDeliveryValidation {
         let back=ImageRenderer(content:ReferenceTicketFace(blue:false,receipt:false,ticket:sample,journey:journey,shareCode:nil))
         back.scale=2
         if let image=back.cgImage { try PostcardOutput.png.encode(image).write(to:directory.appendingPathComponent("red-back.png")) }
+    }
+
+    private static func verifyProfilesAndInk(in folder: URL) throws {
+        let identity = try TicketPassengerIdentity(name:"合成甲",number:"TEST-PASSPORT-83",document:"HZ")
+        var t = RailwayPostcardTicket()
+        t.selectKind(.receipt)
+        let applied=t.withDefaultPassenger(identity)
+        guard applied.shownPassenger=="合成甲", applied.maskedID=="TESTPASSPORT**",
+              t.withDefaultPassenger(nil).shownPassenger.isEmpty else { throw DataError.invalid("密码本默认值或脱敏错误") }
+        t.passengerName="自填"; guard t.withDefaultPassenger(identity).identityNumber.isEmpty else { throw DataError.invalid("混入默认乘客") }
+        t.passengerName="";t.named=false
+        guard t.withDefaultPassenger(identity).identityNumber.isEmpty else { throw DataError.invalid("非实名票读取默认乘客") }
+        t.named=true;t.selectKind(.ride)
+        guard t.withDefaultPassenger(identity).identityNumber.isEmpty else { throw DataError.invalid("乘车票读取默认乘客") }
+        t.document="JM";t.date="2025-03-04";t.issueDate="2025-03-03";t.ticketNumber="TEST1234567"
+        guard t.printedDocument(blue:true)=="JM" else { throw DataError.invalid("无发售处的蓝票遗漏 JM") }
+        t.setPrintStation("上海自售")
+        guard t.printedIssuer=="上海自售", t.serialNumber=="306710001003031234567",
+              t.printedDocument(blue:true).isEmpty,t.printedDocument(blue:false)=="JM" else { throw DataError.invalid("异地出票／自售／JM 排版错误") }
+        t.document="HZ";t.region="abc"
+        guard t.printedDocument(blue:true)=="HZABC" else { throw DataError.invalid("护照地区码错误") }
+        t.issuer="自填发售处";guard t.printedIssuer=="自填发售处" else { throw DataError.invalid("手填发售处被覆盖") }
+        t.issuer="";t.setPrintStation("北京西");t.document="";t.region=""
+        t.originLatin="Jiadong";t.destinationLatin="Yinan";t.notice="";t.secondNotice="";t.framed=false
+        guard PaperCatalog.letters.count==26 else { throw DataError.invalid("车次字母轮廓不全") }
+        for (train,time,compact) in [("D3759","15:06",false),("K8418","08:43",true),("G7248","13:14",false),("1461","20:29",true)] {
+            var type=PaperType();type.bottomInk=compact ? .compact : .tall
+            let ride=RailJourney(date:t.date,train:train,from:"甲东",to:"乙南",departure:time)
+            let art=ReferenceTicketFace(blue:true,receipt:true,ticket:t,journey:ride,shareCode:nil,typeOverride:type)
+            let renderer=ImageRenderer(content:art.environment(\.colorScheme,.light));renderer.scale=2
+            guard let image=renderer.cgImage else { throw DataError.invalid("原生车次字样导出失败") }
+            try PostcardOutput.png.encode(image).write(to:folder.appendingPathComponent("native-\(train).png"))
+        }
     }
 
     private static func checkScan(_ image: CGImage, expected: URL, label: String) throws {

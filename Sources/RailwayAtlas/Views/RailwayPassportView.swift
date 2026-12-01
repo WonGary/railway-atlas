@@ -32,9 +32,12 @@ struct JourneyImportBatch: Identifiable {
     static func selection(_ drafts: [RailJourney], existing: [RailJourney]) -> (selected: Set<UUID>, duplicates: Set<UUID>) {
         var keys = Set(existing.map(\.duplicateKey))
         let knownIDs = Set(existing.map(\.id))
+        let conflicts = Set(Dictionary(grouping:drafts,by:\.duplicateKey).compactMap { key,rows in
+            Set(rows.map(\.ticket)).count > 1 ? key : nil
+        })
         var selected = Set<UUID>(), duplicates = Set<UUID>()
         for item in drafts {
-            if !keys.insert(item.duplicateKey).inserted || knownIDs.contains(item.id) { duplicates.insert(item.id) }
+            if conflicts.contains(item.duplicateKey) || !keys.insert(item.duplicateKey).inserted || knownIDs.contains(item.id) { duplicates.insert(item.id) }
             else if item.validationMessage == nil { selected.insert(item.id) }
         }
         return (selected, duplicates)
@@ -116,7 +119,7 @@ struct RailwayPassportView: View {
         }
         .fileImporter(isPresented: $importing,
                       allowedContentTypes: databasesOnly ? [.passportDatabase, .database, .data]
-                         : [.json, .commaSeparatedText, .plainText, .pdf, .image, .passportDatabase, .database, .data],
+                         : [.json, .commaSeparatedText, .tabSeparatedText, .plainText, .pdf, .image, .passportDatabase, .database, .data],
                       allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls):
