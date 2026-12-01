@@ -18,7 +18,7 @@ enum RailGamesAcceptance {
     struct Ride: Codable {
         let game, train, date: String
         let stations: [String]
-        let legs: Int
+        let legs, referenceLegs: Int
         let playerRunning, markerOnMap, mainMapVisible: Bool
     }
     struct Receipt: Encodable {
@@ -95,17 +95,22 @@ enum RailGamesAcceptance {
                 let ride: Ride
                 do { ride = try await wait(stage) {
                     let player = store.journeyPlayer
-                    observed = "\(player.timetable?.train ?? "—") \(player.timetable?.stops.map(\.station).joined(separator: " → ") ?? "") / \(store.experienceLines.count) 段 / 播放 \(player.playing) / 主地图 \(mainMapVisible)"
+                    let rideLines = store.experienceLines.filter { !$0.reference }
+                    let referenceLines = store.experienceLines.filter(\.reference)
+                    observed = "\(player.timetable?.train ?? "—") \(player.timetable?.stops.map(\.station).joined(separator: " → ") ?? "") / 乘坐 \(rideLines.count) 段，背景 \(referenceLines.count) 段 / 播放 \(player.playing) / 主地图 \(mainMapVisible)"
                     let feedback = try? await web.callAsyncJavaScript(
                         "return document.querySelector('[data-experience-page=\"'+id+'\"] [role=status]:last-child')?.textContent || [...document.querySelectorAll('[role=status]')].find(x=>x.textContent.includes('暂时无法回放'))?.textContent || '';",
                         arguments: ["id": f.game.rawValue], in: nil, contentWorld: .page)
                     if let message = feedback as? String, message.contains("暂时无法回放") { throw failure(message) }
-                    guard let table = player.timetable, table.train == f.train, table.serviceDate == f.date,
-                          table.stops.map(\.station) == expectedStops, store.experienceLines.count == expectedStops.count - 1,
+                    guard let table = player.timetable, let track = player.playbackTrack,
+                          table.train == f.train, table.serviceDate == f.date,
+                          table.stops.map(\.station) == expectedStops, rideLines.count == expectedStops.count - 1,
+                          rideLines.map(\.coordinates) == track.legs,
+                          referenceLines.map(\.coordinates) == (track.referenceLegs ?? []),
                           store.experienceLines.allSatisfy({ $0.coordinates.count >= 2 }),
                           player.playing, store.experienceMarker != nil, mainMapVisible else { return nil }
                     return Ride(game: f.game.rawValue, train: table.train, date: table.serviceDate,
-                                stations: expectedStops, legs: store.experienceLines.count, playerRunning: player.playing,
+                                stations: expectedStops, legs: rideLines.count, referenceLegs: referenceLines.count, playerRunning: player.playing,
                                 markerOnMap: store.experienceMarker != nil, mainMapVisible: mainMapVisible)
                 } } catch {
                     #if os(macOS)

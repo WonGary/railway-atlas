@@ -4,10 +4,16 @@ on:
     branches: [codex/mobile-map-release]
     paths: ['Sources/**', 'Config/**', 'Design/**', 'RailwayAtlas.xcodeproj/**', 'Mobile/VERSION', '.github/workflows/ios-device.yml']
   workflow_dispatch:
+    inputs:
+      games_only:
+        description: Retest game-to-map handoff on the installed simulator app
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   archive:
+    if: ${{ !inputs.games_only }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -77,6 +83,11 @@ jobs:
           wait "$boot"
           app="$RUNNER_TEMP/atlas-sim-build/Build/Products/Release-iphonesimulator/RailwayAtlas-iOS.app"
           xcrun simctl install "$device" "$app"
+          if [[ "${{ inputs.games_only }}" == "true" ]]; then
+            export ATLAS_SIM_EVIDENCE="$RUNNER_TEMP/atlas-sim-receipts"
+            node Checks/check-rail-games-installed.cjs ios "$device" games
+            exit 0
+          fi
           data=$(xcrun simctl get_app_container "$device" app.railwayatlas.ios data)
           mkdir -p "$data/tmp/station-ui"
           export TEST_RUNNER_ATLAS_STATION_TEST_DIR="$data/tmp/station-ui"

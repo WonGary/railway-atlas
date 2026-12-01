@@ -99,6 +99,7 @@ async function main() {
       assert.deepEqual(report.rides.map(ride => ride.game), ["rail-blind", "rail-detective", "rail-puzzle", "rail-daily"]);
       for (const ride of report.rides) {
         assert.ok(ride.mainMapVisible && ride.playerRunning && ride.markerOnMap && ride.legs === ride.stations.length - 1);
+        if (ride.game === "rail-blind") assert.equal(ride.referenceLegs,14,"Z230 的非乘坐区间应保留为背景");
         console.log(`PASS ${ride.game}  ${ride.train}  ${ride.date}  ${ride.stations.join(" → ")}  ${ride.legs} 段`);
       }
       return;
