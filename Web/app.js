@@ -2536,7 +2536,7 @@ async function passengerSection({train,date,from,to,timetable,departure}) {
     });
   }
   const route=candidates.length===1 ? candidates[0] : await RailPaths.find({train,date,from,to,boarding:true,
-    stops:timetable?.stops,routing:timetable?.routing,trip:timetable?.trip,departure});
+    stops:timetable?.stops,routing:timetable?.routing,trip:timetable?.trip,originDate:timetable?.serviceDate,departure});
   if (!route.geometryAvailable) throw Error(`缺少连续轨迹：${route.gaps.join("、")}`);
   return route;
 }

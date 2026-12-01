@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const metresPerDegree = 111195;
-  const kinds = ["缺少轨迹", "本车次 GTFS 轨迹", "同线路、站序和里程匹配", "OSM 轨道或渡轮航道匹配"];
+  const kinds = ["缺少轨迹", "本车次 GTFS 轨迹", "同线路、站序和里程匹配", "OSM 轨道或渡轮航道匹配", "按经由和里程拼接的线路轨迹"];
   const validPoint = p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) && Math.abs(p[0]) <= 85 && Math.abs(p[1]) <= 180;
   const radians = n => n * Math.PI / 180;
   function distance(a, b) {

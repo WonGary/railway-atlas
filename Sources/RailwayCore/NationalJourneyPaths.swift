@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import JavaScriptCore
 
 /// A release contains dated timetable variants and immutable groups of encoded WGS84 paths.
 public actor NationalJourneyPaths {
@@ -46,6 +47,7 @@ public actor NationalJourneyPaths {
     private let directory: URL
     private var index: Index?
     private var groups: [String: Group] = [:]
+    private var sectionEngine: JSContext?
     public init(directory: URL? = nil) {
         let checkout = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Web/station-directory/paths")
@@ -120,9 +122,27 @@ public actor NationalJourneyPaths {
         try matching(train, date:date, expected:nil, from:from, to:to, boarding:boarding, departure:departure)?.timetable
     }
     public func journey(_ input: RailTimetable, from: String? = nil, to: String? = nil) throws -> RailTrackJourney? {
-        guard let match = try matching(input.train,date:input.serviceDate,expected:input,from:from,to:to,boarding:false,departure:nil) else { return nil }
+        let match = try matching(input.train,date:input.serviceDate,expected:input,from:from,to:to,boarding:false,departure:nil)
         let table = try (from != nil && to != nil) ? input.passengerSection(from:from!,to:to!) : input
-        return try geometry(match, table: table, indices: match.first..<match.last)
+        if let match {
+            do { return try geometry(match, table: table, indices: match.first..<match.last) }
+            catch { try Task.checkCancellation(); if input.routing == nil { throw error } }
+        }
+        guard input.routing != nil, let inspected = try inspected(input, match) else { return nil }
+        let a = from.flatMap { name in input.stops.firstIndex { $0.station == name } } ?? 0
+        let range = a..<(a + table.stops.count - 1)
+        guard range.upperBound <= inspected.count else { return nil }
+        for i in range where inspected[i].points.count < 2 {
+            throw DataError.invalid("缺少连续轨迹：\(input.stops[i].station) → \(input.stops[i+1].station)")
+        }
+        let legs = try inspected[range].map { try Self.playbackPoints($0.points) }
+        var route = RailTrackJourney(id:"atlas-sections/\(table.id)", train:table.train, serviceDate:table.serviceDate,
+            stations:table.stops.map(\.station), legs:legs, source:.init(title:"路路通经由 · 随包线路几何",
+                url:"https://github.com/wensimehrp/chinese-railway-gtfs",retrievedOn:try loadIndex().edition,
+                note:"按经由站所、线路和计价里程拼接。China Railway GTFS · Jeremy Gao / © OpenStreetMap contributors。"))
+        route.referenceLegs = inspected.indices.filter { !range.contains($0) && inspected[$0].points.count>=2 }.map { inspected[$0].points }
+        try route.validate(for:table)
+        return route
     }
 
     public struct InspectedLeg: Sendable {
@@ -133,9 +153,14 @@ public actor NationalJourneyPaths {
 
     /// Match the dated trip once. Preserve its original vertices and each missing interval.
     public func inspectionLegs(_ table: RailTimetable) throws -> [InspectedLeg]? {
-        guard let match = try matching(table.train, date: table.serviceDate, expected: table, from: nil,
-                                       to: nil, boarding: false, departure: nil) else { return nil }
-        return try match.row.p.enumerated().map { i, index in
+        let match = try matching(table.train, date: table.serviceDate, expected: table, from: nil,
+                                 to: nil, boarding: false, departure: nil)
+        return try inspected(table, match)
+    }
+
+    private func inspected(_ table: RailTimetable, _ match: Match?) throws -> [InspectedLeg]? {
+        let empty = InspectedLeg(points: [], kind: nil, issue: nil)
+        var rows = try match.map { match in try match.row.p.enumerated().map { i, index in
             try Task.checkCancellation()
             let kind = match.row.k.flatMap { $0.indices.contains(i) ? $0[i] : nil }
             guard match.group.paths.indices.contains(index) else {
@@ -143,7 +168,63 @@ public actor NationalJourneyPaths {
             }
             do { return InspectedLeg(points: try Self.decode(match.group.paths[index], densify: false), kind: kind, issue: nil) }
             catch { return InspectedLeg(points: [], kind: kind, issue: error.localizedDescription) }
+        } } ?? Array(repeating:empty, count:table.stops.count-1)
+        guard let plan = table.routing, table.routingIssue == nil, rows.contains(where: { $0.points.count<2 }) else {
+            return match == nil ? nil : rows
         }
+        try plan.validate(for:table)
+        let directory = directory.deletingLastPathComponent()
+        if sectionEngine == nil, let engine = JSContext(),
+           let script = try? String(contentsOf: directory.appendingPathComponent("section-router.js"), encoding:.utf8) {
+            let folder = directory.appendingPathComponent("sections")
+            let read: @convention(block) (String) -> String? = { file in
+                guard file == "index.json" || file.range(of: #"^[0-9]+-[0-9a-f]{12}\.json$"#,options:.regularExpression) != nil else { return nil }
+                return try? String(contentsOf: folder.appendingPathComponent(file),encoding:.utf8)
+            }
+            let decode: @convention(block) (String) -> [[Double]] = { text in
+                (try? Self.decode(text, densify:false).map { [$0.latitude,$0.longitude] }) ?? []
+            }
+            engine.setObject(read,forKeyedSubscript:"readSection" as NSString)
+            engine.setObject(decode,forKeyedSubscript:"decodeSection" as NSString)
+            engine.evaluateScript(script)
+            engine.evaluateScript("""
+                const sectionFiles = new Map();
+                function bucket(name) {
+                  if (!sectionFiles.has(name)) {
+                    const text = readSection(name);
+                    if (!text) return {};
+                    sectionFiles.set(name,JSON.parse(text));
+                  }
+                  return sectionFiles.get(name);
+                }
+                function fillSections(json, stations, seeds) {
+                  const plan=JSON.parse(json), index=bucket("index.json");
+                  if (index.version!==1) return [];
+                  const titles=RailSectionRouter.lineFiles(plan,index.files);
+                  const groups=Object.fromEntries(Object.values(titles).map(v=>[v.file,bucket(v.file)]));
+                  return RailSectionRouter.complete(plan,stations,titles,groups,decodeSection,seeds)
+                    .map((points,i)=>seeds[i].length ? [] : points);
+                }
+                """)
+            sectionEngine=engine
+        }
+        guard let engine=sectionEngine else { return match == nil ? nil : rows }
+        let seeds: [[[Double]]] = rows.map { leg in
+            guard leg.points.count>=2, let a=leg.points.first, let b=leg.points.last else { return [] }
+            return [[a.latitude,a.longitude],[b.latitude,b.longitude]]
+        }
+        let json=String(decoding:try JSONEncoder().encode(plan),as:UTF8.self)
+        let result=engine.objectForKeyedSubscript("fillSections")?.call(withArguments:[json,table.stops.map(\.station),seeds])
+        try Task.checkCancellation()
+        if let values=result?.toArray() as? [[[Double]]], values.count==rows.count {
+            for i in rows.indices where rows[i].points.count<2 && values[i].count>=2 {
+                let points=values[i].compactMap { $0.count == 2 ? Coordinate($0[0],$0[1]) : nil }
+                if points.count==values[i].count && points.allSatisfy(\.isValid) {
+                    rows[i]=InspectedLeg(points:points,kind:4,issue:nil)
+                }
+            }
+        }
+        return rows
     }
 
     /// A dated board row and ordered call indices identify the boarded section.
@@ -206,12 +287,20 @@ public actor NationalJourneyPaths {
             lon += try delta(); lat += try delta()
             let p = Coordinate(Double(lat)/100000,Double(lon)/100000)
             guard p.isValid else { throw DataError.invalid("全国铁路路线坐标越界") }
+            if let prev=points.last, RailTrackJourney.metres(prev,p)>=33_000 {
+                throw DataError.invalid("原始轨迹有缺口")
+            }
+            points.append(p)
+        }
+        return densify ? try playbackPoints(points) : points
+    }
+    private static func playbackPoints(_ raw: [Coordinate]) throws -> [Coordinate] {
+        var points: [Coordinate] = []
+        for p in raw {
             if let prev=points.last {
                 let distance=RailTrackJourney.metres(prev,p)
                 guard distance<33_000 else { throw DataError.invalid("原始轨迹有缺口") }
-                // Preserve the published shape, interpolating along its own straight
-                // segments for the existing kilometre-scale playback validator.
-                let count=densify ? max(1,Int(ceil(distance/1800))) : 1
+                let count=max(1,Int(ceil(distance/1800)))
                 for j in 1..<count {
                     let f=Double(j)/Double(count)
                     points.append(.init(prev.latitude+(p.latitude-prev.latitude)*f,prev.longitude+(p.longitude-prev.longitude)*f))

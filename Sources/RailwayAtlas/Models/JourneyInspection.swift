@@ -204,6 +204,7 @@ extension ExperienceStore {
                     case 1: source = "本车次 GTFS 轨迹"
                     case 2: source = "同线路、站序和里程匹配"
                     case 3: source = "OSM 轨道或渡轮航道匹配"
+                    case 4: source = "按经由和里程拼接的线路轨迹"
                     default: source = leg.points.isEmpty ? "缺少轨迹" : "全国车次径路"
                     }
                     return .init(points: leg.points, source: source, issue: leg.issue)

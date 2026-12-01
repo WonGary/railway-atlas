@@ -30,7 +30,7 @@ const RailPaths = (() => {
     if (!files.has(name)) {
       const url = new URL(name, base);
       // On a first visit the user can pick a train before the worker controls this page.
-      const saveFirstRide = /^[A-Z0-9]+-[0-9a-f]{12}\.json$/.test(name)
+      const saveFirstRide = /^(?:\.\.\/sections\/)?[A-Z0-9]+-[0-9a-f]{12}\.json$/.test(name)
         && globalThis.navigator?.serviceWorker && !navigator.serviceWorker.controller && globalThis.caches
         && url.hostname !== "appassets.androidplatform.net";
       const request = fetch(url).then(async response => {
@@ -101,7 +101,7 @@ const RailPaths = (() => {
     const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(string));
     return Array.from(new Uint8Array(bytes), b=>b.toString(16).padStart(2,"0")).join("");
   }
-  async function find({train, date, stops, routing, trip, from, to, boarding = false, departure}) {
+  async function indexed({train, date, stops, routing, trip, from, to, boarding = false, departure}) {
     const manifest=globalThis.atlasPathManifest, directory=globalThis.atlasRailDirectory;
     const compact=manifest && directory && manifest.edition===directory.edition;
     const meta=compact ? manifest : await read("index.json");
@@ -155,6 +155,44 @@ const RailPaths = (() => {
       geometryAvailable:!gaps.length, gaps, routing:from||to ? null : routing,
       source:{title:"全国铁路车次径路 · "+meta.edition,note:"China Railway GTFS · Jeremy Gao / © OpenStreetMap contributors"},
       geometryKinds:row.k.slice(a,b), indexed:true};
+  }
+  async function find(query) {
+    const {routing,from,to,stops,trip,date,boarding,departure}=query;
+    const names=stops?.map(s=>s.station??s.name);
+    if (!routing || !names || typeof RailSectionRouter==="undefined" || !RailSectionRouter.valid(routing,names)) return indexed(query);
+    let national, indexedError;
+    try {
+      national=await indexed(query);
+      if (national.geometryAvailable) return national;
+    } catch (error) { indexedError=error; }
+    // A caller selecting an explicit dated public trip must keep its identity.
+    if (!national && trip) throw indexedError;
+    const pairs=[];
+    for (let a=0;a<names.length-1;a++) if (from ? names[a]===from : a===0)
+      for (let b=a+1;b<names.length;b++) if (to ? names[b]===to : b===names.length-1) pairs.push([a,b]);
+    if (pairs.length!==1) throw Error("请核对乘车区间和站序。");
+    const [a,b]=pairs[0],minute=stops[a].departure;
+    if (!Number.isInteger(minute) || (departure && parseMinutes(departure)!==minute%1440))
+      throw Error("上车时刻与所选排图不符。");
+    const origin=boarding ? StationCatalog.day(date,-Math.floor(minute/1440)) : date;
+    if (!origin || (query.originDate && query.originDate!==origin)) throw Error("乘车日期与所选排图不符。");
+    const calls=stops.map((s,i)=>({name:names[i],arrival:s.arrival??null,departure:s.departure??null}));
+    let seed=national;
+    if (national && (from || to)) seed=await indexed({...query,from:null,to:null,date:origin,boarding:false,departure:null});
+    const existing=seed?.legs||[];
+    const meta=await read("../sections/index.json");
+    if (meta.version!==1) throw Error("请更新线路分段图集。");
+    const files=RailSectionRouter.lineFiles(routing,meta.files);
+    const buckets=Object.fromEntries(await Promise.all([...new Set(Object.values(files).map(v=>v.file))]
+      .map(async f=>[f,await read("../sections/"+f).catch(()=>({}))])));
+    const full=RailSectionRouter.complete(routing,names,files,buckets,decode,existing);
+    const legs=full.slice(a,b),selected=calls.slice(a,b+1),gaps=gapsFor(selected,legs);
+    return {...national,id:national?.id??query.id??`routed:${query.train}:${origin}`,train:query.train,serviceDate:origin,
+      stops:selected,legs,gaps,geometryAvailable:!gaps.length,indexed:true,
+      routing:(from||to) ? null : routing,referenceLegs:outsideSection(full,a,b),
+      stopCoordinates:selected.map((_,i)=>legs[i]?.[0]??legs[i-1]?.at(-1)??null),
+      geometryKinds:full.map((p,i)=>existing[i]?.length ? seed.geometryKinds[i] : p.length ? 4 : 0).slice(a,b),
+      source:national?.source??{title:"路路通经由 · 随包线路几何",note:"China Railway GTFS · Jeremy Gao / © OpenStreetMap contributors"}};
   }
   return {find,decode,gapsFor,sameRouting,outsideSection};
 })();

@@ -1,5 +1,5 @@
 const VERSION = "0.8.17";
-const SHELL = `railway-atlas-web-${VERSION}-r24`;
+const SHELL = `railway-atlas-web-${VERSION}-r25`;
 // Retain immutable track, station and timetable chunks. City projections are versioned below.
 const DETAILS = "railway-atlas-detail-0.7.0";
 const base = self.registration.scope;
@@ -10,6 +10,7 @@ const coreFiles = [
   "ticket-face.js","paper-ticket.js","data/ticket-stock.js","data/station-transliterations.js","vendor/qrcode-generator.js","journey-keepsakes.js","line-focus.js","metro-handoff.js","metro-updates.js","metro-source.js","metro-loader.js","card-map.js",
   "station-directory/national.js","station-directory/print-station-codes.json","data/journey-aliases.js","station-directory/cnrail.js","station-directory/catalog.js","station-directory/panel.js","station-directory/panel.css","station-directory/paths.js","station-directory/paths/manifest.js",
   "map-preferences.js","map-hit.js","station-labels.js","rail-layers.js","vector-basemap.js","station-board.js","cache-client.js",
+  "station-directory/section-router.js","station-directory/sections/index.json",
   "world-rail.js","packed-rail.js","station-layout-layer.js","data/station-layouts.js",
   "rail-games.js","games/outlines.json","history-network.js","run-info.js","route-inspector.js","data/history-network/index.json",
   "journey-guide.js","station-directory/journey-guide-core.js","station-directory/journey-places.json",
@@ -105,7 +106,7 @@ self.addEventListener("fetch", event => {
       }
       return response;
     })());
-  } else if (/^station-directory\/(?:lines|paths)\/(?:[A-Z0-9]+|physical)-[0-9a-f]{12}\.json$/.test(path) || /^data\/(?:rail\/detail\/\d+-\d+-[0-9a-f]{12}\.json|metro\/[a-z0-9-]+\.json|regions\/[a-z-]+\.railmap|world-stations\/(?:sg-lta-)?-?\d+_-?\d+\.[0-9a-f]{12}\.json)$/.test(path)) {
+  } else if (/^station-directory\/(?:lines|paths|sections)\/(?:[A-Z0-9]+|physical)-[0-9a-f]{12}\.json$/.test(path) || /^data\/(?:rail\/detail\/\d+-\d+-[0-9a-f]{12}\.json|metro\/[a-z0-9-]+\.json|regions\/[a-z-]+\.railmap|world-stations\/(?:sg-lta-)?-?\d+_-?\d+\.[0-9a-f]{12}\.json)$/.test(path)) {
     event.respondWith((async () => {
       const cache = await caches.open(DETAILS);
       const cacheKey=path.startsWith("data/metro/") ? address(path+"?edition="+VERSION) : request;
