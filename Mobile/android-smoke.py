@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 import time
+from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -32,7 +33,8 @@ def dump_ui():
     return ElementTree.fromstring(shell("cat", UI_XML))
 
 
-def find(label):
+def find(label, aliases=()):
+    expected = {label, *aliases}
     deadline = time.monotonic() + 55
     diagnostic = "No Android snapshot"
     while time.monotonic() < deadline:
@@ -45,7 +47,7 @@ def find(label):
                 bounds = list(map(int, re.findall(r"-?\d+", node.get("bounds", ""))))
                 if len(bounds) != 4 or bounds[2] <= bounds[0] or bounds[3] <= bounds[1]:
                     continue
-                if label in labels:
+                if any(text in expected for text in labels):
                     print(f"Found {label} at {bounds}", flush=True)
                     return bounds
                 visible.extend(text for text in labels if text)
@@ -62,7 +64,23 @@ def tap(label):
 
 
 def main():
-    find(Path(__file__).with_name("VERSION").read_text().strip())
+    # The installed revision is also checked by SHA-256 before this script runs.
+    # WebView can expose the badge title as its accessible name instead of its text.
+    class VersionBadge(HTMLParser):
+        title = None
+        def handle_starttag(self, tag, attributes):
+            attrs = dict(attributes)
+            if tag == "span" and attrs.get("id") == "versionBadge":
+                self.title = attrs.get("title")
+
+    root = Path(__file__).resolve().parents[1]
+    badge = VersionBadge()
+    badge.feed((root / "Web/index.html").read_text())
+    version = (root / "Mobile/VERSION").read_text().strip()
+    package = shell("dumpsys", "package", PACKAGE)
+    if not re.search(r"(?m)^\s*versionName=" + re.escape(version) + r"\s*$", package):
+        raise RuntimeError(f"Installed Android package does not report version {version}")
+    find(version, (badge.title,) if badge.title else ())
     tap("打开图层与工作区")
     find("底图与站点")
     tap("设置")
