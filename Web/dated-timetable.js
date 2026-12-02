@@ -10,10 +10,11 @@
   const clock=m=>!Number.isSafeInteger(m)||m<0?"—":(m>=1440?(m<2880?"次日":`第${1+Math.floor(m/1440)}天`)+" ":"")+
     String(Math.floor(m/60)%24).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
   const url=e=>`https://raw.githubusercontent.com/undef-i/CRTransfer/${e.commit}/data/rdat.json`;
+  const mirror=e=>`https://cdn.jsdelivr.net/gh/undef-i/CRTransfer@${e.commit}/data/rdat.json?atlas=complete`;
   const cacheName="railway-atlas-timetable-editions-v1";
   const calStatus=$("datedCalendarStatus"),calOut=$("datedCalendarResults");
-  let editions, work=0, current=null, pending=null, calWork=0, calendar=null, reference=null;
-  function reset(){ ++work;++calWork;pending=null;calendar=null;reference=null;out.replaceChildren();calOut.replaceChildren();calStatus.textContent="";
+  let editions, work=0, current=null, pending=null, calWork=0, calendar=null, reference=null, transport=null;
+  function reset(){ ++work;++calWork;transport?.abort();pending=null;calendar=null;reference=null;out.replaceChildren();calOut.replaceChildren();calStatus.textContent="";
     status.textContent="";load.hidden=true;file.value=""; }
   async function catalog(){
     if(!editions) editions=fetch("./data/timetable-editions.json").then(r=>{
@@ -61,21 +62,23 @@
   async function daily(day,number){
     const token=++calWork;calendar=null;calOut.replaceChildren();calStatus.textContent="正在查当日排图…";
     try{
-      const data=await DatedCalendar.read(day,number,m=>{if(token===calWork)calStatus.textContent=m;});
+      let data=await DatedCalendar.read(day,number,m=>{if(token===calWork)calStatus.textContent=m;});
+      if(!data.covered&&typeof RailPaths!=="undefined")data=await RailPaths.datedCalls(number,day);
       if(token!==calWork)return;
       calendar=data;
-      if(!data.covered){calStatus.textContent="日期不在七期历史排图范围内。";return;}
+      if(!data.covered){calStatus.textContent="日期不在已收录的历史及随站表排图范围内。";return;}
       calStatus.textContent=data.rows.length?`${day} 始发 · ${data.rows.length} 份排图时刻（非实绩）。`:"这期排图没有找到该日的记录；不能据此判断停运。";
       for(const row of data.rows){
-        const p=document.createElement("p");p.textContent=row.explicit?"日期规则与所选日相符。":"该版按每日排图，具体开行仍可核对。";
+        const p=document.createElement("p");p.textContent=data.gtfs?"GTFS 日历收录该始发日。":row.explicit?"日期规则与所选日相符。":"该版按每日排图，具体开行仍可核对。";
         calOut.append(p);tableRows(calOut,[row]);
       }
-      const link=document.createElement("a");link.href=data.source;link.textContent=`来源：${data.base} 调图`;link.target="_blank";link.rel="noopener noreferrer";calOut.append(link);
+      const link=document.createElement("a");link.href=data.source;link.textContent=data.gtfs?`来源：China Railway GTFS · Jeremy Gao（随站表 ${data.base} 版）`:`来源：${data.base} 调图`;link.target="_blank";link.rel="noopener noreferrer";calOut.append(link);
       compare();
     }catch(err){if(token===calWork)calStatus.textContent=err.message||"排图暂时无法读取。";}
   }
   async function query(method,blob) {
     const token=++work;
+    transport?.abort();const controller=new AbortController();transport=controller;
     load.hidden=true;out.replaceChildren();pending=null;
     const number=input.value.normalize("NFKC").trim().toUpperCase(),day=date.value;
     if(!iso(day)||! /^(?:[A-Z]{0,3}\d{1,6}[A-Z]?)(?:\/[A-Z]{0,3}\d{1,6}[A-Z]?){0,5}$/.test(number)) {reset();status.textContent="请填写有效的始发日和完整车次。";return;}
@@ -88,25 +91,47 @@
       const e=best[1];
       if(current?.day===e.day){render(e,number,current);return;}
       const cache=await globalThis.caches?.open(cacheName).catch(()=>null);
-      let response=cache && await cache.match(url(e));
+      let response=cache && await cache.match(url(e)),buffer,prepared;
       if(token!==work)return;
       if(!response&&!method){
         pending=e;load.hidden=false;
         load.textContent=`读取 ${e.day} 版（${(e.bytes/1048576).toFixed(1)} MiB）`;
-        status.textContent="首次从上游读取该版，也可在下方选择已下载的 rdat.json。车次与日期不会发给上游。";return;
+        status.textContent="首次从公共镜像或上游读取该版，也可在下方选择已下载的 rdat.json。车次与日期不会发给上游。";return;
       }
       status.textContent=`正在核对 ${e.day} 版…`;
-      if(!response) {
+      if(response||method==="file"){
         if(method==="file"&&blob.size!==e.bytes)throw Error("文件大小与所选版次不符。");
-        response=method==="file"?new Response(blob):await fetch(url(e),{credentials:"omit",referrerPolicy:"no-referrer"});
+        buffer=await (response||new Response(blob)).arrayBuffer();
+        try{prepared=await unpack(e,buffer);}
+        catch(err){if(response&&cache)await cache.delete(url(e));throw err;}
+      }else{
+        for(const endpoint of [mirror(e),url(e)]){
+          if(token!==work)return;
+          const hop=new AbortController(),cancel=()=>hop.abort();
+          controller.signal.addEventListener("abort",cancel,{once:true});
+          let timer;const activity=()=>{clearTimeout(timer);timer=setTimeout(cancel,22500);};activity();
+          try{
+            const r=await fetch(endpoint,{credentials:"omit",referrerPolicy:"no-referrer",signal:hop.signal});
+            if(!r.ok)throw Error(String(r.status));
+            const reader=r.body.getReader(),dst=new Uint8Array(e.bytes);let count=0,last=0;
+            for(;;){
+              const {done,value}=await reader.read();if(done)break;
+              if(count+value.byteLength>e.bytes)throw Error("文件超过该版大小");
+              dst.set(value,count);count+=value.byteLength;activity();
+              if(token!==work)return;
+              if(Date.now()-last>300){last=Date.now();status.textContent=`正在读取 ${e.day} 版：${(count/1048576).toFixed(1)} / ${(e.bytes/1048576).toFixed(1)} MiB`;}
+            }
+            if(count!==e.bytes)throw Error("文件未读完");
+            buffer=dst.buffer;prepared=await unpack(e,buffer);break;
+          }catch{}finally{clearTimeout(timer);controller.signal.removeEventListener("abort",cancel);hop.abort();}
+        }
+        if(!prepared)throw Error("两个公共来源都未能提供校验通过的快照。可重试，或选择上方所示版次的本地 rdat.json。");
       }
-      if(!response.ok)throw Error(`读取失败（${response.status}）。`);
-      const buffer=await response.arrayBuffer(),prepared=await unpack(e,buffer);
       if(token!==work)return;
       current=prepared;
       if(method && cache)await cache.put(url(e),new Response(buffer)).catch(()=>{});
       if(token===work)render(e,number,prepared);
-    } catch(err){if(token===work){status.textContent=err.message||"读取失败，请重新查询。";}}
+    } catch(err){if(token===work){status.textContent=err.message||"读取失败，请重新查询。";if(method){pending=true;load.hidden=false;load.textContent="重新读取快照";}}}
   }
   form.addEventListener("submit",ev=>{ev.preventDefault();void query(null);});
   input.addEventListener("input",reset);date.addEventListener("input",reset);

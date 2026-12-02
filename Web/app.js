@@ -2986,6 +2986,14 @@ async function start() {
   setupPassportDefaults();
   setupLibrary();
   JourneyKeepsakes.setup();
+  function openDatedLookup(){
+    if(location.hash!=="#datedTimetable")return;
+    setWorkspaceView("experiences");setExperiencePage("passport");setWorkspaceOpen(true);
+    $("datedTimetable").open=true;
+    if(!$("datedTimetableDay").value)$("datedTimetableDay").value=todayLocal();
+    requestAnimationFrame(()=>$("datedTimetable").scrollIntoView({block:"start"}));
+  }
+  openDatedLookup();window.addEventListener("hashchange",openDatedLookup);
   try {
     await loadData();
     updateZoom();

@@ -111,6 +111,26 @@ const RailPaths = (() => {
     const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(string));
     return Array.from(new Uint8Array(bytes), b=>b.toString(16).padStart(2,"0")).join("");
   }
+  let timetableDays;
+  async function datedCalls(train,date) {
+    const meta=globalThis.atlasPathManifest, dir=globalThis.atlasRailDirectory;
+    if(!meta||!dir||meta.edition!==dir.edition)return {covered:false,rows:[]};
+    if(!timetableDays)timetableDays=new Set(Object.values(dir.calendars).flat());
+    const day=date.replaceAll("-","");
+    if(!timetableDays.has(day))return {covered:false,rows:[]};
+    const numbers=new Set(RailLibrary.trainNames(train)), rows=[], seen=new Set();
+    const groups=new Set([...numbers].flatMap(n=>meta.aliases[n]||[n.replace(/\d+$/,d=>String(Math.floor(Number(d)/100)))]));
+    for(const key of groups){
+      if(!meta.groups[key])continue;
+      const group=await read(meta.groups[key]);
+      for(const {primary,row} of rowsFor(group,numbers)){
+        if(seen.has(row.id)||!dir.calendars[row.c].includes(day))continue;
+        if(!numbers.has(primary)&&!row.a.some(([aliases,start,end])=>start<=date&&date<=end&&aliases.some(n=>numbers.has(n))))continue;
+        seen.add(row.id);rows.push({tn:primary,s:row.s.map(([id,a,d])=>({n:dir.names[id],a,d})),explicit:true});
+      }
+    }
+    return {covered:true,rows,base:meta.edition,gtfs:true,source:new URL("index.json",base).href};
+  }
   async function indexed({train, date, stops, routing, trip, from, to, boarding = false, departure}) {
     const manifest=globalThis.atlasPathManifest, directory=globalThis.atlasRailDirectory;
     const compact=manifest && directory && manifest.edition===directory.edition;
@@ -209,5 +229,5 @@ const RailPaths = (() => {
       geometryKinds:full.map((p,i)=>existing[i]?.length ? seed.geometryKinds[i] : p.length ? 4 : 0).slice(a,b),
       source:national?.source??{title:"路路通经由 · 随包线路几何",note:"China Railway GTFS · Jeremy Gao / © OpenStreetMap contributors"}};
   }
-  return {find,decode,gapsFor,sameRouting,outsideSection,sectionPlan};
+  return {find,datedCalls,decode,gapsFor,sameRouting,outsideSection,sectionPlan};
 })();

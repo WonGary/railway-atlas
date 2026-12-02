@@ -13,7 +13,10 @@ withBrowser(async({browser,url})=>{
       return route.fulfill({body:zlib.gunzipSync(fs.readFileSync(path.join(src,"calendar-inputs",name+".gz"))),
         headers:{"access-control-allow-origin":"*","content-type":"text/csv; charset=utf-8"}});
     });
-    await page.goto(url,{waitUntil:"domcontentloaded"});
+    await page.goto(url.split("#")[0]+"#datedTimetable",{waitUntil:"domcontentloaded"});
+    await id("datedTimetableNumber").waitFor({state:"visible"});
+    assert.ok(await id("datedTimetable").evaluate(el=>el.open));
+    assert.match(await id("datedTimetableDay").inputValue(),/^\d{4}-\d{2}-\d{2}$/);
     await page.evaluate(()=>{setWorkspaceOpen(true);setWorkspaceView("experiences");setExperiencePage("postcard");});
     await id("postcardStyle").selectOption("stock-receipt");
     await page.evaluate(()=>PaperTicket.readyFonts());
@@ -48,7 +51,8 @@ withBrowser(async({browser,url})=>{
     await page.waitForFunction(()=>document.querySelector("#datedTimetableStatus").textContent.includes("没有收录"));
     await page.waitForFunction(()=>document.querySelector("#datedCalendarStatus").textContent.includes("范围"));
     for(const [date,num,pattern] of [["2024-11-25","G1",/北京南/],["2025-10-01","Ｇ３３７",/北京西 → 珠海/],["2026-01-30","Ｇ３３７",/北京西 → 南昌西/],["2026-01-23","G303",/北京南 → 福州/],
-      ["2026-01-26","G303",/北京西 → 香港西九龙/],["2026-01-27","G896",/香港西九龙/],["2026-01-26","G896",null],["2026-01-30","X999999",null]]){
+      ["2026-01-26","G303",/北京西 → 香港西九龙/],["2026-01-27","G896",/香港西九龙/],["2026-01-26","G896",null],["2026-01-30","X999999",null],
+      ["2026-12-02","D174",/西宁 → 攀枝花南/],["2026-11-24","G337",/北京西 → 南昌西/]]){
       await search(date,num);
       if(pattern){await id("datedCalendarResults").locator("strong").first().waitFor();assert.match(await id("datedCalendarResults").innerText(),pattern);}
       else await page.waitForFunction(()=>document.querySelector("#datedCalendarStatus").textContent.includes("没有找到"));
@@ -63,11 +67,13 @@ withBrowser(async({browser,url})=>{
         await id("datedTimetableFile").setInputFiles(file);
       }else{
         const reqs=[];
-        await page.route("https://raw.githubusercontent.com/undef-i/CRTransfer/**/data/rdat.json",route=>{
-          reqs.push(route.request().url());return route.fulfill({path:file,headers:{"access-control-allow-origin":"*","content-type":"application/json"}});
-        });
-        await id("datedTimetableLoad").click();await id("datedTimetableResults").locator("strong").first().waitFor();
-        assert.equal(reqs.length,1);assert.ok(!reqs[0].includes("G303")&&!reqs[0].includes("?"));
+        page.on("request",r=>{if(r.url().includes("/data/rdat.json"))reqs.push(r.url());});
+        if(!process.env.ATLAS_LIVE_REFERENCE){
+          await page.route("https://cdn.jsdelivr.net/gh/undef-i/CRTransfer@**/data/rdat.json*",r=>r.fulfill({status:503,body:"offline"}));
+          await page.route("https://raw.githubusercontent.com/undef-i/CRTransfer/**/data/rdat.json",r=>r.fulfill({path:file,headers:{"access-control-allow-origin":"*","content-type":"application/json"}}));
+        }
+        await id("datedTimetableLoad").click();await id("datedTimetableResults").locator("strong").first().waitFor({timeout:process.env.ATLAS_LIVE_REFERENCE?180000:10000});
+        assert.ok(reqs.length>=1&&reqs.length<=2);assert.ok(reqs.every(u=>!u.includes("G303")&&!u.includes(day)));
       }
       await id("datedTimetableResults").locator("strong").first().waitFor();
       assert.ok((await id("datedTimetableResults").innerText()).includes(`${start} → ${end}`));
@@ -76,10 +82,10 @@ withBrowser(async({browser,url})=>{
       if(tag==="jan30")await id("datedSourceConflict").waitFor();
     }
     await page.reload({waitUntil:"domcontentloaded"});await page.evaluate(()=>{setWorkspaceOpen(true);setWorkspaceView("experiences");setExperiencePage("passport");document.getElementById("datedTimetable").open=true;});
-    await page.route("https://raw.githubusercontent.com/**",r=>r.abort());
+    await page.route(/^https:\/\/(?:raw\.githubusercontent\.com|api\.github\.com|cdn\.jsdelivr\.net)\//,r=>r.abort());
     await search("2026-01-30","G303");await id("datedTimetableResults").locator("strong").first().waitFor();
     assert.ok((await id("datedTimetableResults").innerText()).includes("北京南 → 福州"));
     await id("datedSourceConflict").waitFor();
-    assert.deepEqual(crashes,[]);console.log("PASS: real ticket field routing / gate reset; two pinned G303 editions, rejected file, missing date and offline cache.");
+    assert.deepEqual(crashes,[]);console.log("PASS: card fields, two G337 routes, G303 calendar conflict, G896 weekday, current GTFS, unknown date, rejected file and offline cache; calendar="+(process.env.ATLAS_LIVE_CALENDAR?"live":"fixture")+", March CRTransfer="+(process.env.ATLAS_LIVE_REFERENCE?"live":"fixture")+".");
   }finally{await context.close();}
 }).catch(e=>{console.error(e);process.exitCode=1;});
