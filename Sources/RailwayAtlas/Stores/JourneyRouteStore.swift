@@ -93,21 +93,150 @@ extension ExperienceStore {
                 return r
             }
             guard let ev=try await historicalPassengerRoutes.evidence(for:journey) else {throw original}
+            guard ev.kilometres.count==ev.table.stops.count else {
+                throw DataError.invalid("已查到乘车日停站，缺少独立的区间里程，暂不能核验轨迹")
+            }
             let current=library.lulu?.routing, edition=library.lulu?.edition ?? ""
-            let provenanceError: Error
+            if ev.corridorDistance {
+                guard let (plan,editions)=try await library.archived.corroboratedPlan(for:ev,current:current,currentEdition:edition),
+                      ev.confirmsCorridor(plan) else {
+                    throw DataError.invalid("历史停站和经由参考里程已核对，仍缺与经由吻合的连续轨迹")
+                }
+                let atlas=NationalJourneyPaths.shared
+                let old=try? await atlas.historicalJourney(ev,plan:plan,requireProviderGeometry:true)
+                try Task.checkCancellation()
+                let matched:RailTrackJourney?
+                if let old {matched=old} else {matched=try await atlas.witnessedHistoricalJourney(ev,plan:plan)}
+                guard var track=matched else {throw DataError.invalid("已核对经由参考里程，仍缺少经由一致的连续轨迹")}
+                track.source.note+=" 路路通经由另经 \(editions.joined(separator:" / ")) 复核。"
+                try track.validate(for:ev.table)
+                return track
+            }
             do {
-                let primary=try current?.historicalSection(train:ev.table.train,stations:ev.table.stops.map(\.station),
+                let primary=try current?.historicalSection(train:ev.routingTrain,stations:ev.table.stops.map(\.station),
                                                           kilometres:ev.kilometres,edition:edition)
                 if let found=try await NationalJourneyPaths.shared.historicalJourney(ev,plan:primary) {return found}
-                provenanceError=DataError.invalid("已核对历史时刻，但没有与区间里程相符的连续轨迹")
-            } catch {try Task.checkCancellation();provenanceError=error}
-            if let (plan,versions)=try await library.archived.corroboratedPlan(for:ev,current:current,currentEdition:edition),
-               var found=try await NationalJourneyPaths.shared.historicalJourney(ev,plan:plan) {
-                found.source.note+=" 同号车的经由、站序和里程另经路路通 \(versions.joined(separator:" / ")) 核对。"
-                return found
+            } catch {try Task.checkCancellation()}
+            do {
+                if let (plan,versions)=try await library.archived.corroboratedPlan(for:ev,current:current,currentEdition:edition),
+                   var found=try await NationalJourneyPaths.shared.historicalJourney(ev,plan:plan) {
+                    found.source.note+=" 同号车的经由、站序和里程另经路路通 \(versions.joined(separator:" / ")) 核对。"
+                    return found
+                }
+            } catch {try Task.checkCancellation()}
+            do {return try await segmentedHistoricalRoute(ev,current:current,edition:edition)}
+            catch {
+                try Task.checkCancellation()
+                let previous=error
+                if let proof=try await historicalPassengerRoutes.serviceKey(ride:journey,history:ev),
+                   let (plan,editions)=try await library.archived.datedPlan(proof,current:current,edition:edition) {
+                    var t=proof.timetable;t.routing=plan
+                    let section=try t.passengerSection(from:journey.from,to:journey.to)
+                    guard let part=section.routing else{throw previous}
+                    let evidence=try HistoricalPassengerRoutes.operatingEvidence(ev,table:section,plan:part)
+                    let atlas=NationalJourneyPaths.shared
+                    if var drawn=try await atlas.datedKeyJourney(evidence,plan:part,proof:proof) {
+                        drawn.source.title="历史服务编号 · "+proof.id
+                        drawn.source.note=ev.table.source.note+" 按始发日 "+proof.origin+"、全程停站和到发时刻匹配服务编号 "+proof.id
+                            + "。同期 CRTransfer："+proof.witnesses.joined(separator:" / ")+"；完整经由与路路通 "+editions.joined(separator:" / ")
+                            + " 一致。地图按轨迹量距；路路通线路里程与客运计价里程分别保留。"
+                            + (drawn.source.note.hasPrefix("部分区段采用") ? drawn.source.note : "")
+                            + "历史重建不表示当天的具体股道或站台。"
+                        try drawn.validate(for:ev.table)
+                        return drawn
+                    }
+                    throw DataError.invalid("已核对完整服务编号和历史经由，仍缺与该线路一致的连续轨迹")
+                }
+                throw previous
             }
-            throw provenanceError
         }
+    }
+
+    private func segmentedHistoricalRoute(_ ev:HistoricalPassengerRoutes.Evidence,current:LuluRouteDatabase?,edition:String) async throws -> RailTrackJourney {
+        var all=[[Coordinate]](),witnesses=Set<String>(),usedCommon=false,usedStation=false,cutNotes=Set<String>()
+        for i in 0..<(ev.table.stops.count-1) {
+            try Task.checkCancellation()
+            let result=try await historicalPassengerLeg(ev.adjacentLeg(at:i),current:current,edition:edition)
+            if let prior=all.last,let trimmed=await NationalJourneyPaths.shared.trimmedPassportArrival(prior,departing:result.points,at:ev.table.stops[i].station,origin:ev.originDayForMatching) {
+                all[i-1]=trimmed.points;cutNotes.insert(trimmed.note)
+            }
+            all.append(result.points);witnesses.formUnion(result.sources)
+            usedCommon = usedCommon || result.common
+            usedStation = usedStation || result.station
+        }
+        var route=RailTrackJourney.joinHistoricalLegs(ev,legs:all)
+        route.source.note+=" 分段核对历史停站、方向和计价里程，并检查相邻站内轨迹是否衔接。地图按轨迹量距，计价里程另列。"
+        if usedCommon {route.source.note+=" 部分区间按多个路路通版本中一致的已知客车经由和实际轨道重建。"}
+        if usedStation {route.source.note+=" 已比对站外轨迹；所示接入线不能确定当时的站台。"}
+        for note in cutNotes.sorted() {route.source.note+=" "+note}
+        if !witnesses.isEmpty {route.source.note+=" 经由版次："+witnesses.sorted().joined(separator:" / ")+"。"}
+        try route.validate(for:ev.table)
+        return route
+    }
+
+    /// The copy audit calls this same resolver. It may inspect later legs after a failure
+    /// but never publishes a partial or discontinuous ride as complete.
+    func historicalPassengerLeg(_ leg:HistoricalPassengerRoutes.Evidence,current:LuluRouteDatabase?,edition:String) async throws
+        -> (points:[Coordinate],sources:Set<String>,common:Bool,station:Bool) {
+            let atlas=NationalJourneyPaths.shared,a=leg.table.stops[0].station,b=leg.table.stops[1].station
+            var witnesses=Set<String>(),usedCommon=false
+            if let r=try await atlas.historicalRailFerry(leg) {
+                return (r.legs[0],["2026-03-20 / 03-28 两版排图、路路通经由和开行日历已核对。湛江西至海口含粤海铁路轮渡，海段按 3 月 1 日与 4 月 1 日相同的 OSM 航线绘制（© OpenStreetMap contributors，ODbL；陆段 GTFS：Jeremy Gao，CC BY 4.0）。不是当天船舶的实测轨迹"],false,false)
+            }
+            if let (p,versions)=try await historicalPassengerRoutes.bracketedPlan(for:leg) {
+                // Both contemporary timetables and their corresponding topologies must agree.
+                // Do not use a present-day competing alignment if that earlier route has no geometry.
+                if let r=try await atlas.witnessedHistoricalJourney(leg,plan:p) {
+                    try r.validate(for:leg.table)
+                    return (r.legs[0],Set(versions.map{"CRTransfer "+$0}),false,false)
+                }
+                if let r=try? await atlas.historicalJourney(leg,plan:p,requireProviderGeometry:true) {
+                    try r.validate(for:leg.table)
+                    return (r.legs[0],Set(versions.map{"CRTransfer "+$0}),false,r.source.note.contains("已比对站外轨迹"))
+                }
+                try Task.checkCancellation()
+                throw DataError.invalid("已核对前后两版同期经由，缺少该走向的连续轨迹：\(a) → \(b)")
+            }
+            let numbered:(LuluRoutePlan,[String])?
+            do {numbered=try await library.archived.corroboratedPlan(for:leg,current:current,currentEdition:edition)}
+            catch {
+                try Task.checkCancellation()
+                if let (p,days)=try await library.archived.mappedWestPlan(for:leg,current:current,edition:edition),
+                   let route=try await atlas.witnessedHistoricalJourney(leg,plan:p) {
+                    try route.validate(for:leg.table)
+                    return (route.legs[0],Set(days+["西长线：原始 GTFS 轨迹与分期 OSM 正线核对，站内股道未定"]),false,false)
+                }
+                throw DataError.invalid("\(a) → \(b)："+error.localizedDescription)
+            }
+            // A numbered source with contradicting versions is never overruled by another train.
+            var drawn:RailTrackJourney?, failure:Error?
+            do {drawn=try await atlas.historicalJourney(leg,plan:numbered?.0)}
+            catch {try Task.checkCancellation();failure=error}
+            if drawn == nil {
+                if let (p,days)=numbered {
+                    drawn=try await atlas.witnessedHistoricalJourney(leg,plan:p)
+                    if drawn==nil,let mapped=try await atlas.mappedHistoricalLeg(leg,plan:p,corroboratedBy:days) {
+                        drawn=mapped;witnesses.insert(mapped.source.note)
+                    }
+                    witnesses.formUnion(days)
+                } else {
+                    let shared:(LuluRoutePlan,[String])?
+                    do {shared=try await library.archived.commonPlan(from:a,to:b,km:leg.kilometres[1])}
+                    catch {try Task.checkCancellation();throw DataError.invalid("\(a) → \(b)："+error.localizedDescription)}
+                    if let (p,days)=shared {
+                        do {drawn=try await atlas.historicalJourney(leg,plan:p,requireProviderGeometry:true)}
+                        catch {try Task.checkCancellation();failure=error}
+                        if drawn==nil {drawn=try await atlas.witnessedHistoricalJourney(leg,plan:p)}
+                        if drawn==nil,let mapped=try await atlas.mappedHistoricalLeg(leg,plan:p,corroboratedBy:days) {
+                            drawn=mapped;witnesses.insert(mapped.source.note)
+                        }
+                        witnesses.formUnion(days);usedCommon=true
+                    }
+                }
+            } else if let numbered {witnesses.formUnion(numbered.1)}
+            guard let drawn,drawn.legs.count==1 else {throw failure ?? DataError.invalid("缺少连续轨迹：\(a) → \(b)")}
+            try drawn.validate(for:leg.table)
+            return (drawn.legs[0],witnesses,usedCommon,drawn.source.note.contains("已比对站外轨迹"))
     }
 
     func currentPassengerRoute(_ journey: RailJourney, allowNetwork: Bool, retryMissing: Bool) async throws -> RailTrackJourney {

@@ -345,8 +345,8 @@ public enum JourneyImport {
             var ride = RailJourney(date: day, train: v["train"] ?? "",
                                from: v["from"] ?? "", to: v["to"] ?? "", departure: v["departure"] ?? "",
                                source: "CSV 导入", note: v["note"] ?? "")
-            let points = !(v["积分项目"] ?? "").isEmpty || v["乘车人"] != nil ||
-                (v["核对决定"] != nil && ["乘车人归属","归属标记"].contains(where: keys.contains))
+            let points = !(v["积分项目"] ?? "").isEmpty || PassportPointsPassenger.fields.contains(where: keys.contains) ||
+                (v["核对决定"] != nil && ["乘车人归属","归属标记","passengerowner"].contains(where: keys.contains))
             ride.ticket = PassportTicket.fromColumns(points: points) { names in names.compactMap { v[$0] }.first ?? "" }
             if let review = v["核对说明"], !review.isEmpty {
                 ride.note = [ride.note,review].filter { !$0.isEmpty }.joined(separator:"；")

@@ -1,0 +1,97 @@
+{
+  "api": "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+  "bankSHA256": "21b240c6b6691b0c1776151b7d52e5853a7770f36d01499b0e843bba9b96008a",
+  "dates": {
+    "2024-11-01": {
+      "files": {
+        "south-nov24-meta.json": "c564fd024c9897d260bb4e671cd41c2349c36ac69eb14f1b75dd7b4a1ad636ce",
+        "west-nov24-meta.json": "994d1625aa7a817abb4088558f1dee11b99134d21240a53e88e491aa363dba3c"
+      },
+      "maxSampleDistanceMetres": 70.2,
+      "ways": 148
+    },
+    "2025-01-01": {
+      "files": {
+        "west-quarter-2025-01-01.json": "aabe88c39a406639626415282580bd5c9d82da38874116774e127213808f2e62"
+      },
+      "maxSampleDistanceMetres": 70.2,
+      "ways": 148
+    },
+    "2025-04-01": {
+      "files": {
+        "west-quarter-2025-04-01.json": "50a6de32dcaad3f8786c39a421e47a992533ebbbeeafaab3c2ed63b8e4a2ba10"
+      },
+      "maxSampleDistanceMetres": 70.2,
+      "ways": 149
+    },
+    "2025-07-01": {
+      "files": {
+        "west-quarter-2025-07-01.json": "73e35c6f3912ea548fd926106d2c7b3822afd52d90a80b97419c5a1e4018fb28"
+      },
+      "maxSampleDistanceMetres": 70.2,
+      "ways": 152
+    },
+    "2025-10-01": {
+      "files": {
+        "west-quarter-2025-10-01.json": "73e35c6f3912ea548fd926106d2c7b3822afd52d90a80b97419c5a1e4018fb28"
+      },
+      "maxSampleDistanceMetres": 70.2,
+      "ways": 152
+    },
+    "2026-01-01": {
+      "files": {
+        "west-quarter-2026-01-01.json": "ffe5cca6f9a8dfad7042140a5a09e97299d3a515fb241e6aff13b1cdeafe3444"
+      },
+      "maxSampleDistanceMetres": 70.2,
+      "ways": 152
+    },
+    "2026-04-01": {
+      "files": {
+        "west-quarter-2026-04-01.json": "ffe5cca6f9a8dfad7042140a5a09e97299d3a515fb241e6aff13b1cdeafe3444"
+      },
+      "maxSampleDistanceMetres": 70.2,
+      "ways": 152
+    },
+    "2026-07-01": {
+      "files": {
+        "west-quarter-2026-07-01.json": "81a0bfeaf05c6179cc5eefefcdff8a3bde38208f20a27f996005a1e05da04940"
+      },
+      "maxSampleDistanceMetres": 70.2,
+      "ways": 152
+    },
+    "2026-10-01": {
+      "files": {
+        "west-quarter-2026-10-01.json": "b17cdfbc85bd1a83ace1dab3199de88b760766604609122d8b959da58b1f532f"
+      },
+      "maxSampleDistanceMetres": 70.2,
+      "ways": 177
+    },
+    "2026-11-01": {
+      "files": {
+        "south-nov26-meta.json": "7caa7d653e30521cfdbdf5f8e1a78436268db9e2a8e7578e8d2ff79f5a16d84c",
+        "west-nov26-meta.json": "6b3dfc18e33bf99061c8114f3d341fd0fedbc19688b44b8f6a44337ee74df5b1"
+      },
+      "maxSampleDistanceMetres": 70.2,
+      "ways": 177
+    }
+  },
+  "filters": {
+    "京广线": [
+      39.731,
+      116.138,
+      39.789,
+      116.191
+    ],
+    "西长线": [
+      39.7,
+      116.08,
+      39.93,
+      116.34
+    ]
+  },
+  "geometrySource": "China Railway GTFS, Jeremy Gao; original kind 1",
+  "mapSampleMetres": 8,
+  "mapSource": "© OpenStreetMap contributors, ODbL; historical Overpass API",
+  "shapeSampleMetres": 20,
+  "stationOrderSource": "https://cnrail.geogv.org/api/feature/a8b2f2e4ad154f9a89caf7997995d61f?locale=zhcn"
+}

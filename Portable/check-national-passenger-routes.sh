@@ -6,7 +6,10 @@ if [[ $# != 3 && $# != 4 ]]; then
     exit 2
 fi
 paths=$1; lulu=$2; result=$3; build=${4:-}
-[[ -f "$paths/index.json" && -f "$lulu" && ! -e "$result" && ! -L "$result" ]]
+if [[ ! -f "$paths/index.json" || ! -f "$lulu" || -e "$result" || -L "$result" ]]; then
+    echo '请检查 paths/index.json 和路路通 JSON 是否存在；结果目录必须是新路径。' >&2
+    exit 2
+fi
 [[ "$paths" = /* && "$lulu" = /* && "$result" = /* ]]
 cd "$(dirname "$0")/.."
 if [[ -z "$build" ]]; then

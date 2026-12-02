@@ -12,12 +12,26 @@ enum PaperCatalog {
         return url
     }
     static let registerTicketFaces: Void = {
-        for name in ["AtlasTicketSong", "AtlasTicketHei"] {
-            if let url = resourceURL(name, extension: "otf") {
+        for (name, ext) in [("AtlasTicketSong","otf"),("AtlasTicketHei","otf"),
+                            ("RailSpecimenTrain-Regular","ttf"),("RailSpecimenBody-Regular","ttf"),
+                            ("RailSpecimenFare-Regular","ttf")] {
+            if let url = resourceURL(name, extension: ext) {
                 CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
             }
         }
     }()
+    static let specimenEditor: [String:[String:Loops]] = load("specimen-editor", fallback: [:])
+    static func specimenFace(_ field: String, _ char: Character) -> String? {
+        switch field {
+        case "trainCode" where "0123456789DGKZ".contains(char): return "RailSpecimenTrain-Regular"
+        case "time" where "0123456789:".contains(char): return "RailSpecimenBody-Regular"
+        case "seat" where "0123456789DF".contains(char): return "RailSpecimenBody-Regular"
+        case "year","month","day","coach","fare","fraction":
+            return "0123456789".contains(char) ? "RailSpecimenBody-Regular" : nil
+        case "fareSign" where "¥￥".contains(char): return "RailSpecimenFare-Regular"
+        default: return nil
+        }
+    }
     static func load<T: Decodable>(_ name: String, fallback: T) -> T {
         guard let url = resourceURL(name, extension: "json"), let data = try? Data(contentsOf: url),
               let result = try? JSONDecoder().decode(T.self, from: data) else { return fallback }
@@ -100,7 +114,7 @@ struct PaperType: Codable, Equatable {
                            ("core","Core Sans DS（本机字体）"),("custom","自填本机字体名称")]
     static func read(_ data: Data) -> Self { (try? JSONDecoder().decode(Self.self,from:data)) ?? Self() }
     func loops(_ group: String, _ digit: String) -> PaperCatalog.Loops {
-        overrides[group+digit] ?? PaperCatalog.digits[group]?[digit] ?? []
+        overrides[group+digit] ?? PaperCatalog.specimenEditor[group]?[digit] ?? PaperCatalog.digits[group]?[digit] ?? []
     }
     func printFont(_ size: CGFloat, role: String = "body") -> CTFont {
         _ = PaperCatalog.registerTicketFaces
@@ -239,9 +253,32 @@ struct PaperInkText: View {
                 var punctuationFont: CTFont?
                 let y = -span.rise * size
                 width += span.gap * size
+                // The gate and both lines of the notice are single Chinese runs, including 12306 and 5B.
+                if span.role == "body", span.field.isEmpty {
+                    let whole = CTLineCreateWithAttributedString(NSAttributedString(string:span.text, attributes:[
+                        .init(kCTFontAttributeName as String):font, .init(kCTForegroundColorFromContextAttributeName as String):true]))
+                    glyphs.append((CGPoint(x:width,y:y),whole,nil,1,1))
+                    width += CGFloat(CTLineGetTypographicBounds(whole,nil,nil,nil))
+                    continue
+                }
                 for (index, char) in span.text.enumerated() {
                     if index > 0 { width += track }
                     let text = String(char)
+                    if let face = PaperCatalog.specimenFace(span.field,char) {
+                        let f = CTFontCreateWithName(face as CFString,em,nil)
+                        if CTFontCopyPostScriptName(f) as String == face {
+                            let line = CTLineCreateWithAttributedString(NSAttributedString(string:text, attributes:[
+                                .init(kCTFontAttributeName as String):f, .init(kCTForegroundColorFromContextAttributeName as String):true]))
+                            let advance = CGFloat(CTLineGetTypographicBounds(line,nil,nil,nil))
+                            if let n = char.wholeNumberValue, let loops = type.overrides[group+text],
+                               let m = metrics, m.origin.indices.contains(n), m.advance.indices.contains(n) {
+                                let sx = advance / (em*m.advance[n])
+                                glyphs.append((CGPoint(x:width+em*m.origin[n]*sx,y:y+em*m.baseline),nil,PaperType.path(loops).cgPath,em*m.scale,sx))
+                            } else { glyphs.append((CGPoint(x:width,y:y),line,nil,1,1)) }
+                            width += advance
+                            continue
+                        }
+                    }
                     if span.field == "trainCode", let g = PaperCatalog.letters[text] {
                         let height = em * 1.04
                         glyphs.append((CGPoint(x:width + height*g.origin,y:y + height*g.baseline),nil,

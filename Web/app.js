@@ -2694,6 +2694,9 @@ async function passengerSection({train,date,from,to,timetable,departure}) {
 }
 function fillPostcard(journey,timetable) {
   cardContext={timetable,departure:journey.departure,train:journey.train,from:journey.from,date:journey.date};
+  $("postcardGate").value=journey.gate || "";
+  $("postcardDeparture").value=journey.departure || "";
+  $("postcardArrival").value=journey.arrival || "";
   for (const field of ["From","To","Train","Date"]) $("postcard"+field).value=journey[field.toLowerCase()]||"";
   if (journey.ticket) {
     const t=journey.ticket;

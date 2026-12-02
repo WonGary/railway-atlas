@@ -92,9 +92,17 @@ final class JourneyStore: ObservableObject {
     }
 
     @discardableResult
-    func fillTicketFields(_ evidence: [RailJourney], expecting preview: [RailJourney], ownershipOnly: Bool = false) -> Bool {
-        let proposals = ownershipOnly ? PassportEvidence.ownershipUpdates(book:journeys,evidence:evidence)
-            : PassportEvidence.ticketUpdates(book:journeys,evidence:evidence)
+    func saveReviewedOwners(_ evidence:[RailJourney],preview:[PassportEvidence.OwnerChange],selected:Set<UUID>) -> Bool {
+        guard let selectedRows = PassportEvidence.reviewedOwners(book:journeys,evidence:evidence,preview:preview,selected:selected) else {
+            error = "护照或积分明细已变化，请关闭后重新核对。"; return false
+        }
+        let byID = Dictionary(uniqueKeysWithValues:selectedRows.map{($0.id,$0)})
+        return commit(journeys.map{byID[$0.id] ?? $0})
+    }
+
+    @discardableResult
+    func fillTicketFields(_ evidence: [RailJourney], expecting preview: [RailJourney]) -> Bool {
+        let proposals = PassportEvidence.ticketUpdates(book:journeys,evidence:evidence)
         guard !proposals.isEmpty, proposals == preview else {
             error = "护照或 CSV 明细已变化，请重新核对。"; return false
         }

@@ -145,6 +145,20 @@
               <button id="exportPassportCSV" class="text-button">导出 CSV</button>
               <label class="file-button">导入记录<input id="importPassport" type="file" accept=".json,.csv,.tsv,application/json,text/csv,text/tab-separated-values"></label>
             </div>
+            <details id="datedTimetable">
+              <summary>按日期查历史车次</summary>
+              <form id="datedTimetableForm">
+                <div class="two-fields"><label>始发日期<input id="datedTimetableDay" type="date" required></label>
+                <label>车次<input id="datedTimetableNumber" placeholder="如 G303" required maxlength="40"></label></div>
+                <button type="submit">查车次</button>
+              </form>
+              <p class="panel-note">按始发日查整趟停站。2024-10-11 至 2026-06-30 可查七期历史排图，首次读取当期约 2–3 MB；之后可离线复查。当天实际开行可能有调整。车次和所填日期只在浏览器内匹配。</p>
+              <p id="datedCalendarStatus" role="status"></p><div id="datedCalendarResults"></div>
+              <p class="panel-note">对照资料：CRTransfer 提供距离始发日最近、相差不超过 14 天的快照。快照可能沿用旧线路，不作为当天开行证明。按途中上车日查跨夜列车可用 Mac App。</p>
+              <button id="datedTimetableLoad" type="button" hidden></button>
+              <label class="file-button">选本地 rdat.json<input id="datedTimetableFile" type="file" accept=".json,application/json"></label>
+              <p id="datedTimetableStatus" role="status"></p><div id="datedTimetableResults"></div>
+            </details>
             <details id="passportPointsHelp">
               <summary>用 12306 积分助手导入（桌面 Edge）</summary>
               <p class="panel-note">在电脑 Edge 安装扩展，登录 12306 官网并亲自展开积分明细。点「导出护照导入文件」，再用上面的「导入记录」选 CSV。手机也可以接收并导入这份文件。</p>
@@ -625,8 +639,8 @@
   <script src="./station-directory/paths/manifest.js"></script>
   <script src="./station-directory/section-router.js"></script>
   <script src="./station-directory/paths.js"></script>
-  <script src="./data/ticket-stock.js"></script><script src="./paper-ticket.js"></script><script src="./ticket-vault.js"></script>
-  <script src="./ticket-face.js"></script>
+  <script src="./data/ticket-stock.js"></script><script src="./data/specimen-editor.js"></script><script src="./paper-ticket.js"></script><script src="./ticket-vault.js"></script>
+  <script src="./ticket-face.js"></script><script src="./dated-calendar.js"></script><script src="./dated-timetable.js"></script>
   <script src="./data/station-transliterations.js"></script>
   <script src="./card-map.js"></script>
   <script src="./station-directory/panel.js"></script>

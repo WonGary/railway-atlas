@@ -1419,7 +1419,7 @@
       const name=value.replace(/站$/,""), chars=Array.from(name);
       const title=chars.length===2 ? chars.join("　") : name;
       row([{text:title,role:"station"},{text:"站",factor:.53,rise:.12,gap:.08}],x,95,38,198,"center");
-      row([{text:latin,role:"times"}],x,119,17,188,"center");
+      row([{text:latin,role:"times"}],x,121,25,188,"center");
     }
     paperTexture(ctx,{accent:tint});
     ctx.save();ctx.fillStyle=blue?"#f6f9f8":"#fff5ef";
@@ -1453,7 +1453,7 @@
     }
     const stock = stockFields(data, receipt);
     row([{text:stock.top,role:"station"}],25,37,24,230,"left","#aa3543");
-    if(data.gate)row(/^检票/.test(data.gate)?data.gate:`检票：${data.gate}`,615,37,19,268,"right");
+    if(data.gate)row(/^检票/.test(data.gate)?data.gate:`检票：${data.gate}`,615,37,26,268,"right");
     station(data.fromTicket,data.fromLatin==="ORIGIN" ? "" : data.fromLatin,140);
     station(data.toTicket,data.toLatin==="DESTINATION" ? "" : data.toLatin,494);
     row([{text:data.train,role:"train",field:"trainCode"}],320,90,36,136,"center");
@@ -1462,14 +1462,14 @@
     const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(data.date);
     const calendar = date ? [{text:date[1],field:"year"},unit("年"),{text:date[2],field:"month",gap:.12},
       unit("月"),{text:date[3],field:"day",gap:.12},unit("日")] : [{text:data.dateText}];
-    row([...calendar,{text:data.departure || "—",factor:.94,field:"time",gap:.35},unit("开")],26,156,29,365);
+    row(data.departure?[...calendar,{text:data.departure,field:"time",gap:.35},unit("开")]:calendar,26,156,31,350);
     const seat = /^([0-9A-Za-z]+)(.*)$/u.exec(stock.seat);
-    row([{text:data.car,field:"coach"},unit("车"), ...(seat ?
-      [{text:seat[1],field:"seat",gap:.31},unit(seat[2])] : [{text:stock.seat,gap:.31}])],480,156,27,217,"center");
+    row([...(data.car?[{text:data.car,field:"coach"},unit("车")]:[]), ...(seat ?
+      [{text:seat[1],field:"seat",gap:.31},unit(seat[2])] : [{text:stock.seat,gap:.31}])],482.5,156,31,209,"center");
     if(data.price) {
       const parts=data.price.split(".");
-      row([{text:"¥",factor:.83},{text:parts[0],field:"fare",gap:.15},
-        {text:parts.length>1 ? "."+parts.slice(1).join(".") : "",field:"fraction"},unit("元")],26,192,28,190);
+      row([{text:"¥",factor:.83,rise:.065,field:"fareSign"},{text:parts[0],field:"fare",gap:.15},
+        {text:parts.length>1 ? "."+parts.slice(1).join(".") : "",field:"fraction"},unit("元")],26,192,32,190);
     }
     {
       const marks = data.marks, size = Math.min(24, Math.floor((145-(data.customMark?40:0))/Math.max(1,marks.length))-2);
@@ -1484,10 +1484,10 @@
       if (extra) row(data.customMark,left+marks.length*(size+2)+extra/2,191,16,extra,"center");
     }
     row(data.seatClass,480,192,23,190,"center");
-    row(stock.fifth,27,230,18,435);row(stock.sixth,27,259,18,435);
+    row(stock.fifth,27,230,25,435);row(stock.sixth,27,259,25,435);
     row([{text:data.idNoDisplay,field:"identity"},{text:data.passenger,gap:data.idNoDisplay ? .8 : 0}],27,293,19,442);
     if(element("paperFrame")?.checked){ctx.save();ctx.strokeStyle=tint;ctx.setLineDash([4,3]);ctx.strokeRect(32,307,420,53);ctx.restore();}
-    row(stock.notice,242,328,15,401,"center");row(stock.notice2,242,351,16,400,"center");
+    row(stock.notice,242,328,21,401,"center");row(stock.notice2,242,351,21,400,"center");
     const useRide = element("printRideQR")?.checked && !element("rideShareResult")?.hidden;
     const qr = useRide ? element("rideShareQR") : ticketCode(ticketText(data,stock));
     if (qr) {

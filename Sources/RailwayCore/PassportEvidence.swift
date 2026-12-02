@@ -68,7 +68,7 @@ public enum PassportEvidence {
     }
 
     /// Tabular clipboard data uses header names, not column positions. Extra columns (e.g. ID and ticket number) are discarded.
-    private static func table(_ text: String, source: PassportEvidenceSource) -> Extraction? {
+    private static func table(_ text: String, source: PassportEvidenceSource, personalName: String) -> Extraction? {
         let first = text.prefix(while: { !$0.isNewline })
         let ledger = first.contains("积分项目") || first.contains("乘车人归属") || first.contains("归属标记")
         guard ledger || first.contains("车次") || first.contains("train") else { return nil }
@@ -103,16 +103,25 @@ public enum PassportEvidence {
                 to: b.isEmpty ? pair?.1 ?? "" : b, departure: clock(column(row, ["开车时间", "发车时间", "开点", "departure"])),
                 source: source.rawValue)
             ride.ticket = PassportTicket.fromColumns(points: source == .points || header.contains("乘车人归属") || header.contains("乘车人")) { column(row,$0) }
+            if source == .points && !personalName.isEmpty {
+                let names = PassportPointsPassenger.fields.compactMap { name in
+                    header.firstIndex(of:name).map { row[$0] }.flatMap { $0.isEmpty ? nil : $0 }
+                }
+                let derived = PassportPointsPassenger.compare(names, with:personalName)
+                let explicit = column(row,["乘车人归属","归属标记","passengerowner"])
+                if explicit.isEmpty { ride.setPassenger(derived) }
+                else if !names.isEmpty && (derived == .unknown || derived != ride.passengerOwner) { ride.setPassenger(.unknown) }
+            }
             ride.note = [column(row,["核对说明"]),column(row,["人工备注","备注","note"])].filter { !$0.isEmpty }.joined(separator:"；")
             if ride.validationMessage == nil { result.rides.append(ride) } else { result.skipped += 1 }
         }
         return result
     }
 
-    public static func extract(_ raw: String, source: PassportEvidenceSource) -> Extraction {
+    public static func extract(_ raw: String, source: PassportEvidenceSource, personalName: String = "") -> Extraction {
         guard raw.utf8.count <= 2_000_000 else { return Extraction(skipped: 1) }
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of:"\u{feff}",with:"")
-        if let result = table(text, source: source) { return result }
+        if let result = table(text, source: source, personalName: personalName) { return result }
         let lines = text.components(separatedBy: .newlines)
             .map(trim).filter { !$0.isEmpty }
         var result = Extraction(), block: [String] = []
@@ -165,6 +174,11 @@ public enum PassportEvidence {
             if result.rides.count >= 10_000 { break }
         }
         if rejectBlock { result.skipped += 1 } else { emit() }
+        // Do this after segmenting the complete paste, never inside emit(): a
+        // ticket's passenger line can precede its service date on the website.
+        if source == .points, result.skipped == 0, result.rides.count == 1, !personalName.isEmpty {
+            result.rides[0].setPassenger(PassportPointsPassenger.singleCard(lines, personal:personalName))
+        }
         return result
     }
 
@@ -179,26 +193,89 @@ public enum PassportEvidence {
         let service: Key, destination: String
         init(_ row: RailJourney) { service = Key(row); destination = station(row.to) }
     }
-    /// Reconcile ownership separately from seats, status, and mileage. Requires a
-    /// single row on both sides; no name, seat or fare is written into another trip.
-    public static func ownershipUpdates(book: [RailJourney], evidence: [RailJourney]) -> [RailJourney] {
+    /// On shared trips the manifests must agree on the number of tickets in
+    /// each coach. A lone ticket in its coach is identifiable even when the web
+    /// statement omits the seat. A shared coach requires every exact reservation.
+    public struct OwnerChange: Identifiable, Equatable, Sendable {
+        public let before: RailJourney
+        public let owner: PassportPassenger
+        public var id: UUID { before.id }
+        public var needsExplicitChoice: Bool {
+            before.passengerOwner == .mine || before.passengerOwner == .other ||
+                (before.passengerOwner == nil && before.status == .travelled && owner == .other)
+        }
+        public var updated: RailJourney { var r = before; r.setPassenger(owner); return r }
+    }
+
+    /// Differences only. A confirmed owner can be shown here, never silently overwritten.
+    public static func ownershipReview(book: [RailJourney], evidence: [RailJourney]) -> [OwnerChange] {
         let prior = Dictionary(grouping: book, by: RouteKey.init)
         let incoming = Dictionary(grouping: evidence, by: RouteKey.init)
+        struct Reservation: Hashable {let coach:Int,kind:String,place:String}
+        func coachNumber(_ r:RailJourney) -> Int? {
+            let coach=(r.ticket?.coach ?? "").precomposedStringWithCompatibilityMapping.trimmingCharacters(in:.whitespaces)
+            guard (1...3).contains(coach.utf8.count),coach.utf8.allSatisfy({(48...57).contains($0)}),
+                  let n=Int(coach),(1...99).contains(n) else{return nil}
+            return n
+        }
+        func reservation(_ r:RailJourney) -> Reservation? {
+            guard let t=r.ticket,let n=coachNumber(r) else{return nil}
+            let p=t.place
+            if !p.code.isEmpty {return Reservation(coach:n,kind:p.kind,place:p.code)}
+            if p.kind=="数字座号" {return Reservation(coach:n,kind:p.kind,place:p.label)}
+            return nil
+        }
+        func reservations(_ rows:[RailJourney])->[Reservation:RailJourney]? {
+            var bySeat=[Reservation:RailJourney]()
+            for r in rows {
+                guard let seat=reservation(r),bySeat.updateValue(r,forKey:seat)==nil else{return nil}
+            }
+            return bySeat
+        }
+        var exact=[UUID:RailJourney]()
+        for (key,group) in prior {
+            guard !key.destination.isEmpty,!key.service.train.isEmpty,let candidates=incoming[key],
+                  group.count==candidates.count else{continue}
+            if group.count==1 {exact[group[0].id]=candidates[0];continue}
+            let coaches=Dictionary(grouping:group,by:coachNumber), other=Dictionary(grouping:candidates,by:coachNumber)
+            guard coaches[nil]==nil,other[nil]==nil,coaches.mapValues(\.count)==other.mapValues(\.count) else{continue}
+            for (coach,rows) in coaches {
+                guard let incomingRows=other[coach] else{continue}
+                if rows.count==1 {exact[rows[0].id]=incomingRows[0];continue}
+                guard let old=reservations(rows),let fresh=reservations(incomingRows),
+                      Set(old.keys)==Set(fresh.keys) else{continue}
+                for (seat,r) in old {exact[r.id]=fresh[seat]}
+            }
+        }
         return book.compactMap { existing in
-            let k = RouteKey(existing)
-            guard !k.destination.isEmpty, !k.service.train.isEmpty, prior[k]?.count == 1,
-                  let rows = incoming[k], rows.count == 1, let row = rows.first,
+            guard let row=exact[existing.id],
                   let owner = row.ticket?.passengerOwner, owner != .unknown,
-                  existing.passengerOwner == .unknown || (existing.passengerOwner == nil && existing.source == PassportEvidenceSource.points.rawValue),
+                  owner != existing.passengerOwner,
+                  existing.passengerOwner != nil || existing.source == PassportEvidenceSource.points.rawValue,
                   existing.departure.isEmpty || row.departure.isEmpty || existing.departure == row.departure else { return nil }
             let a = existing.ticket, b = row.ticket
             if existing.isPointsRedemption && !row.isPointsRedemption { return nil }
             if let a, let b {
-                if !a.coach.isEmpty && !b.coach.isEmpty && a.coach != b.coach && (Int(a.coach) == nil || Int(a.coach) != Int(b.coach)) { return nil }
+                if !a.seatClass.isEmpty && !b.seatClass.isEmpty && a.seatClass != b.seatClass {return nil}
+                let left=a.coach.precomposedStringWithCompatibilityMapping.trimmingCharacters(in:.whitespaces)
+                let right=b.coach.precomposedStringWithCompatibilityMapping.trimmingCharacters(in:.whitespaces)
+                if !left.isEmpty && !right.isEmpty && left != right && (Int(left) == nil || Int(left) != Int(right)) { return nil }
                 if !a.seat.isEmpty && !b.seat.isEmpty && (a.place.label != b.place.label || a.place.kind != b.place.kind) { return nil }
             }
-            var r = existing; r.setPassenger(owner); return r
+            return OwnerChange(before: existing, owner: owner)
         }
+    }
+
+    /// Noninteractive callers may fill only unknown owners. Existing confirmations stay intact.
+    public static func ownershipUpdates(book: [RailJourney], evidence: [RailJourney]) -> [RailJourney] {
+        ownershipReview(book:book,evidence:evidence).filter { !$0.needsExplicitChoice }.map(\.updated)
+    }
+
+    /// Reproduce the preview against the current book and statement immediately before saving.
+    public static func reviewedOwners(book:[RailJourney],evidence:[RailJourney],preview:[OwnerChange],selected:Set<UUID>) -> [RailJourney]? {
+        guard !selected.isEmpty, preview == ownershipReview(book:book,evidence:evidence),
+              Set(preview.map(\.id)).count == preview.count, selected.isSubset(of:Set(preview.map(\.id))) else{return nil}
+        return preview.filter{selected.contains($0.id)}.map(\.updated)
     }
     /// Existing passport rows are updated by stable ID only. Multiple entries with
     /// the same route, even if some seats look alike, require manual review.
@@ -220,6 +297,21 @@ public enum PassportEvidence {
         struct Identity: Hashable { let route, source, note: String; let ticket: PassportTicket? }
         var seen = Set<Identity>()
         return items.filter { seen.insert(Identity(route:$0.duplicateKey,source:$0.source,note:$0.note,ticket:$0.ticket)).inserted }
+    }
+
+    /// Re-reading a document does not add the same tickets twice. Do not
+    /// collapse indistinguishable passengers within that document into one:
+    /// their number also matters when reconciling a shared reservation.
+    public static func mergeBatch(_ previous:[RailJourney], _ fresh:[RailJourney]) -> [RailJourney] {
+        struct Identity:Hashable {let route,source,note:String;let ticket:PassportTicket?
+            init(_ r:RailJourney){route=r.duplicateKey;source=r.source;note=r.note;ticket=r.ticket}
+        }
+        var remaining=Dictionary(grouping:previous,by:Identity.init).mapValues(\.count)
+        return previous+fresh.filter {r in
+            let key=Identity(r)
+            guard let n=remaining[key],n>0 else{return true}
+            remaining[key]=n-1;return false
+        }
     }
 
     /// A suggestion needs an exact service date, train and boarding station in both sources.

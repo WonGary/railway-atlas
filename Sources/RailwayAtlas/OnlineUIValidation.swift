@@ -22,9 +22,20 @@ enum OnlineUIValidation {
         var observations: [String] = []
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if arguments.contains("--type-specimen-check") {
+                try PostcardDeliveryValidation.specimenProof(in:directory)
+                NSApp.terminate(nil)
+                return
+            }
             if arguments.contains("--ticket-vault-proof") {
                 do { try PostcardDeliveryValidation.checkVaultLaunch(arguments,in:directory) }
                 catch { try Data(error.localizedDescription.utf8).write(to:directory.appendingPathComponent("vault-failure.txt")) }
+                NSApp.terminate(nil)
+                return
+            }
+            if arguments.contains("--dated-train-lookup-check") {
+                store.mapMode = .offline
+                try await DatedTrainLookupValidation.run(model: store.journeyWorkspace, directory: directory)
                 NSApp.terminate(nil)
                 return
             }

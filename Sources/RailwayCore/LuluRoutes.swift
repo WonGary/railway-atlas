@@ -12,7 +12,7 @@ public struct LuluRouteDatabase: Codable, Equatable, Sendable {
         public var name: String
         public var stations: [Station]
     }
-    public struct Part: Codable, Equatable, Sendable {
+    public struct Part: Codable, Hashable, Sendable {
         public var from: String
         public var lineID: Int
     }
@@ -27,10 +27,51 @@ public struct LuluRouteDatabase: Codable, Equatable, Sendable {
     private let byID: [Int:Line]
     private let byTrain: [String:[Route]]
     private let stationLines: [String:[Int:Int]]
+    fileprivate struct PathKey: Hashable, Sendable {let parts:[Part], end:String}
+    public struct CorridorLookup: Sendable {
+        fileprivate let parts:[PathKey]
+        fileprivate let first:[String:[Int]]
+        fileprivate let database:LuluRouteDatabase
+        fileprivate init(database:LuluRouteDatabase) {
+            self.database=database
+            let lines=database.byID,routes=database.routes
+            // Distinct services often share the entire path. Index each physical pattern once,
+            // not every date, number or station pair in the nationwide catalogue.
+            var unique=Set<PathKey>(),groups=[[Int]:Set<String>](), keys=[PathKey](), first=[String:[Int]]()
+            let positions=lines.mapValues { line in
+                Dictionary(grouping:line.stations.indices,by:{line.stations[$0].name})
+            }
+            for route in routes {
+                let key=PathKey(parts:route.parts,end:route.end)
+                guard unique.insert(key).inserted else { continue }
+                var starts=Set<String>(), valid=true
+                for (i,part) in key.parts.enumerated() {
+                    let dest=i+1 < key.parts.count ? key.parts[i+1].from:key.end
+                    guard let map=positions[part.lineID],let a=map[part.from],a.count==1,let b=map[dest],b.count==1,a[0] != b[0],
+                          let line=lines[part.lineID] else {valid=false;break}
+                    let idx=[part.lineID,min(a[0],b[0]),max(a[0],b[0])]
+                    if groups[idx]==nil {groups[idx]=Set(line.stations[idx[1]...idx[2]].map(\.name))}
+                    starts.formUnion(groups[idx]!)
+                }
+                // An ambiguous part must not be silently discarded as if it were negative evidence.
+                // Index the possible endpoints; a relevant unresolved pattern vetoes consensus later.
+                if !valid {
+                    starts=Set(key.parts.flatMap{lines[$0.lineID]?.stations.map(\.name) ?? []})
+                }
+                let id=keys.count;keys.append(key); for s in starts {first[s,default:[]].append(id)}
+            }
+            self.parts=keys;self.first=first
+        }
+        public func plan(from:String,to:String,kilometres:Int,edition:String)throws -> LuluRoutePlan? {
+            try database.commonPassengerSection(from:from,to:to,kilometres:kilometres,edition:edition,index:self)
+        }
+    }
+    public func corridorLookup() -> CorridorLookup { CorridorLookup(database:self) }
     private enum CodingKeys: String,CodingKey { case lines,routes }
     public init(lines:[Line],routes:[Route]) {
         self.lines=lines; self.routes=routes
-        byID=Dictionary(lines.map { ($0.id,$0) },uniquingKeysWith:{ first,_ in first })
+        let lookup=Dictionary(lines.map { ($0.id,$0) },uniquingKeysWith:{ first,_ in first })
+        byID=lookup
         byTrain=Dictionary(grouping:routes,by:\.train)
         var stations=[String:[Int:Int]]()
         for line in lines {
@@ -169,6 +210,81 @@ public struct LuluRouteDatabase: Codable, Equatable, Sendable {
         return answer
     }
 
+    /// A 12-byte, case-sensitive operating key is scoped to its verified timetable.
+    /// Require the full route, not just the passenger's two stops. A sighting of
+    /// the same key with different geometry must be reported to the caller.
+    public func datedPlan(_ proof:DatedServiceKey,edition:String)throws -> LuluRoutePlan? {
+        guard let row=routes.first(where:{$0.id==proof.id}) else{return nil}
+        for (i,part) in row.parts.enumerated() {
+            let to=i+1<row.parts.count ? row.parts[i+1].from:row.end
+            guard let line=byID[part.lineID],line.stations.filter({$0.name==to}).count==1,
+                  line.stations.filter({$0.name==part.from}).count==1,to != part.from else{
+                throw Self.invalid("完整服务编号指向有歧义的站所")
+            }
+        }
+        var p=try expand(row,edition:edition)
+        let pos=Dictionary(grouping:p.nodes.indices,by:{p.nodes[$0].station})
+        let stops=proof.timetable.stops
+        guard stops.count==proof.kilometres.count else{return nil}
+        var indices=[Int]()
+        for (s,k) in zip(stops,proof.kilometres) {
+            guard let ii=pos[s.station],ii.count==1,let i=ii.first,
+                  abs(p.nodes[i].kilometre-k)<=1 else{throw Self.invalid("该服务编号的全程站序或里程不符")}
+            indices.append(i)
+        }
+        p.stopIndices=indices;try p.validate(for:proof.timetable)
+        guard PassportCorridorTrack.signature(p,0,p.nodes.count-1)==proof.via else{throw Self.invalid("该服务编号的完整经由与同期线路表不符")}
+        return p
+    }
+
+    /// Compare actually published through-routings (never arbitrary graph walks).
+    /// Only an unambiguous common directed corridor may be passed to the geometry matcher.
+    private func commonPassengerSection(from:String,to:String,kilometres:Int,edition:String,index candidatePaths:CorridorLookup) throws -> LuluRoutePlan? {
+        guard !from.isEmpty,from != to,kilometres>0,let a=candidatePaths.first[from],let b=candidatePaths.first[to] else{return nil}
+        let withEnd=Set(b)
+        var known:LuluRoutePlan?
+        for id in a where withEnd.contains(id) {
+            try Task.checkCancellation()
+            let key=candidatePaths.parts[id]
+            // Expand with strict, unique interchange occurrences. With an invalid through-route,
+            // use only the maximal uninterrupted blocks we can prove; never cross a gap.
+            var block=[Part]()
+            func examine(_ parts:[Part],_ end:String)throws {
+                guard !parts.isEmpty else{return}
+                let path=try expand(Route(id:"common-track",end:end,parts:parts),edition:edition)
+                let starts=path.nodes.indices.filter{path.nodes[$0].station==from}
+                let ends=path.nodes.indices.filter{path.nodes[$0].station==to}
+                for i in starts { for j in ends where j>i && abs((path.nodes[j].kilometre-path.nodes[i].kilometre)-kilometres)<=1 {
+                    var p=path
+                    p.nodes=path.nodes[i...j].map{var n=$0;n.kilometre-=path.nodes[i].kilometre;return n}
+                    p.edges=Array(path.edges[i..<j]);p.stopIndices=[0,j-i]
+                    if let known,!known.sameAlignment(as:p) {throw DataError.invalid("同站对有不同轨迹：同方向和计价里程对应多个铁路经由")}
+                    known=p
+                }}
+            }
+            for (i,part) in key.parts.enumerated() {
+                let dest=i+1<key.parts.count ? key.parts[i+1].from:key.end
+                guard let line=byID[part.lineID] else {continue}
+                let aa=line.stations.indices.filter{line.stations[$0].name==part.from}
+                let bb=line.stations.indices.filter{line.stations[$0].name==dest}
+                if aa.count==1,bb.count==1,aa[0] != bb[0] {block.append(part)}
+                else {
+                    // The gap could conceal another alignment. Ignore a gap elsewhere on the
+                    // train only if both requested stations lie on the SAME proven side.
+                    let before=Set(block.flatMap{part in byID[part.lineID]?.stations.map(\.name) ?? []})
+                    let gap=Set(line.stations.map(\.name))
+                    let after=Set(key.parts.dropFirst(i+1).flatMap{part in byID[part.lineID]?.stations.map(\.name) ?? []})
+                    if (gap.contains(from) && (gap.contains(to) || after.contains(to))) ||
+                        (before.contains(from) && (gap.contains(to) || after.contains(to))) {
+                        throw DataError.invalid("同站对有不同轨迹：途经的线路缺少可核对的站所")
+                    }
+                    try examine(block,part.from);block.removeAll()
+                }
+            }
+            try examine(block,key.end)
+        }
+        return known
+    }
     private func expand(_ route: Route, edition: String) throws -> LuluRoutePlan {
         var nodes: [LuluRoutePlan.Node] = [], edges: [LuluRoutePlan.Edge] = [], cumulative = 0
         for (i, part) in route.parts.enumerated() {
@@ -230,7 +346,29 @@ public struct LuluRoutePlan: Codable, Equatable, Sendable {
     /// Providers can renumber lines or trains without changing the physical itinerary.
     /// Provider IDs never serve as a substitute for the direction, nodes, mileage or line names.
     public func sameAlignment(as other: Self) -> Bool {
-        stopIndices == other.stopIndices && nodes == other.nodes && edges.map(\.lineName) == other.edges.map(\.lineName)
+        guard stopIndices == other.stopIndices, nodes.count == other.nodes.count,
+              edges.count == nodes.count-1, edges.map(\.lineName) == other.edges.map(\.lineName) else {return false}
+        if nodes == other.nodes {return true}
+        // Old Tongzhou on the Beijing–Harbin line became Zhongcang. The new Beijing
+        // Tongzhou hub is a different station. Compare a pass-through node only:
+        // preserve all ticket names, dated calls, codes, kilometre marks and edges.
+        // Source: Beijing Key Station Areas Administration, 2025-12-26,
+        // https://www.beijing.gov.cn/ywdt/gzdt/202512/t20251226_4366443.html ;
+        // signed 2025-12-19 catalogue and later Lulu line tables: SQP—TOP—12P.
+        let changed=nodes.indices.filter {nodes[$0] != other.nodes[$0]}
+        guard changed.count==1,let i=changed.first,i>0,i+1<nodes.count,!stopIndices.contains(i),
+              edges[i-1].lineName=="京哈线",edges[i].lineName=="京哈线",
+              nodes[i].code=="TOP",other.nodes[i].code=="TOP",nodes[i].kilometre==other.nodes[i].kilometre,
+              nodes[i].kilometre-nodes[i-1].kilometre==8,nodes[i+1].kilometre-nodes[i].kilometre==8 else{return false}
+        let previous=(nodes[i-1].station,nodes[i-1].code),next=(nodes[i+1].station,nodes[i+1].code)
+        guard (previous==("双桥","SQP") && next==("高辛庄所","12P")) ||
+              (previous==("高辛庄所","12P") && next==("双桥","SQP")) else{return false}
+        func witnessed(_ old:Self,_ new:Self)->Bool {
+            old.nodes[i].station=="通州" && new.nodes[i].station=="中仓" &&
+                RailCivilDate.valid(old.edition) && RailCivilDate.valid(new.edition) &&
+                old.edition <= "2025-12-19" && new.edition >= "2025-12-30"
+        }
+        return witnessed(self,other) || witnessed(other,self)
     }
     public struct Node: Codable, Equatable, Sendable {
         public var station: String

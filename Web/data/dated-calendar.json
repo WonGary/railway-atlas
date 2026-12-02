@@ -1,0 +1,94 @@
+{
+  "repository": "gpx0214/gpx0214.github.io",
+  "commit": "d06894b12261b07c75e54274d0731b5f4bf0dd77",
+  "files": {
+    "station.min.csv": {
+      "bytes": 56882,
+      "blob": "bc9883ce94ee1f040240bc9d7a9d9416abce8376",
+      "sha256": "31837c51274b72972b2dfe85e2080835b0bc1d4c05d5ece6586ad8f37397995d"
+    },
+    "cr241011.min.csv": {
+      "bytes": 2392268,
+      "blob": "07f4e76a385292c4c5633acff2c480effcdbcae2",
+      "sha256": "2346a432da1263455a2d3fd11e1c955f7701abc95a50e489fae65455c3f9c87c"
+    },
+    "cr250105.min.csv": {
+      "bytes": 2401640,
+      "blob": "7dd156a716f51c05e565be65a2eca1d1221a53dd",
+      "sha256": "789f26a1655230249cc18f22cd60c0f2c04804d1e394e26051bfd8c61c14ab5d"
+    },
+    "cr250410.min.csv": {
+      "bytes": 2958403,
+      "blob": "bd1456457712b8e4ddef63ae61329d23f3d695f0",
+      "sha256": "5e2fd401461cd04e0088ba5105a6934321e27d59f1cbbfcf6cb7223b19e54539"
+    },
+    "cr250701.min.csv": {
+      "bytes": 2637361,
+      "blob": "c684a8b9437a959bb27e8bdf39ddef3ada31b8ea",
+      "sha256": "9468f961d5655e14b76f55a8e27ca00551588e7f4fb8bca7775dfbf44ff7e0cf"
+    },
+    "cr251011.min.csv": {
+      "bytes": 2998858,
+      "blob": "891e78e52eba60d9d7e95f5d68d051dcc2dcd7c8",
+      "sha256": "04d61dd9dbb08c8b25bf69476ae08654f4e296625ab7619d57cc1f9606654519"
+    },
+    "cr260126.min.csv": {
+      "bytes": 2448196,
+      "blob": "b60d28cca8e3a70b438a06a75e8ac7d7d2e221cd",
+      "sha256": "07395becb8318b1da3f96ff5b7c742fd3a9d602f404d1286e6cfb5f8b98b2690"
+    },
+    "cr260415.min.csv": {
+      "bytes": 2759922,
+      "blob": "97b675d5722c2ac227c99288ffc650f3eb717850",
+      "sha256": "5d13d7b818cf528f299fe93a739a4176fe6623556341d51b75c1ed1dcc4b285d"
+    }
+  },
+  "boundaries": [
+    "2024-10-11",
+    "2025-01-05",
+    "2025-04-10",
+    "2025-07-01",
+    "2025-10-11",
+    "2026-01-26",
+    "2026-04-15",
+    "2026-07-01"
+  ],
+  "bulletins": [
+    {
+      "id": "MTR PR-26-004",
+      "url": "https://www.mtr.com.hk/archive/corporate/en/press_release/PR-26-004-E.pdf",
+      "period": "2026-01-26",
+      "weekdays": [
+        2,
+        3,
+        4
+      ],
+      "services": {
+        "G896": {
+          "stops": [
+            "香港西九龙",
+            "深圳北",
+            "赣州西",
+            "南昌东",
+            "杭州东",
+            "上海虹桥"
+          ],
+          "start": 1200,
+          "end": 1858
+        },
+        "G895": {
+          "stops": [
+            "上海虹桥",
+            "杭州东",
+            "南昌东",
+            "赣州西",
+            "深圳北",
+            "香港西九龙"
+          ],
+          "start": 1215,
+          "end": 1885
+        }
+      }
+    }
+  ]
+}

@@ -39,8 +39,12 @@ public struct LuluTimetableSnapshot: Codable, Sendable {
 
     public func timetable(_ service: Service, on date: String) throws -> RailTimetable {
         var result = try service.timetable(on: date, edition: edition, retrievedOn: retrievedOn)
-        do { result.routing = try routing?.plan(for: service, edition: edition) }
-        catch { result.routingIssue = error.localizedDescription }
+        do {
+            if let plan=try routing?.plan(for:service,edition:edition) {
+                try plan.validate(for:result)
+                result.routing=plan
+            }
+        } catch { result.routingIssue = error.localizedDescription }
         try result.validate()
         return result
     }
@@ -65,10 +69,25 @@ public struct LuluTimetableSnapshot: Codable, Sendable {
     }
 
     public static func decodeResources(_ resources: [String: Data], retrievedOn: String, etag: String = "") throws -> Self {
+        try decodeCatalog(resources, retrievedOn:retrievedOn, etag:etag, historical:false).snapshot
+    }
+
+    /// Old signed catalogues contain isolated out-of-range validity dates. Account for every
+    /// source ID and preserve rejected rows in a receipt without offering them as dated travel.
+    /// The normal synchronizer still requires every service to be usable.
+    public struct HistoricalRead {
+        public let snapshot:LuluTimetableSnapshot, omitted:[Int:String]
+    }
+    public static func decodeHistoricalResources(_ resources:[String:Data], retrievedOn:String, etag:String) throws -> HistoricalRead {
+        try decodeCatalog(resources,retrievedOn:retrievedOn,etag:etag,historical:true)
+    }
+    private static func decodeCatalog(_ resources:[String:Data], retrievedOn:String, etag:String, historical:Bool) throws -> HistoricalRead {
         var names: [String]?, stations: [String]?, edition: String?
         for (name, data) in resources {
             if name.hasSuffix(".txt"), let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
-               text.count == 8, let date = civil(Int(text) ?? 0) { edition = date }
+               text.count == 8, let date = civil(Int(text) ?? 0) {
+                guard edition == nil || edition == date else {throw invalid()};edition = date
+            }
             if let dictionary = dictionary(data), dictionary.count > 100 {
                 if dictionary.prefix(50).allSatisfy({ $0.range(of: #"^[A-Z0-9/]+$"#, options: .regularExpression) != nil }) {
                     guard names == nil else { throw invalid() }; names = dictionary
@@ -78,15 +97,18 @@ public struct LuluTimetableSnapshot: Codable, Sendable {
             }
         }
         guard let names, let stations, let edition else { throw invalid() }
-        var all: [Int: Service] = [:]
+        var all: [Int: Service] = [:], omitted = [Int:String]()
         for (name, data) in resources where name.hasSuffix(".dat") {
-            guard let records = block(data, trains: names, stations: stations) else { continue }
+            guard let (records,skips) = block(data, trains:names, stations:stations,historical:historical) else { continue }
+            for (id,reason) in skips {
+                guard all[id]==nil,omitted.updateValue(reason,forKey:id)==nil else{throw invalid()}
+            }
             for item in records {
-                guard all[item.id] == nil else { throw invalid() }
+                guard omitted[item.id]==nil,all[item.id] == nil else { throw invalid() }
                 all[item.id] = item
             }
         }
-        guard all.count == names.count, Set(all.keys) == Set(names.indices) else {
+        guard !all.isEmpty, Set(all.keys).union(omitted.keys) == Set(names.indices) else {
             throw DataError.invalid("离线库格式变化或记录缺失：解析 \(all.count) / \(names.count)；原库保留")
         }
         var value = Self(edition: edition, retrievedOn: retrievedOn, stationCount: stations.count,
@@ -95,7 +117,7 @@ public struct LuluTimetableSnapshot: Codable, Sendable {
         guard routing.count <= 1 else { throw invalid() }
         if let data = routing.first { value.routing = try LuluRouteDatabase.decode(data) }
         // Complete validation happens before the caller can replace a library.
-        return try read(JSONEncoder().encode(value))
+        return HistoricalRead(snapshot:try read(JSONEncoder().encode(value)),omitted:omitted)
     }
 
     private static func dictionary(_ data: Data) -> [String]? {
@@ -118,20 +140,20 @@ public struct LuluTimetableSnapshot: Codable, Sendable {
         let result = String(format: "%04d-%02d-%02d", value / 10_000, (value / 100) % 100, value % 100)
         return RailCivilDate.valid(result) ? result : nil
     }
-    private static func block(_ data: Data, trains: [String], stations: [String]) -> [Service]? {
+    private static func block(_ data: Data, trains: [String], stations: [String], historical:Bool) -> ([Service],[Int:String])? {
         let b = [UInt8](data)
         guard b.count >= 31 else { return nil }
         func base255(_ p: Int) -> Int { Int(b[p]) * 255 + Int(b[p + 1]) }
-        func date(_ p: Int) -> String? {
+        func rawDate(_ p: Int) -> Int? {
             guard b[p..<p + 4].allSatisfy({ $0 < 128 }) else { return nil }
-            return civil((0..<4).reduce(0) { $0 + (Int(b[p + $1]) << (7 * $1)) })
+            return (0..<4).reduce(0) { $0 + (Int(b[p + $1]) << (7 * $1)) }
         }
-        var p = 0, result: [Service] = []
+        var p = 0, result: [Service] = [],omitted=[Int:String]()
         while p < b.count {
             guard p + 17 <= b.count else { return nil }
             let id = base255(p), n = base255(p + 15)
             guard trains.indices.contains(id), (2...250).contains(n), p + 17 + n * 7 <= b.count,
-                  let from = date(p + 5), let through = date(p + 9), from <= through else { return nil }
+                  let rawFrom=rawDate(p+5),let rawThrough=rawDate(p+9) else {return nil}
             var stops: [RailTimetable.Stop] = [], kilometres: [Int] = [], previous = -1
             for i in 0..<n {
                 let offset = p + 17 + i * 7, station = base255(offset)
@@ -145,11 +167,15 @@ public struct LuluTimetableSnapshot: Codable, Sendable {
                 kilometres.append(base255(offset + 5)); previous = departure
             }
             let flags = [2, 3, 4, 13, 14].map { Int(b[p + $0]) }
-            result.append(.init(id: id, train: trains[id], validFrom: from, validThrough: through,
+            if let from=civil(rawFrom),let through=civil(rawThrough),from<=through {
+                result.append(.init(id: id, train: trains[id], validFrom: from, validThrough: through,
                                 flags: flags, stops: stops, kilometreMarks: kilometres))
+            } else if historical,omitted[id]==nil {
+                omitted[id]="unsupportedValidity:\(rawFrom):\(rawThrough)"
+            } else {return nil}
             p += 17 + n * 7
         }
-        return result
+        return (result,omitted)
     }
     private static func invalid() -> DataError { .invalid("路路通离线库格式不受支持或校验失败，原库保留") }
 }

@@ -6,14 +6,25 @@ import RailwayCore
 enum PassportCopyAcceptance {
     private struct Receipt: Encodable {
         var rows = 0, personal = 0, ownerReview = 0, other = 0, allComplete = 0, personalComplete = 0
-        var timetableOnly = 0, personalTimetableOnly = 0
+        var timetableOnly = 0, personalTimetableOnly = 0, timetableWithoutDistance = 0, noDatedTimetable = 0
         var preHistoryComplete = 0, unchanged = false, seconds = 0.0, sources = [String:Int]()
+        var partialReviewed = 0, partialWithTrack = 0, partialIntervals = 0, verifiedIntervals = 0
+        var gapIntervals = 0, brokenJoins = 0, partialIssues = 0, partialBoundaryChecks = 0
         var failures = [String:Int](), error: String?
     }
     static func run(_ model: ExperienceStore, at directory: URL) async {
         var report = Receipt()
         let start = Date()
         do {
+            // Explicit local QA only. The ordinary receipt contains counts, never personal rows.
+            let root = directory.resolvingSymlinksInPath().standardizedFileURL
+            let temporary=URL(fileURLWithPath:"/private/tmp",isDirectory:true).resolvingSymlinksInPath().standardizedFileURL
+            let detail = CommandLine.arguments.contains("--passport-local-diagnostics") && root.path.hasPrefix(temporary.path+"/") &&
+                ((try? FileManager.default.attributesOfItem(atPath:root.path)[.posixPermissions] as? NSNumber)?.intValue == 0o700)
+            struct Leg:Encodable {var from:String,to:String,km:Int,reason:String}
+            struct Span:Encodable {var from:String,to:String,count:Int}
+            struct Entry:Encodable {var id:UUID,complete:Bool,reason:String?,legs:[Leg];var spans:[Span]=[],joins:[String]=[];var coverageIssue:String?}
+            var entries=[Entry]()
             let url = directory.appendingPathComponent("passport/railway-atlas-passport.railwaydb")
             let before = try Data(contentsOf: url)
             let rows = try RailwayPassportDatabase.readJourneys(at: url)
@@ -41,6 +52,7 @@ enum PassportCopyAcceptance {
                         }
                     }
                     completeIDs.insert(ride.id); cached[ride.id] = track
+                    if detail {entries.append(.init(id:ride.id,complete:true,reason:nil,legs:[]))}
                     let category = track.source.title.contains("历史排图") ? "archivedLulu" :
                         track.source.title.contains("历史") ? "historicalReconstruction" : "datedOrBundled"
                     report.sources[category,default:0] += 1
@@ -48,11 +60,14 @@ enum PassportCopyAcceptance {
                     let s = error.localizedDescription
                     if let ev = try await model.historicalPassengerRoutes.evidence(for:ride) {
                         guard ev.table.serviceDate==ride.date,ev.table.stops.first?.station==ride.from,
-                              ev.table.stops.last?.station==ride.to,(ev.kilometres.last ?? 0)>0 else {
+                              ev.table.stops.last?.station==ride.to,
+                              ev.kilometres.isEmpty || (ev.kilometres.count==ev.table.stops.count && (ev.kilometres.last ?? 0)>0) else {
                             throw DataError.invalid("历史站序与票面不符")
                         }
                         timetableOnlyIDs.insert(ride.id)
-                    }
+                        if ev.kilometres.isEmpty {report.timetableWithoutDistance+=1}
+                    } else {report.noDatedTimetable+=1}
+                    if detail {entries.append(.init(id:ride.id,complete:false,reason:s,legs:[]))}
                     let category = s.contains("不同轨迹") || s.contains("不止一条") || s.contains("不同的区间") ? "ambiguousTrack" :
                         s.contains("轨迹") || s.contains("衔接") || s.contains("轨道") ? "geometry" :
                         s.contains("日期") || s.contains("经过") ? "datedTimetable" : "other"
@@ -61,16 +76,44 @@ enum PassportCopyAcceptance {
             }
             let actual = try await PassportFootprint.load(rows,timetableEvidence:{
                 try await model.historicalPassengerRoutes.evidence(for:$0)
+            },partialRoute:{ ride, history in
+                guard ride.isPersonalTravel else { throw DataError.invalid("给别人兑换或归属待核的记录进入本人足迹") }
+                return try await model.passportPartialRoute(ride,evidence:history)
             }) { ride in
                 if let r = cached[ride.id] { return r }
                 return try await model.passengerRoute(ride, allowNetwork: false)
             }
             let personalIDs=Set(rows.filter(\.isPersonalTravel).map(\.id))
             let personalPartial=Set(actual.missing.filter{$0.timetable != nil}.map(\.id))
-            guard Set(actual.sections.map(\.id)) == completeIDs.intersection(personalIDs),
+            let completeMetres=personalIDs.compactMap {cached[$0]?.distance}.reduce(0,+)
+            guard Set(actual.sections.map(\.id)) == completeIDs.intersection(personalIDs), abs(completeMetres-actual.metres)<0.01,
                   personalPartial==timetableOnlyIDs.intersection(personalIDs), timetableOnlyIDs.isDisjoint(with:completeIDs),
                   actual.sections.count + actual.missing.count == actual.confirmed.count else {
                 throw DataError.invalid("足迹计数与逐条验收不符")
+            }
+            for item in actual.missing {
+                let index = detail ? entries.firstIndex(where:{$0.id==item.id}) : nil
+                if let issue=item.coverageIssue {
+                    report.partialIssues+=1
+                    if let index { entries[index].coverageIssue=issue }
+                }
+                guard let c=item.coverage else { continue }
+                guard let ev=item.timetable, c.total==ev.table.stops.count-1, c.matched+c.gaps.count==c.total,
+                      c.runs.allSatisfy({ r in r.from==ev.table.stops[r.id].station && r.to==ev.table.stops[r.id+r.count].station }),
+                      c.gaps.allSatisfy({ g in g.from==ev.table.stops[g.id].station && g.to==ev.table.stops[g.id+1].station }) else {
+                    throw DataError.invalid("分段地图与实际历史停站不一致")
+                }
+                report.partialReviewed+=1; report.partialIntervals+=c.total; report.verifiedIntervals+=c.matched
+                report.gapIntervals+=c.gaps.count; report.brokenJoins+=c.brokenJoins.count
+                if c.matched>0 {report.partialWithTrack+=1}
+                if let index {
+                    entries[index].spans=c.runs.map{Span(from:$0.from,to:$0.to,count:$0.count)}
+                    entries[index].joins=c.brokenJoins
+                    entries[index].legs=c.gaps.map{Leg(from:$0.from,to:$0.to,km:ev.kilometres[$0.id+1]-ev.kilometres[$0.id],reason:$0.reason)}
+                }
+            }
+            if let sample=actual.missing.first(where:{$0.timetable != nil}),let ev=sample.timetable {
+                report.partialBoundaryChecks=try await PassportPartialValidation.run(journey:sample.journey,history:ev,model:model)
             }
             report.allComplete = completeIDs.count; report.personal = actual.confirmed.count
             report.timetableOnly=timetableOnlyIDs.count; report.personalTimetableOnly=personalPartial.count
@@ -79,6 +122,16 @@ enum PassportCopyAcceptance {
             report.other = rows.filter { $0.passengerOwner == .other }.count
             report.unchanged = try Data(contentsOf:url) == before
             guard report.unchanged else { throw DataError.invalid("测试副本被改写") }
+            #if os(macOS)
+            if detail && CommandLine.arguments.contains("--passport-partial-preview") {
+                try PassportPartialValidation.captureSynthetic(at:root)
+            }
+            #endif
+            if detail {
+                let file=root.appendingPathComponent("local-route-inspection.json")
+                try JSONEncoder().encode(entries).write(to:file,options:.withoutOverwriting)
+                try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:file.path)
+            }
         } catch { report.error = error.localizedDescription }
         report.seconds = Date().timeIntervalSince(start)
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted,.sortedKeys]

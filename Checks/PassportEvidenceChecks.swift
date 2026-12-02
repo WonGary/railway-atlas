@@ -111,6 +111,102 @@ enum PassportEvidenceChecks {
         let resolved = PassportEvidence.ownershipUpdates(book: [legacy], evidence: [confirmed[0]])
         try check(resolved.count == 1 && resolved[0].id == legacy.id && resolved[0].passengerOwner == .other && resolved[0].status == .travelled && resolved[0].ticket?.seat == "", "ownership-only in-place preview")
         try check(PassportEvidence.ownershipUpdates(book:[legacy],evidence:confirmed).isEmpty, "same route, two riders never auto-resolve")
+        var both=Array(confirmed.prefix(2))
+        for i in both.indices {both[i].ticket?.coach="03";both[i].setPassenger(.unknown)}
+        var detailed=Array(confirmed.prefix(2))
+        for i in detailed.indices {detailed[i].ticket?.coach="３"}
+        let separated=PassportEvidence.ownershipUpdates(book:both,evidence:detailed.reversed())
+        var expected=both;expected[0].setPassenger(.other);expected[1].setPassenger(.mine)
+        try check(separated==expected,"two riders in the same coach, preserve seat case and every other field despite reversed CSV order")
+        var mixed=both;mixed[0].setPassenger(.mine)
+        try check(PassportEvidence.ownershipUpdates(book:mixed,evidence:detailed)==[expected[1]],"do not override a previous ownership confirmation")
+        let diff = PassportEvidence.ownershipReview(book:mixed,evidence:detailed.reversed())
+        try check(diff.map(\.id)==mixed.map(\.id) && diff.map(\.needsExplicitChoice)==[true,false], "gift disagrees with prior mine, unchecked; unknown owner can be filled")
+        try check(PassportEvidence.reviewedOwners(book:mixed,evidence:detailed,preview:diff,selected:[mixed[1].id])==[expected[1]], "default selection leaves prior owner's record intact")
+        try check(PassportEvidence.reviewedOwners(book:mixed,evidence:detailed,preview:diff,selected:[mixed[0].id])==[expected[0]], "only selected gift changes; preserve manual status, seat, fare, notes and ID")
+        try check(PassportEvidence.reviewedOwners(book:mixed,evidence:detailed,preview:diff,selected:[])==nil &&
+                  PassportEvidence.reviewedOwners(book:mixed,evidence:detailed,preview:diff,selected:[UUID()])==nil, "empty or unrelated selection cannot commit")
+        var changed = mixed; changed[0].note += "（已修改）"
+        try check(PassportEvidence.reviewedOwners(book:changed,evidence:detailed,preview:diff,selected:[mixed[0].id])==nil,"reject stale book preview")
+        var lost = detailed; lost[0].setPassenger(.unknown)
+        try check(PassportEvidence.reviewedOwners(book:mixed,evidence:lost,preview:diff,selected:[mixed[0].id])==nil,"masked evidence cannot confirm an earlier preview")
+        try check(PassportEvidence.ownershipReview(book:expected,evidence:detailed).isEmpty,"no changes proposed when already consistent")
+        var reverse = detailed; reverse[0].setPassenger(.mine)
+        let rev = PassportEvidence.ownershipReview(book:expected,evidence:reverse)
+        try check(rev.count==1 && rev[0].needsExplicitChoice && rev[0].owner == .mine, "other to mine also requires individual opt-in")
+        try check(PassportEvidence.ownershipReview(book:[mixed[0]],evidence:detailed).isEmpty,"no conflict suggestion on an ambiguous shared booking")
+        var uncertain=detailed;uncertain[0].ticket?.seat="017B"
+        try check(PassportEvidence.ownershipUpdates(book:both,evidence:uncertain).isEmpty,"duplicate incoming seat")
+        uncertain=detailed;uncertain[0].ticket?.coach=""
+        try check(PassportEvidence.ownershipUpdates(book:both,evidence:uncertain).isEmpty,"shared trip without a coach")
+        uncertain=detailed;uncertain[1].ticket?.seat="017b"
+        try check(PassportEvidence.ownershipUpdates(book:both,evidence:uncertain).isEmpty,"a lower-case sleeper seat is not an upper-case chair")
+        uncertain=detailed;uncertain[0].setPassenger(.unknown)
+        try check(PassportEvidence.ownershipUpdates(book:both,evidence:uncertain)==[expected[1]],"masked name cannot identify its holder")
+        uncertain=detailed;uncertain[0].ticket?.seat="无座";var standing=both;standing[0].ticket?.seat="无座"
+        try check(PassportEvidence.ownershipUpdates(book:standing,evidence:uncertain).isEmpty,"standing ticket is not a seat identity")
+        var duplicate=both;duplicate[0].ticket?.seat="017B"
+        try check(PassportEvidence.ownershipUpdates(book:duplicate,evidence:detailed).isEmpty,"duplicate existing seat")
+        let fields = "乘车日期,车次,发站,到站,积分项目,车厢号,乘车人姓名,乘车人归属\n"
+        let fake = "2025-04-06,G123,甲东,乙南,兑换车票,"
+        func fromStatement(_ s:String,_ name:String="虚构甲") -> [RailJourney] {
+            PassportEvidence.extract(fields+s,source:.points,personalName:name).rides
+        }
+        let two = fromStatement(fake+"3,虚构乙,\n"+fake+"４,虚构甲,")
+        try check(two.map(\.passengerOwner) == [.other,.mine],"compare named passenger on each ticket, not the purchaser")
+        try check(!two.contains(where:\.isPersonalTravel),"an own redemption still needs confirmation of travel")
+        let encoded = String(decoding:try JSONEncoder().encode(two),as:UTF8.self)
+        try check(!encoded.contains("虚构") && !encoded.contains("乘车人姓名"),"passenger names absent from serialized records")
+        let unknowns = ["", "张*", "李××", "某甲", "未显示", "XXX", "王x", "待核对", "本人", "旅客", "null", "甲·"]
+        for value in unknowns {
+            try check(fromStatement(fake+"03,"+value+",").first?.passengerOwner == .unknown,"masked or unavailable name")
+        }
+        try check(fromStatement(fake+"03,虚构乙,本人").first?.passengerOwner == .unknown,"disagreement with explicit ownership")
+        try check(fromStatement(fake+"03,虚构甲,待核对").first?.passengerOwner == .unknown,"do not erase explicit review")
+        try check(fromStatement(fake+"03,虚构甲,","").first?.passengerOwner == .unknown,"never infer name from frequency")
+        try check(fromStatement(fake+"03,虚构甲,非本人","").first?.passengerOwner == .other,"existing ownership-only CSV")
+        try check(fromStatement(fake+"03,张*,本人").first?.passengerOwner == .unknown,"masked ticket must not inherit a stale owner flag")
+        let dual=fields.trimmingCharacters(in:.newlines)+",乘客姓名\n"+fake+"03,虚构甲,本人,虚构乙"
+        try check(PassportEvidence.extract(dual,source:.points,personalName:"虚构甲").rides.first?.passengerOwner == .unknown,"conflicting nonempty passenger columns veto existing ownership")
+        try check(fromStatement(fake+"03,,非本人").first?.passengerOwner == .other,"honor exports containing only an ownership decision")
+        for label in ["乘车人姓名","乘客姓名","旅客姓名"] {
+            let only=try JourneyImport.csv("日期,车次,发站,到站,\(label)\n2025-04-06,G123,测试甲,测试乙,虚构甲")
+            try check(only.first?.passengerOwner == .unknown,"uncompared raw passenger column remains pending in generic CSV")
+        }
+        try check(fromStatement(fake+"03,Ａnna Smith,","anna smith").first?.passengerOwner == .mine,"compatibility characters")
+        let purchaserOnly = fields.replacingOccurrences(of:"乘车人姓名",with:"兑换人姓名")+fake+"3,虚构甲,"
+        try check(PassportEvidence.extract(purchaserOnly,source:.points,personalName:"虚构甲").rides.first?.passengerOwner == .unknown,"do not compare the redeemer's name")
+        let card = "积分兑换车票\n乘车日期：2025-04-06\n车次：G123\n发站：甲东\n到站：乙南"
+        func pasted(_ raw:String,_ name:String="虚构甲")->[RailJourney] {
+            PassportEvidence.extract(raw,source:.points,personalName:name).rides
+        }
+        let mine=pasted("兑换人：虚构乙\n乘车人：虚构甲\n"+card)
+        let gift=pasted(card+"\n账户姓名：虚构甲；乘车人姓名: 虚构乙")
+        try check(mine.count==1 && mine[0].passengerOwner == .mine && !mine[0].isPersonalTravel,"named single pasted ticket before the date")
+        try check(gift.count==1 && gift[0].passengerOwner == .other && gift[0].isPointsRedemption,"gift after the date belongs to its passenger")
+        let cardBytes=String(decoding:try JSONEncoder().encode(mine+gift),as:UTF8.self)
+        try check(!cardBytes.contains("虚构") && mine[0].note.isEmpty && gift[0].note.isEmpty,"pasted names do not persist")
+        for line in ["兑换人：虚构甲","受让人：虚构甲","乘车人：虚*","乘车人：","备注：乘车人：虚构甲",
+                     "乘车人：虚构甲\n乘车人：虚构甲","乘车人：虚构甲\n乘车人：虚构乙","乘车人：虚构甲\n附录 旅客姓名：虚构乙"] {
+            try check(pasted(card+"\n"+line).first?.passengerOwner == .unknown,"ambiguous or unlabelled paste")
+        }
+        try check(pasted(card+"\n旅客姓名：虚构甲","").first?.passengerOwner == .unknown,"no chosen reference name")
+        let twoCards=pasted("乘车人：虚构乙\n"+card+"\n乘车人：虚构甲\n"+card)
+        try check(twoCards.count==2 && twoCards.allSatisfy{$0.passengerOwner == .unknown},"names above dates cannot cross pasted tickets")
+        try check(pasted(card+"\n乘车人：虚构甲\n车次：G123").first?.passengerOwner == .unknown,"duplicate train labels in pasted evidence")
+        var cars=both;cars[1].ticket?.coach="04"
+        var carExpected=cars;carExpected[0].setPassenger(.other);carExpected[1].setPassenger(.mine)
+        try check(PassportEvidence.ownershipUpdates(book:cars,evidence:two.reversed())==carExpected,"different unique coaches without seat numbers; retain typed seats")
+        var sameCar=two;sameCar[1].ticket?.coach="3"
+        try check(PassportEvidence.ownershipUpdates(book:both,evidence:sameCar).isEmpty,"same coach without seats stays unresolved")
+        var conflictSeats=two;conflictSeats[0].ticket?.seat="017B"
+        try check(PassportEvidence.ownershipUpdates(book:cars,evidence:conflictSeats)==[carExpected[1]],"unique coach does not override conflicting seat")
+        var missingCar=two;missingCar[0].ticket?.coach=""
+        try check(PassportEvidence.ownershipUpdates(book:cars,evidence:missingCar).isEmpty,"mismatched manifests are not aligned by list order")
+        let twins=fromStatement(fake+"03,虚构乙,\n"+fake+"03,虚构乙,")
+        let firstRead=PassportEvidence.mergeBatch([],twins)
+        try check(firstRead.count==2 && PassportEvidence.mergeBatch(firstRead,twins)==firstRead,"preserve statement multiplicity, including after a second read")
+        try check(PassportEvidence.ownershipUpdates(book:[both[0]],evidence:firstRead).isEmpty,"do not attribute two indistinguishable tickets to one record")
         try check(PassportEvidence.ticketUpdates(book: [old], evidence:[confirmed[0]]).isEmpty && PassportEvidence.reconcile(book:[ticket],evidence:[confirmed[0]]).filled == 0, "gift never fills personal seat or station")
         try check(old.isPersonalTravel && shares[1].status == .needsReview, "existing confirmation preserved and redemption not proof of travel")
         // Construct a v1 database from a fresh synthetic snapshot and migrate only on a successful write.

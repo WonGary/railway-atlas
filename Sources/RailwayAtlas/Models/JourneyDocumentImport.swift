@@ -10,13 +10,14 @@ enum JourneyDocumentImport {
         var journeys: [RailJourney] = []
         var notes: [String] = []
     }
-    static func read(_ urls: [URL], databasesOnly: Bool = false, evidence: PassportEvidenceSource? = nil) async -> Result {
+    static func read(_ urls: [URL], databasesOnly: Bool = false, evidence: PassportEvidenceSource? = nil,
+                     personalName: String = "") async -> Result {
         await Task.detached(priority: .userInitiated) {
             var result = Result()
             var skipped = 0
             func addText(_ text: String, ordinarySource: String) {
                 if let evidence {
-                    let extracted = PassportEvidence.extract(text, source: evidence)
+                    let extracted = PassportEvidence.extract(text, source: evidence, personalName: personalName)
                     result.journeys += extracted.rides; skipped += extracted.skipped
                 } else { result.journeys += JourneyImport.text(text, source: ordinarySource) }
             }

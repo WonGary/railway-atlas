@@ -264,7 +264,9 @@ struct RailwayPostcardTicket: Equatable, Sendable {
     }
     mutating func applyPassport(_ t: PassportTicket?) {
         guard let t else { return }
-        seatClass = t.seatClass; coachNumber = t.coach; seatNumber = t.place.label
+        seatClass = t.seatClass; coachNumber = t.coach
+        let sourceSeat = t.seat.trimmingCharacters(in:.whitespacesAndNewlines)
+        seatNumber = sourceSeat.wholeMatch(of:#/[0-9]{1,3}[A-Za-z]号?/#) != nil ? sourceSeat : t.place.label
         fare = t.fare
         if t.attribute == "学生票" { marks.insert("学") } else { marks.remove("学") }
     }
@@ -695,6 +697,8 @@ struct RailwayPostcardView: View {
     }
 
     private func synchronizeTicket() {
+        // A gate is a property of this draft; a passport trip has no verified gate field.
+        ticket.checkNumber = ""
         ticket.applyPassport(journey.ticket)
         ticket.date = journey.date
         ticket.departureTime = journey.departure

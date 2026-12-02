@@ -14,6 +14,37 @@ public actor HistoricalPassengerRoutes {
         public let table:RailTimetable
         public let kilometres:[Int]
         public let editions:[String]
+        /// Public run numbers shared by every dated witness (a train can change number en route).
+        public let trainNumbers:Set<String>
+        public internal(set) var corridorDistance = false
+        var corridorSignature:[String] = []
+        var originDay:String? = nil
+        public var originDayForMatching:String? {originDay}
+        public func confirmsCorridor(_ plan:LuluRoutePlan)->Bool {
+            guard corridorDistance else{return true}
+            return !corridorSignature.isEmpty && corridorSignature==plan.nodes.indices.map { i in
+                "\(plan.nodes[i].station)\u{1f}\(plan.nodes[i].kilometre)\u{1f}\(i<plan.edges.count ? plan.edges[i].lineName : "")"
+            }
+        }
+        public var routingTrain:String { trainNumbers.sorted().joined(separator:"/") }
+        /// Preserve the original witnesses and board-day rollover. The leg starts at kilometre zero.
+        public func adjacentLeg(at index:Int) throws -> Self {
+            guard kilometres.count == table.stops.count, index >= 0, index < kilometres.count-1,
+                  kilometres[index+1] > kilometres[index] else {throw DataError.invalid("历史分段缺少有效站序或里程")}
+            var signature=[String]()
+            if corridorDistance {
+                let parsed=corridorSignature.map{$0.components(separatedBy:"\u{1f}")}
+                let aa=parsed.indices.filter{parsed[$0].count==3 && parsed[$0][0]==table.stops[index].station && Int(parsed[$0][1])==kilometres[index]}
+                let bb=parsed.indices.filter{parsed[$0].count==3 && parsed[$0][0]==table.stops[index+1].station && Int(parsed[$0][1])==kilometres[index+1]}
+                guard aa.count==1,bb.count==1,aa[0]<bb[0] else{throw DataError.invalid("经由分段的站所或里程不唯一")}
+                for i in aa[0]...bb[0] {
+                    guard parsed[i].count==3,let k=Int(parsed[i][1]) else{throw DataError.invalid("经由分段缺少里程标")}
+                    signature.append("\(parsed[i][0])\u{1f}\(k-kilometres[index])\u{1f}\(i<bb[0] ? parsed[i][2] : "")")
+                }
+            }
+            return Self(table:try table.passengerSection(indices:index...index+1),
+                        kilometres:[0,kilometres[index+1]-kilometres[index]],editions:editions,trainNumbers:trainNumbers,corridorDistance:corridorDistance,corridorSignature:signature,originDay:originDay)
+        }
     }
     private let directory:URL
     private var versions:[String]?
@@ -72,6 +103,20 @@ public actor HistoricalPassengerRoutes {
         return (found,empty,failed)
     }
     public func evidence(for j:RailJourney)throws->Evidence? {
+        if let existing=try logEvidence(for:j) {return existing}
+        guard let url=calendarLocation() else{return nil}
+        return try PublicPassengerCalendar.evidence(at:url,for:j)
+    }
+    private func calendarLocation()->URL? {
+        let installed=directory.deletingLastPathComponent().appendingPathComponent("public-passenger-calendar.sqlite")
+        let bundled=Bundle.main.resourceURL?.appendingPathComponent("public-passenger-calendar.sqlite")
+        return FileManager.default.fileExists(atPath:installed.path) ? installed:bundled
+    }
+    public func bracketedPlan(for ev:Evidence)throws->(LuluRoutePlan,[String])? {
+        guard let day=ev.originDay,let url=calendarLocation() else{return nil}
+        return try PublicPassengerCalendar.bracketedPlan(at:url,for:ev,origin:day)
+    }
+    private func logEvidence(for j:RailJourney)throws->Evidence? {
         let versions:[String]
         if let cached=self.versions {versions=cached} else {
             let p=directory.appendingPathComponent("versions.json")
@@ -84,7 +129,7 @@ public actor HistoricalPassengerRoutes {
         guard code.range(of:#"^[A-Z]{0,3}[0-9]{1,6}$"#,options:.regularExpression) != nil else {return nil}
         let day=j.date.replacingOccurrences(of:"-",with:".")
         guard let prior=versions.lastIndex(where:{$0<=day}) else {return nil}
-        func read(_ v:String, checkDeparture: Bool = true)throws->([RailTimetable.Stop],[Int],String)? {
+        func read(_ v:String, checkDeparture: Bool = true)throws->([RailTimetable.Stop],[Int],String,Set<String>)? {
             let file=directory.appendingPathComponent("\(v)_\(code).json")
             guard let size=try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize,size<1_500_000 else {return nil}
             let s=try JSONDecoder().decode(Sheet.self,from:Data(contentsOf:file))
@@ -113,18 +158,19 @@ public actor HistoricalPassengerRoutes {
                 stops.append(.init(c.station_name,arrival:arrive,departure:depart));km.append(c.mileage-calls.first!.mileage)
             }
             guard let origin=RailCivilDate.addingDays(-boardDay,to:j.date),km.last ?? 0 > 0 else {return nil}
-            return (stops,km,origin.replacingOccurrences(of:"-",with:"."))
+            return (stops,km,origin.replacingOccurrences(of:"-",with:"."),LuluRouteDatabase.trainNames(s.train_codes))
         }
         // Boarding after midnight belongs to the originating train's day, not necessarily the ticket date's edition.
         var idx=prior
         if let trial=try read(versions[idx]),trial.2 < versions[idx] {guard idx>0 else{return nil};idx-=1}
         let v=versions[idx]
-        guard let (calls,km,origin)=try read(v),v<=origin else{return nil}
+        guard let (calls,km,origin,priorNumbers)=try read(v),v<=origin else{return nil}
         var evidence=[v], sharedOnly=false
-        var matchedCalls=calls, matchedKm=km
+        var matchedCalls=calls, matchedKm=km, numbers=priorNumbers
         if v != origin {
-            guard idx+1<versions.count,versions[idx+1]>origin,let (later,marks,laterOrigin)=try read(versions[idx+1],checkDeparture:false),
+            guard idx+1<versions.count,versions[idx+1]>origin,let (later,marks,laterOrigin,laterNumbers)=try read(versions[idx+1],checkDeparture:false),
                   laterOrigin==origin,marks.last==km.last else{return nil}
+            numbers.formIntersection(laterNumbers)
             if later.map(\.station) != calls.map(\.station) || marks != km {
                 // A changed stopping pattern does not establish a changed line. Only
                 // accept strict nesting: every station and relative mileage of the
@@ -154,6 +200,13 @@ public actor HistoricalPassengerRoutes {
             retrievedOn:String(format:"%04d-%02d-%02d",d.year!,d.month!,d.day!),
             note:"上车日前一版的车次、方向及已填发时均核对。用另一版复核空间区间，未把后版时刻当作票面发时。\(sharedOnly ? "两版增减了停站，仅显示共同站及相同里程。" : "")按快照重建，非当天实测。")
         let tt=RailTimetable(id:"history:\(j.id.uuidString):\(v)",train:j.train,serviceDate:j.date,source:source,stops:matchedCalls)
-        try tt.validate();return Evidence(table:tt,kilometres:matchedKm,editions:evidence)
+        try tt.validate();return Evidence(table:tt,kilometres:matchedKm,editions:evidence,trainNumbers:numbers,originDay:origin.replacingOccurrences(of:".",with:"-"))
+    }
+}
+
+extension RailTrackJourney {
+    public static func joinHistoricalLegs(_ ev:HistoricalPassengerRoutes.Evidence,legs:[[Coordinate]]) -> Self {
+        Self(id:"historic-legs/\(ev.table.id)",train:ev.table.train,serviceDate:ev.table.serviceDate,
+             stations:ev.table.stops.map(\.station),legs:legs,source:ev.table.source)
     }
 }

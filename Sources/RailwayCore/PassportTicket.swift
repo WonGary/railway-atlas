@@ -65,7 +65,7 @@ public struct PassportTicket: Codable, Hashable, Sendable {
         let project = get(["积分项目","pointsproject"])
         if !project.isEmpty { t.pointsProject = project }
         let owner = get(["乘车人归属","归属标记","passengerowner"])
-        if !owner.isEmpty || points || !project.isEmpty || !get(["乘车人","乘客姓名","旅客姓名"]).isEmpty {
+        if !owner.isEmpty || points || !project.isEmpty || !get(PassportPointsPassenger.fields).isEmpty {
             t.passengerOwner = .column(owner)
         }
         return t.isEmpty ? nil : t

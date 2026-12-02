@@ -22,12 +22,12 @@ struct PassportFootprintPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("实乘足迹").font(.headline)
             if rides.isEmpty {
-                Text("在护照里把记录确认为“已乘坐”，就能看到上下车站、区间里程和收藏章。")
+                Text("归属本人且标为“已乘坐”的记录会出现在这里。给别人兑换的票可以留在账本。")
                     .font(.subheadline).foregroundStyle(.secondary)
             } else if let snapshot, snapshot.confirmed == rides {
                 if !snapshot.sections.isEmpty {
                     Text("累计约 \(km(snapshot.metres)) km").font(.title3.weight(.semibold)).monospacedDigit()
-                    Text("已匹配 \(snapshot.sections.count) / \(rides.count) 段。里程沿实际轨道估算，每次实乘分别累计。")
+                    Text("完整匹配 \(snapshot.sections.count) / \(rides.count) 条乘车记录。累计里程只含这些完整记录。")
                         .font(.caption).foregroundStyle(.secondary)
                     if snapshot.sections.count > 1 {
                         Picker("地图区间", selection: $focus) {
@@ -72,10 +72,10 @@ struct PassportFootprintPanel: View {
                     if !historyMessage.isEmpty {Text(historyMessage).font(.caption)}
                     let withStops=snapshot.missing.filter { $0.timetable != nil }.count
                     if withStops>0 {
-                        Text("另有 \(withStops) 段已核对历史停站，还不能画出完整轨迹。展开可看站序和计价里程。")
+                        Text("另有 \(withStops) 条已查到历史停站。展开记录可看哪些区段有轨迹、哪些还缺资料。")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    DisclosureGroup("缺少径路的 \(snapshot.missing.count) 段，暂未计入里程") {
+                    DisclosureGroup("径路不完整 · \(snapshot.missing.count) 条，未计入里程") {
                         VStack(alignment: .leading, spacing: 6) {
                             ForEach(snapshot.missing) { item in
                                 let title="\(item.journey.date) · \(item.journey.train) · \(item.journey.from) → \(item.journey.to)"
@@ -83,11 +83,14 @@ struct PassportFootprintPanel: View {
                                     DisclosureGroup(title) {
                                         VStack(alignment:.leading,spacing:4) {
                                             Text(ev.table.stops.map(\.station).joined(separator:" → "))
-                                            Text("区间计价里程：\(ev.kilometres.last ?? 0) 公里。未计入地图轨道里程。")
+                                            if let km=ev.kilometres.last {Text("\(ev.corridorDistance ? "经由参考里程" : "区间计价里程")：\(km) 公里。未计入地图轨道里程。")}
+                                            else {Text("已查到乘车日站序，来源未提供可核对的区间里程。")}
+                                            if let coverage=item.coverage { PassportPartialRouteView(coverage:coverage) }
+                                            if let issue=item.coverageIssue, issue != item.reason { Text("分段核对：\(issue)") }
                                             Text("\(ev.table.source.title)\n\(ev.table.source.note)\n\(item.reason)").foregroundStyle(.secondary)
                                         }.textSelection(.enabled)
                                     }
-                                } else {Text("\(title)\n\(item.reason)").textSelection(.enabled)}
+                                } else {Text("\(title)\n\(item.coverageIssue ?? item.reason)").textSelection(.enabled)}
                             }
                             Button("重新检查本机径路") { retry += 1 }
                         }.font(.caption).padding(.top, 5)
@@ -106,7 +109,7 @@ struct PassportFootprintPanel: View {
             do {
                 let result = try await PassportFootprint.load(rides, reusing: snapshot, timetableEvidence: {
                     try await model.historicalPassengerRoutes.evidence(for:$0)
-                }) {
+                }, partialRoute: { try await model.passportPartialRoute($0,evidence:$1) }) {
                     try await model.passengerRoute($0, allowNetwork: false)
                 }
                 try Task.checkCancellation()

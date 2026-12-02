@@ -57,6 +57,8 @@ struct PassportFootprint {
         let journey: RailJourney
         let reason: String
         var timetable: HistoricalPassengerRoutes.Evidence?
+        var coverage: PassportRouteCoverage?
+        var coverageIssue: String?
         var id: UUID { journey.id }
     }
     let confirmed: [RailJourney]
@@ -68,6 +70,7 @@ struct PassportFootprint {
     @MainActor
     static func load(_ records: [RailJourney], reusing previous: Self? = nil,
                      timetableEvidence: ((RailJourney) async throws -> HistoricalPassengerRoutes.Evidence?)? = nil,
+                     partialRoute: ((RailJourney, HistoricalPassengerRoutes.Evidence) async throws -> PassportRouteCoverage?)? = nil,
                      route: (RailJourney) async throws -> RailTrackJourney) async throws -> Self {
         var result = Self(confirmed: records.filter(\.isPersonalTravel))
         let cached = Dictionary(uniqueKeysWithValues: (previous?.sections ?? []).map { ($0.id, $0) })
@@ -90,9 +93,20 @@ struct PassportFootprint {
                 result.sections.append(section)
             } catch {
                 try Task.checkCancellation()
-                let evidence = try? await timetableEvidence?(journey)
+                let routeIssue = error.localizedDescription
+                var evidence: HistoricalPassengerRoutes.Evidence?
+                var coverage: PassportRouteCoverage?
+                var issue: String?
+                do {
+                    evidence = try await timetableEvidence?(journey)
+                    try Task.checkCancellation()
+                    if let evidence, let partialRoute { coverage = try await partialRoute(journey, evidence) }
+                } catch {
+                    try Task.checkCancellation()
+                    issue = error.localizedDescription
+                }
                 try Task.checkCancellation()
-                result.missing.append(.init(journey: journey, reason: error.localizedDescription, timetable:evidence))
+                result.missing.append(.init(journey: journey, reason: routeIssue, timetable:evidence, coverage:coverage, coverageIssue:issue))
             }
         }
         try Task.checkCancellation()

@@ -49,7 +49,7 @@ struct ReferenceTicketFace: View {
         return ZStack(alignment:.topLeading) {
             label([PaperSpan(spaced,role:"station"), PaperSpan("站",factor:0.53,rise:0.12,gap:0.08)],
                   x-99,95,198,38,.center)
-            label(latin,x-94,119,188,17,.center,role:"times")
+            label(latin,x-94,121,188,25,.center,role:"times")
         }
     }
     private var calendar: [PaperSpan] {
@@ -62,10 +62,10 @@ struct ReferenceTicketFace: View {
                      PaperSpan(String(components[2]),field:"day",gap:0.12),.unit("日")]
         }
         let time = ticket.departureTime.isEmpty ? journey.departure : ticket.departureTime
-        return spans + [PaperSpan(time.isEmpty ? "—" : time,factor:0.94,field:"time",gap:0.35),.unit("开")]
+        return time.isEmpty ? spans : spans + [PaperSpan(time,field:"time",gap:0.35),.unit("开")]
     }
     private var seat: [PaperSpan] {
-        var spans = [PaperSpan(ticket.coachNumber,field:"coach"),.unit("车")]
+        var spans: [PaperSpan] = ticket.coachNumber.isEmpty ? [] : [PaperSpan(ticket.coachNumber,field:"coach"),.unit("车")]
         let raw = ticket.seatLabel
         let number = raw.prefix { $0.isASCII && ($0.isNumber || $0.isLetter) }
         if number.isEmpty { spans.append(PaperSpan(raw,gap:0.31)) }
@@ -77,7 +77,7 @@ struct ReferenceTicketFace: View {
     }
     private var fare: [PaperSpan] {
         let integer = ticket.fare.prefix { $0 != "." }
-        return [PaperSpan("¥",factor:0.83), PaperSpan(String(integer),field:"fare",gap:0.15),
+        return [PaperSpan("¥",factor:0.83,rise:0.065,field:"fareSign"), PaperSpan(String(integer),field:"fare",gap:0.15),
                 PaperSpan(String(ticket.fare.dropFirst(integer.count)),field:"fraction"), .unit("元")]
     }
     private var back: some View {
@@ -130,15 +130,15 @@ struct ReferenceTicketFace: View {
             }
             label(ticket.ticketNumber,25,37,230,24,.leading,Color(red:0.66,green:0.19,blue:0.23),role:"station")
             if !ticket.checkNumber.isEmpty {
-                label(ticket.checkNumber.hasPrefix("检票") ? ticket.checkNumber : "检票：\(ticket.checkNumber)",347,37,268,19,.trailing)
+                label(ticket.checkNumber.hasPrefix("检票") ? ticket.checkNumber : "检票：\(ticket.checkNumber)",347,37,268,26,.trailing)
             }
             station(journey.from,ticket.originLatin,140)
             station(journey.to,ticket.destinationLatin,494)
             label([PaperSpan(journey.train,role:"train",field:"trainCode")],252,90,136,36,.center)
             Path { p in p.move(to:.init(x:260,y:98));p.addLine(to:.init(x:380,y:98));p.addLine(to:.init(x:372,y:93)) }.stroke(ink,lineWidth:1.6)
-            label(calendar,26,156,365,29)
-            label(seat,371.5,156,217,27,.center)
-            if !ticket.fare.isEmpty { label(fare,26,192,190,28) }
+            label(calendar,26,156,350,31)
+            label(seat,378,156,209,31,.center)
+            if !ticket.fare.isEmpty { label(fare,26,192,190,32) }
             Group {
                 let diameter: CGFloat = min(24,(ticket.customMark.isEmpty ? 145.0 : 105.0)/CGFloat(max(1,ticket.orderedMarks.count))-2)
                 HStack(spacing:2) {
@@ -153,12 +153,12 @@ struct ReferenceTicketFace: View {
                 }.foregroundStyle(ink).frame(width:158).position(x:310,y:182)
             }
             label(ticket.seatClass,380,192,202,23,.center)
-            label(ticket.fifth,27,230,435,18)
-            label(ticket.sixth,27,259,435,18)
+            label(ticket.fifth,27,230,435,25)
+            label(ticket.sixth,27,259,435,25)
             label([PaperSpan(ticket.maskedID,field:"identity"),PaperSpan(ticket.shownPassenger,gap:ticket.maskedID.isEmpty ? 0 : 0.8)],27,293,442,19)
             if ticket.framed { Rectangle().stroke(tint,style:.init(lineWidth:1,dash:[4,3])).frame(width:420,height:52).position(x:242,y:333) }
-            label(ticket.notice,41.5,328,401,15,.center)
-            label(ticket.secondNotice,38,351,408,16,.center)
+            label(ticket.notice,41.5,328,401,21,.center)
+            label(ticket.secondNotice,38,351,408,21,.center)
             if let code = shareCode ?? PostcardRouteShare.ticketCode(ticket.qrText(for: journey, receipt: receipt)) {
                 Image(decorative:code,scale:1).interpolation(.none).resizable()
                     .frame(width:134,height:134).position(x:547.5,y:295)

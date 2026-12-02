@@ -6,8 +6,12 @@
   let loadedFaces;
   function readyFonts() {
     if (!document.fonts) return Promise.resolve();
-    return loadedFaces ??= Promise.allSettled(["AtlasTicketSong","AtlasTicketHei"].map(
-      name => document.fonts.load(`16px "${name}"`, "站")));
+    return loadedFaces ??= Promise.all([
+      ["AtlasTicketSong","站"],["AtlasTicketHei","站"],["RailSpecimenTrain","G45"],
+      ["RailSpecimenBody","08:38"],["RailSpecimenFare","¥"]
+    ].map(([name,probe])=>document.fonts.load(`16px "${name}"`,probe))).catch(error=>{
+      loadedFaces=undefined; throw error;
+    });
   }
   const key = "railway-atlas-paper-type-v1";
   const defaultNotices = ["买票请到12306 发货请到95306", "中国铁路祝您旅途愉快"];
@@ -38,7 +42,13 @@
     return names.filter(Boolean).map(name => `"${name.replace(/["\\\r\n]/g,"")}"`)
       .concat(["station","hei","core","punctuation"].includes(key) ? "sans-serif" : "serif").join(",");
   }
-  const outline = (group,digit) => prefs.overrides[group+digit] || digits[group][digit];
+  const outline = (group,digit) => prefs.overrides[group+digit] || globalThis.RailSpecimenEditor?.[group]?.[digit] || digits[group][digit];
+  function specimen(field,c) {
+    if(field==="trainCode" && /^[0-9DGKZ]$/.test(c)) return "RailSpecimenTrain";
+    if(field==="fareSign" && /^[¥￥]$/.test(c)) return "RailSpecimenFare";
+    if((field==="time" && /^[0-9:]$/.test(c)) || (field==="seat" && /^[0-9DF]$/.test(c)) ||
+      (["year","month","day","coach","fare","fraction"].includes(field) && /^[0-9]$/.test(c))) return "RailSpecimenBody";
+  }
   function path(ctx, loops) {
     ctx.beginPath();
     for (const loop of loops) {
@@ -63,7 +73,21 @@
       const group = role === "train" ? "train" : "body";
       const m = metrics[group];
       const track = (print.tracking[field] || 0) * em;
+      if(role==="body" && !field){
+        const font=`400 ${em}px ${family(role)}`;ctx.font=font;
+        glyphs.push({c:chars.join(""),font,x:total,y:-rise*size,glyphScale:1});
+        total+=ctx.measureText(chars.join("")).width;continue;
+      }
       chars.forEach((c,i) => {
+        const sf=specimen(field,c);
+        if(sf){
+          const font=`400 ${em}px "${sf}",${family(role==="train"?"times":"body")}`;
+          ctx.font=font;
+          const slot=ctx.measureText(c).width;
+          const usePath=/^[0-9]$/.test(c) && !!prefs.overrides[group+c];
+          glyphs.push({c,font,em,group,m,usePath,glyphScale:usePath?slot/(em*m.advance[Number(c)]):1,x:total,y:-rise*size});
+          total+=slot+(i+1<chars.length?track:0);return;
+        }
         if(field==="trainCode" && Object.hasOwn(letters,c)) {
           const g=letters[c], h=em*1.04;
           glyphs.push({service:g,em:h,x:total+h*g.origin,y:-rise*size+h*g.baseline});

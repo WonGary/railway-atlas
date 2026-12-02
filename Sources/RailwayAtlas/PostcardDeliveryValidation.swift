@@ -1,4 +1,5 @@
 import Foundation
+import CoreText
 import RailwayCore
 import SwiftUI
 import Vision
@@ -6,6 +7,34 @@ import Vision
 @MainActor
 enum PostcardDeliveryValidation {
     static let simulatorFlag = "--paper-ticket-check"
+
+    static func specimenProof(in folder: URL) throws {
+        _ = PaperCatalog.registerTicketFaces
+        var receipts = [String:String]()
+        for (field, sample) in [("trainCode","G45"),("time","08:38"),("seat","03F"),("fareSign","¥￥")] {
+            for c in sample {
+                guard let name=PaperCatalog.specimenFace(field,c) else { throw DataError.invalid("缺少 \(field) 字形") }
+                let f=CTFontCreateWithName(name as CFString,100,nil)
+                var u=Array(String(c).utf16)[0], g=CGGlyph(0)
+                guard CTFontCopyPostScriptName(f) as String == name, CTFontGetGlyphsForCharacters(f,&u,&g,1), g != 0
+                else { throw DataError.invalid("未实际载入 \(name) 的 \(c)") }
+                receipts[field]=name
+            }
+        }
+        for (n, suffix) in ["017a","03F","013b"].enumerated() {
+            var row=PassportTicket(); row.seat=suffix; row.seatClass="二等座"; row.coach="08"; row.fare="98.5"
+            var ride=RailJourney(date:"2026-01-30",train:["G4508","D845","K104"][n],from:"甲东",to:"乙南",departure:n==1 ? "" : "08:38")
+            ride.ticket=row
+            var ticket=RailwayPostcardTicket.forJourney(ride)
+            guard ticket.seatNumber==suffix else { throw DataError.invalid("座号丢失零或大小写") }
+            ticket.checkNumber=n==1 ? "" : "5B"; ticket.issuer="纪念样张"
+            let renderer=ImageRenderer(content:ReferenceTicketFace(blue:true,receipt:true,ticket:ticket,journey:ride,shareCode:nil,typeOverride:PaperType()).environment(\.colorScheme,.light))
+            renderer.scale=2
+            guard let image=renderer.cgImage else { throw DataError.invalid("纪念票未渲染") }
+            try PostcardOutput.png.encode(image).write(to:folder.appendingPathComponent("native-\(ride.train).png"))
+        }
+        try JSONEncoder().encode(receipts).write(to:folder.appendingPathComponent("specimen.json"))
+    }
 
     #if os(macOS)
     /// Two launches of the installed app exercise the same save and read paths as the settings

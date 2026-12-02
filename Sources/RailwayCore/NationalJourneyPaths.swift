@@ -55,6 +55,14 @@ public actor NationalJourneyPaths {
     private var throughPairs = [String: Set<[Int]>]()
     private var departingShapes = [String:Set<Int>]()
     private var stationPins: [String:Coordinate]?
+    private var passportTrackBank:PassportCorridorTrack?
+    private var checkedTrackBank=false
+    private var datedMapLines:PassportMappedLines?
+    private var checkedDatedMap=false
+    private var shideLines:PassportMappedLines?
+    private var checkedShide=false
+    private var ferryBank:PassportRailFerry?
+    private var checkedFerry=false
     private var pairPoints:[String:[Coordinate]]=[:]
     private func fillPairIndex() throws {
         if pairIndex != nil {return}
@@ -119,6 +127,17 @@ public actor NationalJourneyPaths {
         }
         stationPins=result;return result
     }
+    /// The pin restricts trimming to the named station; it is never used as a track vertex.
+    public func trimmedPassportArrival(_ incoming:[Coordinate], departing:[Coordinate], at station:String, origin:String?) -> (points:[Coordinate],note:String)? {
+        guard let a=incoming.last,let b=departing.first,RailTrackJourney.metres(a,b)>120,
+              let pin=publishedPins()[station] else{return nil}
+        if let overlap=PassportStationJoin.trimmedArrival(incoming,departing:departing,station:pin) {
+            return (overlap,"站内两段同向重叠，只绘一次。")
+        }
+        guard let origin,station=="郑州东",let edition=try? loadIndex().edition,
+              let line=PassportStationJoin.mappedStationCut(incoming,departing:departing,station:station,pin:pin,origin:origin,atlasEdition:edition) else{return nil}
+        return (line,"郑州东按 2026 年 3 月和 4 月两期站区地图裁去横向短尾，保留原图共同顶点；不据此认定当天股道（© OpenStreetMap contributors，ODbL）。")
+    }
     /// Cut a published through-train's actual rail polyline at the station pin. At least one
     /// endpoint MUST be a named timetable stop of that geometry. Refuse a loop with two
     /// possible passes by the station, and retain the original geometry up to the projection.
@@ -160,17 +179,26 @@ public actor NationalJourneyPaths {
     }
     /// Discriminate parallel passenger corridors with the provider's intermediate
     /// stations/junctions. Path length alone is not evidence for a specific railway.
-    private func fitsWaypoints(_ shape:[Coordinate], plan:LuluRoutePlan, leg:Int) -> Bool {
+    private func fitsWaypoints(_ shape:[Coordinate], plan:LuluRoutePlan, leg:Int,datedKey:Bool=false) -> Bool {
         guard plan.stopIndices.indices.contains(leg+1), shape.count>=2 else{return false}
         let start=plan.stopIndices[leg],end=plan.stopIndices[leg+1], pins=publishedPins()
         guard end-start>=2 else{return false}
         var controls=[(Coordinate,Double)]()
         for i in (start+1)..<end {
-            if let p=pins[plan.nodes[i].station] {
+            var pin=pins[plan.nodes[i].station]
+            // There are two named Dingzhoudong stations, about 6.9 km apart. On
+            // the Beijing–Guangzhou HSR the DOP passenger stop is OSM node
+            // 8401357513; the catalogue's other homonym is on a different line.
+            if datedKey,plan.nodes[i].station=="定州东",plan.nodes[i].code=="DOP",
+               plan.edges[i-1].lineName=="京广高铁",plan.edges[i].lineName=="京广高铁",
+               let old=pin,abs(old.latitude-38.463862)<0.00005,abs(old.longitude-115.124805)<0.00005 {
+                pin=Coordinate(38.5077647,115.0690547)
+            }
+            if let p=pin {
                 controls.append((p,Double(plan.nodes[i].kilometre-plan.nodes[start].kilometre)*1000))
             }
         }
-        guard !controls.isEmpty else{return false}
+        guard datedKey ? controls.count>=2 : !controls.isEmpty else{return false}
         var distances=[0.0]
         for i in 1..<shape.count {distances.append(distances[i-1]+RailTrackJourney.metres(shape[i-1],shape[i]))}
         var previous=0.0
@@ -262,6 +290,60 @@ public actor NationalJourneyPaths {
         }
         return first
     }
+
+    /// Distinct platform approaches are not distinct intercity routes. Compare the actual
+    /// track outside both mapped stations, with a tighter lateral bound than uniqueCorridor.
+    /// Return a whole observed track (never splice or draw from the station coordinates).
+    public static func stationCorridor(_ shapes:[[Coordinate]],from a:Coordinate,to b:Coordinate) -> [Coordinate]? {
+        guard (2...64).contains(shapes.count),a.isValid,b.isValid,RailTrackJourney.metres(a,b)>5000 else{return nil}
+        typealias Track=RailTrackJourney
+        func interior(_ points:[Coordinate])->[Coordinate]? {
+            guard points.count>1,points.allSatisfy(\.isValid),Track.metres(points[0],a)<=1100,Track.metres(points.last!,b)<=1100
+                else{return nil}
+            var samples=[points[0]],remaining=90.0
+            for (u,v) in zip(points,points.dropFirst()) {
+                let d=Track.metres(u,v)
+                guard d<2000 else{return nil}
+                if d<0.001 {continue}
+                while remaining<=d {
+                    let f=remaining/d
+                    samples.append(.init(u.latitude+(v.latitude-u.latitude)*f,u.longitude+(v.longitude-u.longitude)*f))
+                    remaining+=90
+                }
+                remaining-=d
+            }
+            samples.append(points.last!)
+            guard let first=samples.firstIndex(where:{Track.metres($0,a)>1200}),
+                  let last=samples.lastIndex(where:{Track.metres($0,b)>1200}),
+                  first<last,first<=27,samples.count-last<=28 else{return nil}
+            // Refuse double passes through an endpoint; they could hide a loop or reversal.
+            guard samples[first...last].allSatisfy({Track.metres($0,a)>1050 && Track.metres($0,b)>1050}) else{return nil}
+            return Array(samples[first...last])
+        }
+        func follows(_ l:[Coordinate],_ r:[Coordinate])->Bool {
+            guard Track.metres(l[0],r[0])<=150,Track.metres(l.last!,r.last!)<=150 else{return false}
+            var j=0
+            for p in l {
+                var dist=Double.infinity,at=j
+                for k in j...min(j+4,r.count-1) {
+                    let d=Track.metres(p,r[k]);if d<dist {dist=d;at=k}
+                }
+                guard dist<=150 else{return false};j=at
+            }
+            return j>=r.count-2
+        }
+        var known=[[Coordinate]](),pick:[Coordinate]?,best=Double.infinity
+        for s in shapes {
+            guard let clipped=interior(s) else{return nil}
+            if !known.contains(clipped) {
+                for other in known {guard follows(clipped,other),follows(other,clipped) else{return nil}}
+                known.append(clipped)
+            }
+            let start=Track.metres(s[0],a),end=Track.metres(s.last!,b)
+            if max(start,end)<=500,start+end<best {pick=s;best=start+end}
+        }
+        return pick
+    }
     private var sectionEngine: JSContext?
     public init(directory: URL? = nil) {
         let checkout = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -281,7 +363,20 @@ public actor NationalJourneyPaths {
     }
     private func matching(_ train: String, date: String, expected: RailTimetable?, from: String?, to: String?,
                           boarding: Bool, departure: String?, trip: String? = nil, geometryOnly: Bool = false) throws -> Match? {
-        guard FileManager.default.fileExists(atPath: directory.appendingPathComponent("index.json").path) else { return nil }
+        let matches = try matchingRows(train, date: date, expected: expected, from: from, to: to, boarding: boarding,
+                                       departure: departure, trip: trip, geometryOnly: geometryOnly)
+        if geometryOnly && matches.count > 1 {
+            func shape(_ m:Match)->[String?] {m.row.p.map{m.group.paths.indices.contains($0) ? m.group.paths[$0] : nil}}
+            let first=shape(matches[0])
+            guard matches.dropFirst().allSatisfy({shape($0)==first}) else {return nil}
+            return matches[0]
+        }
+        guard matches.count <= 1 else { throw DataError.invalid("该日期有多个时刻版本，请选择具体车次") }
+        return matches.first
+    }
+    private func matchingRows(_ train: String, date: String, expected: RailTimetable?, from: String?, to: String?,
+                              boarding: Bool, departure: String?, trip: String? = nil, geometryOnly: Bool = false) throws -> [Match] {
+        guard FileManager.default.fileExists(atPath: directory.appendingPathComponent("index.json").path) else { return [] }
         let index = try loadIndex(), numbers = LuluRouteDatabase.trainNames(train)
         let keys = Set(numbers.flatMap { index.lookup[$0] ?? [] })
         var matches: [Match] = []
@@ -333,31 +428,163 @@ public actor NationalJourneyPaths {
                 }
             }
         }
-        if geometryOnly && matches.count > 1 {
-            func shape(_ m:Match)->[String?] {m.row.p.map{m.group.paths.indices.contains($0) ? m.group.paths[$0] : nil}}
-            let first=shape(matches[0])
-            guard matches.dropFirst().allSatisfy({shape($0)==first}) else {return nil}
-            return matches[0]
-        }
-        guard matches.count <= 1 else { throw DataError.invalid("该日期有多个时刻版本，请选择具体车次") }
-        return matches.first
+        return matches
+    }
+    public func timetables(for q: DatedTrainQuery) throws -> [RailTimetable] {
+        try matchingRows(q.train, date: q.day, expected: nil, from: q.station.isEmpty ? nil : q.station, to: nil,
+                         boarding: !q.station.isEmpty, departure: nil).map(\.timetable)
     }
     public func timetable(train: String, date: String, from: String? = nil, to: String? = nil,
                           boarding: Bool = false, departure: String? = nil) throws -> RailTimetable? {
         try matching(train, date:date, expected:nil, from:from, to:to, boarding:boarding, departure:departure)?.timetable
     }
     /// Historical station calls establish the date; a shape is a reconstruction, never proof a train ran.
+    public func historicalRailFerry(_ leg:HistoricalPassengerRoutes.Evidence)throws -> RailTrackJourney? {
+        guard leg.table.stops.map(\.station)==["湛江西","海口"] else{return nil}
+        if !checkedFerry {
+            let root=directory.deletingLastPathComponent().deletingLastPathComponent()
+            ferryBank=try PassportRailFerry.read(root.appendingPathComponent("passport-rail-ferry.json"))
+            checkedFerry=true
+        }
+        guard let bank=ferryBank,let curve=bank.match(leg) else{return nil}
+        let result=RailTrackJourney.joinHistoricalLegs(leg,legs:[try Self.playbackPoints(curve)])
+        try result.validate(for:leg.table)
+        return result
+    }
+    /// Historical station calls establish the date; a shape is a reconstruction, never proof a train ran.
     /// Require actual same-number atlas tracks, a unique directed station pair, and an independent mileage check.
     public func historicalJourney(_ ev:HistoricalPassengerRoutes.Evidence, topology:LuluRouteDatabase?,edition:String) throws -> RailTrackJourney? {
-        let plan = try topology?.historicalSection(train:ev.table.train, stations:ev.table.stops.map(\.station),
+        let plan = try topology?.historicalSection(train:ev.routingTrain, stations:ev.table.stops.map(\.station),
                                                   kilometres:ev.kilometres, edition:edition)
         return try historicalJourney(ev, plan:plan)
     }
 
-    public func historicalJourney(_ ev:HistoricalPassengerRoutes.Evidence, plan:LuluRoutePlan?) throws -> RailTrackJourney? {
+    /// Only after an independently corroborated provider alignment is supplied. No fare-to-track
+    /// distance tolerance is needed: every operational edge, line name and mileage mark must match.
+    public func witnessedHistoricalJourney(_ ev:HistoricalPassengerRoutes.Evidence,plan:LuluRoutePlan) throws -> RailTrackJourney? {
+        try plan.validate(for:ev.table)
+        guard plan.stopIndices.count==ev.kilometres.count,ev.confirmsCorridor(plan),
+              zip(plan.stopIndices,ev.kilometres).allSatisfy({abs(plan.nodes[$0.0].kilometre-$0.1)<=1}) else{return nil}
+        if !checkedTrackBank {passportTrackBank=try PassportCorridorTrack.load(directory);checkedTrackBank=true}
+        guard let bank=passportTrackBank else{return nil}
+        let pins=publishedPins()
+        var legs=[[Coordinate]]()
+        for i in 0..<(ev.table.stops.count-1) {
+            try Task.checkCancellation()
+            guard let points=try bank.points(plan:plan,leg:i,pins:pins,decode:{self.decodedPair($0)},agree:{values,a,b in
+                Self.uniqueCorridor(values) ?? Self.stationCorridor(values,from:a,to:b)
+            }) else{return nil}
+            legs.append(points)
+        }
+        var route=RailTrackJourney.joinHistoricalLegs(ev,legs:legs)
+        route.source.note+=" 按 \(bank.edition) 全国图的原始轨迹重建；经由站所、线路和相对里程标逐项一致。地图按轨迹量距，计价里程另列。站内线路不能确定当天站台。"
+        try route.validate(for:ev.table)
+        return route
+    }
+
+    /// The timetable and two agreeing operational plans supply the route; the
+    /// map bank supplies only its geometry. Neither a station pair nor a fare is a route.
+    public func mappedHistoricalLeg(_ ev:HistoricalPassengerRoutes.Evidence, plan:LuluRoutePlan,
+                                    corroboratedBy editions:[String]) throws -> RailTrackJourney? {
+        let stops = ev.table.stops.map(\.station)
+        guard stops.count == 2, Set(stops) == ["晋州","辛集"], let origin = ev.originDay,
+              Set(editions.filter(RailCivilDate.valid)).count >= 2, editions.contains(plan.edition),
+              ev.confirmsCorridor(plan), ev.kilometres == [0,21],
+              plan.nodes.first?.kilometre == 0, plan.nodes.last?.kilometre == 21 else { return nil }
+        try plan.validate(for:ev.table)
+        if !checkedShide { shideLines = try PassportMappedLines.load(directory,shide:true); checkedShide=true }
+        guard let bank = shideLines,
+              let options = bank.alternatives(plan,origin:origin),
+              let a = publishedPins()[stops[0]], let b = publishedPins()[stops[1]] else { return nil }
+        let tracks = try options.map(Self.playbackPoints)
+        guard !tracks.isEmpty, tracks.allSatisfy({ track in
+            guard let start=track.first, let end=track.last else{return false}
+            return RailTrackJourney.metres(start,a) <= 120 && RailTrackJourney.metres(end,b) <= 120
+        }), let points = Self.uniqueCorridor(tracks) else { return nil }
+        var result = RailTrackJourney.joinHistoricalLegs(ev,legs:[points])
+        result.source.note += " 石德线轨迹取自 \(bank.start) 和 \(bank.end) 两期相同的正线（© OpenStreetMap contributors，ODbL）。示意线路，未区分当天使用的股道。"
+        try result.validate(for:ev.table)
+        return result
+    }
+
+    /// Only after datedPlan has verified the entire timetable, key and operating
+    /// signature. Some source trains claim the right line but contain the actual
+    /// geometry of a parallel one. Check every available interior station in
+    /// travel order before admitting candidates, then require geometric consensus.
+    public func datedKeyJourney(_ ev:HistoricalPassengerRoutes.Evidence,plan:LuluRoutePlan,proof:DatedServiceKey)throws -> RailTrackJourney? {
+        guard plan.providerID==proof.id,ev.corridorDistance,ev.confirmsCorridor(plan) else{return nil}
+        var legs=[[Coordinate]](), choices=[[[Coordinate]]](), usedDatedMap=false
+        for i in 0..<ev.table.stops.count-1 {
+            try Task.checkCancellation()
+            let part=try ev.adjacentLeg(at:i)
+            guard let via=part.table.routing else{return nil}
+            // A signed bank result requires exactly the same directed alignment
+            // and agreement between every recorded geometry of the chosen spans.
+            if !checkedTrackBank {passportTrackBank=try PassportCorridorTrack.load(directory);checkedTrackBank=true}
+            if let options=try passportTrackBank?.alternatives(plan:via,leg:0,pins:publishedPins(),decode:{self.decodedPair($0)},agree:{vals,a,b in
+                Self.uniqueCorridor(vals) ?? Self.stationCorridor(vals,from:a,to:b)
+            }) {choices.append(options);continue}
+            let a=part.table.stops[0].station,b=part.table.stops[1].station,km=Double(part.kilometres[1])
+            if !checkedDatedMap {datedMapLines=try PassportMappedLines.load(directory);checkedDatedMap=true}
+            if let raw=datedMapLines?.alternatives(via,origin:proof.origin) {
+                let choicesFromMap=try raw.map(Self.playbackPoints)
+                if let x=publishedPins()[a],let y=publishedPins()[b],
+                   choicesFromMap.allSatisfy({RailTrackJourney.metres($0[0],x)<=350 && RailTrackJourney.metres($0.last!,y)<=350}),
+                   Self.uniqueCorridor(choicesFromMap) != nil || Self.stationCorridor(choicesFromMap,from:x,to:y) != nil {
+                    usedDatedMap=true;choices.append(choicesFromMap);continue
+                }
+                return nil
+            }
+            // If the bank is absent or ambiguous, a contemporaneous numbered plan
+            // plus the positions of all known intermediate stations can separate tracks.
+            let pins=publishedPins(),interior=via.nodes.dropFirst().dropLast().filter{pins[$0.station] != nil}
+            if interior.count>=2 {
+                let candidates=try pairShapes(a,b,km:km).filter{fitsWaypoints($0,plan:via,leg:0,datedKey:true)}
+                if let x=pins[a],let y=pins[b],!candidates.isEmpty,candidates.count<=64,
+                   Self.uniqueCorridor(candidates) != nil || Self.stationCorridor(candidates,from:x,to:y) != nil {
+                    choices.append(candidates);continue
+                }
+                return nil
+            }
+            guard let r=try historicalJourney(part,plan:via,requireProviderGeometry:true) else{return nil}
+            choices.append([r.legs[0]])
+        }
+        // Compare endpoint pairs only after every leg has independently passed.
+        // Keep one predecessor per reachable option; no line is drawn across a gap.
+        var parents=[[Int:Int]]()
+        for (i,opts) in choices.enumerated() {
+            var layer=[Int:Int]()
+            for (j,points) in opts.enumerated() where points.count>=2 {
+                if i==0 {layer[j] = -1;continue}
+                let prior=parents[i-1].keys.sorted(), stop=ev.table.stops[i].station
+                if let k=prior.first(where:{RailTrackJourney.metres(choices[i-1][$0].last!,points[0])<=120}) {
+                    layer[j]=k
+                } else if let k=prior.first(where:{trimmedPassportArrival(choices[i-1][$0],departing:points,at:stop,origin:ev.originDay) != nil}) {
+                    layer[j]=k
+                }
+            }
+            guard !layer.isEmpty else{return nil};parents.append(layer)
+        }
+        guard var cursor=parents.last?.keys.min() else{return nil}
+        for i in choices.indices.reversed() {legs.append(choices[i][cursor]);cursor=parents[i][cursor]!}
+        legs.reverse()
+        var notes=Set<String>()
+        for i in legs.indices.dropFirst() where RailTrackJourney.metres(legs[i-1].last!,legs[i][0])>120 {
+            guard let trim=trimmedPassportArrival(legs[i-1],departing:legs[i],at:ev.table.stops[i].station,origin:ev.originDay) else{return nil}
+            legs[i-1]=trim.points;notes.insert(trim.note)
+        }
+        var result=RailTrackJourney.joinHistoricalLegs(ev,legs:legs)
+        if usedDatedMap {result.source.note="部分区段采用 2026-03-28、2026-05-01 两版共有的正线轨迹（© OpenStreetMap contributors，ODbL）。"}
+        for note in notes.sorted() {result.source.note+=" "+note}
+        try result.validate(for:ev.table);return result
+    }
+
+    public func historicalJourney(_ ev:HistoricalPassengerRoutes.Evidence, plan:LuluRoutePlan?,
+                                  requireProviderGeometry:Bool = false) throws -> RailTrackJourney? {
         var t=ev.table
         let names=t.stops.map(\.station), meta=try loadIndex()
         guard names.count==ev.kilometres.count,names.count>=2 else{return nil}
+        if requireProviderGeometry && plan == nil {return nil}
         var witnessed = [Int:[Coordinate]]()
         if let plan {
             try plan.validate(for:t)
@@ -381,7 +608,7 @@ public actor NationalJourneyPaths {
                 }
             }
         }
-        let codes=LuluRouteDatabase.trainNames(t.train)
+        let codes=ev.trainNumbers
         var options=Array(repeating:[[Coordinate]](),count:names.count-1)
         // An exact contiguous primary/secondary train number from the atlas, in travel direction.
         for key in Set(codes.flatMap{meta.lookup[$0] ?? []}).sorted() {
@@ -421,20 +648,28 @@ public actor NationalJourneyPaths {
                 }
             }
         }
-        var legs=[[Coordinate]](),usesShared=false
+        var legs=[[Coordinate]](),usesShared=false, usedStationComparison=false
+        func agreement(_ values:[[Coordinate]],_ i:Int)->[Coordinate]? {
+            if let existing=Self.uniqueCorridor(values) {return existing}
+            let pins=publishedPins()
+            guard let a=pins[names[i]],let b=pins[names[i+1]],let s=Self.stationCorridor(values,from:a,to:b) else{return nil}
+            usedStationComparison=true;return s
+        }
         for i in options.indices {
             let km=Double(ev.kilometres[i+1]-ev.kilometres[i]);guard km>0 else{return nil}
             if let physical=witnessed[i] {legs.append(physical);continue}
             if !options[i].isEmpty {
-                guard let shape=Self.uniqueCorridor(options[i]) ?? t.routing.flatMap({ plan in
-                    Self.uniqueCorridor(options[i].filter { fitsWaypoints($0,plan:plan,leg:i) })
+                let candidates = requireProviderGeometry ? options[i].filter{fitsWaypoints($0,plan:plan!,leg:i)}:options[i]
+                guard let shape=agreement(candidates,i) ?? t.routing.flatMap({ plan in
+                    agreement(options[i].filter { fitsWaypoints($0,plan:plan,leg:i) },i)
                 }) else{throw DataError.invalid("同号车有不同轨迹：\(names[i]) → \(names[i+1])")}
                 legs.append(shape)
             } else {
                 var shapes=try pairShapes(names[i],names[i+1],km:km)
                 if shapes.isEmpty {shapes=passingShapes(names[i],names[i+1],km:km)}
-                guard let shape=Self.uniqueCorridor(shapes) ?? t.routing.flatMap({ plan in
-                    Self.uniqueCorridor(shapes.filter { fitsWaypoints($0,plan:plan,leg:i) })
+                if requireProviderGeometry {shapes=shapes.filter{fitsWaypoints($0,plan:plan!,leg:i)}}
+                guard let shape=agreement(shapes,i) ?? t.routing.flatMap({ plan in
+                    agreement(shapes.filter { fitsWaypoints($0,plan:plan,leg:i) },i)
                 }) else{
                     throw DataError.invalid((shapes.isEmpty ? "缺少连续轨迹：" : "同站对有不同轨迹：")+"\(names[i]) → \(names[i+1])")
                 }
@@ -444,6 +679,7 @@ public actor NationalJourneyPaths {
         var route=RailTrackJourney(id:"historic-shape/\(t.id)",train:t.train,serviceDate:t.serviceDate,stations:names,legs:legs,source:t.source)
         route.source.note+=usesShared ? " 使用 \(meta.edition) 全国库同站对与里程一致的唯一已知轨迹重建，不作当年股道实测。"
             : " 参照 \(meta.edition) 随包同号列车的实际轨迹；每段核对方向与历史计价里程。"
+        if usedStationComparison {route.source.note+=" 已比对站外轨迹；站内取一条有记录的接入线，不能据此确认当时的站台。"}
         try route.validate(for:t);return route
     }
     public func journey(_ input: RailTimetable, from: String? = nil, to: String? = nil) throws -> RailTrackJourney? {

@@ -74,6 +74,10 @@ cp Sources/RailwayCore/Resources/china-metro-overview.json Sources/RailwayCore/R
 cp Sources/RailwayCore/Resources/national-metro-baseline.json "$ATLAS_APP/Contents/Resources/Resources/"
 cp Sources/RailwayCore/Resources/railway-experience-*.json "$ATLAS_APP/Contents/Resources/Resources/"
 cp Config/default-config.json "$ATLAS_APP/Contents/Resources/Resources/"
+if [[ -n "${ATLAS_TRAIN_LOOKUP_INDEX:-}" ]]; then
+    [[ -f "$ATLAS_TRAIN_LOOKUP_INDEX" && "$(sqlite3 -readonly "$ATLAS_TRAIN_LOOKUP_INDEX" 'pragma application_id; pragma user_version; pragma quick_check;')" == $'1380012881\n1\nok' ]]
+    cp "$ATLAS_TRAIN_LOOKUP_INDEX" "$ATLAS_APP/Contents/Resources/train-lookup-snapshots.sqlite"
+fi
 strip_bundle_metadata "$ATLAS_APP"
 codesign --force --sign - "$ATLAS_APP"
 codesign --verify --deep --strict "$ATLAS_APP"

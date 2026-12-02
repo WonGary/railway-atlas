@@ -1,3 +1,6 @@
+@font-face { font-family: RailSpecimenTrain; src:url("./fonts/RailSpecimenTrain-Regular.ttf") format("truetype"); font-weight:400; }
+@font-face { font-family: RailSpecimenBody; src:url("./fonts/RailSpecimenBody-Regular.ttf") format("truetype"); font-weight:400; }
+@font-face { font-family: RailSpecimenFare; src:url("./fonts/RailSpecimenFare-Regular.ttf") format("truetype"); font-weight:400; }
 @font-face {
   font-family: AtlasTicketSong;
   src: url("./fonts/AtlasTicketSong.woff2") format("woff2");
@@ -25,6 +28,9 @@
 
 .ticket-marks { display: flex; flex-wrap: wrap; gap: 6px 14px; min-width: 0; margin: 4px 0; padding: 6px 10px; }
 .ticket-marks label { display: inline-flex; align-items: center; gap: 4px; }
+#datedTimetableResults table { border-collapse:collapse; margin:.45rem 0 1rem; width:100%; font-variant-numeric:tabular-nums; }
+#datedTimetableResults th, #datedTimetableResults td { text-align:start; padding:.24rem .35rem; }
+#datedTimetableResults caption { text-align:start; font-size:.85em; }
 .ticket-marks input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .ticket-seat-results { display: flex; flex-wrap: wrap; gap: .3rem; }
 #ticketDigitCanvas { width: 150px; height: 168px; background: #f5f4ed; border-radius: 5px; touch-action: none; cursor: crosshair; }

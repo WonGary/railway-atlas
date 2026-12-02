@@ -13,9 +13,15 @@ struct Checks {
 
     static func run() async throws {
         let arguments = CommandLine.arguments
+        if arguments.count == 3, arguments[1] == "--passport-shide" {
+            try await PassportShideChecks.run(paths:URL(fileURLWithPath:arguments[2],isDirectory:true))
+            return
+        }
         if arguments == [arguments[0], "--passport-evidence"] {
             try PassportEvidenceChecks.run()
             try await HistoricalPassportChecks.run()
+            try HistoricalLuluReadChecks.run()
+            try PassportCoverageChecks.run()
             return
         }
         if arguments.count == 3, arguments[1] == "--station-interval-regression" {

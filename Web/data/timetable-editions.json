@@ -1,0 +1,38 @@
+[
+  {
+    "day": "2025-10-11",
+    "commit": "b40721fcaaed2dee08f4ea3bcef201ffa2ee2f34",
+    "bytes": 20159866,
+    "sha256": "6dba19dbd741ce1e76b2093b1b0362c3eb371594d3c9040d65639a91d2f38d8e"
+  },
+  {
+    "day": "2025-10-18",
+    "commit": "eef5c2e2393892f309de79b4d1abb430dd2dba8a",
+    "bytes": 15653447,
+    "sha256": "01dfaa7a8e85fad2773a9aee3222f97a5a35f6cd98a6d200f0ed88025daa1777"
+  },
+  {
+    "day": "2026-01-23",
+    "commit": "f87418f3d3ebfbfa4cfa92e01a42c4d689fe817a",
+    "bytes": 25648507,
+    "sha256": "003d9944f10f288dd259931739ead50ca0b1bca2b4a5a0c91b50ce066e434983"
+  },
+  {
+    "day": "2026-01-30",
+    "commit": "1364dfe1410e1014936131c0f854c277c154a592",
+    "bytes": 26525732,
+    "sha256": "c772be9e38a3dbddf8d9389cee9af1ff1937baebfdca0c4c12b977cd39458a18"
+  },
+  {
+    "day": "2026-03-28",
+    "commit": "d7b41e14f7884d9fb9667440894e3b1b6abe1b27",
+    "bytes": 16852986,
+    "sha256": "b26544d18fbb0fdaf16800b48c342a1f2fb1c5cee007e8c8494d143634a0a4f2"
+  },
+  {
+    "day": "2026-04-03",
+    "commit": "d2361bb2f9cf210bcfe057d6653adbc57c0d3d65",
+    "bytes": 17705692,
+    "sha256": "22ca12a22d6f478504e7a4fe0007e906e0edf7a9fac4257df94abe7f8a2ac74d"
+  }
+]

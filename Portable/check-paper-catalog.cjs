@@ -90,13 +90,18 @@ withBrowser(async ({browser,url}) => {
       const width = (text, role, field) => PaperTicket.row(ctx,[{text,role,field}],0,0,100,500,"left","#000");
       return {
         loaded:Array.from(document.fonts, f => f.status === "loaded" ? f.family : "").filter(Boolean),
-        year:width("2026","body","year"), train:width("7777","train",""),
+        year:width("2026","body","year"), train:width("7777","train","trainCode"),
+        trainNarrow:width("1111","train","trainCode"),clock:width("08:38","body","time"),
         time:width("7777","body","time"), fare:width("7777","body","fare")
       };
     });
-    for (const family of ["AtlasTicketSong","AtlasTicketHei"]) assert.ok(typography.loaded.includes(family),family);
-    assert.equal(typography.year,180); assert.equal(typography.train,200);
-    assert.ok(typography.time < typography.year && typography.fare > typography.year);
+    for (const family of ["AtlasTicketSong","AtlasTicketHei","RailSpecimenTrain","RailSpecimenBody","RailSpecimenFare"]) assert.ok(typography.loaded.includes(family),family);
+    // All numbers in a face have equal advance; old widths of .45/.50 em no longer apply.
+    assert.ok(Math.abs(typography.year-202)<.1);
+    assert.ok(Math.abs(typography.train-(4*59.7+3*3.8))<.15);
+    assert.equal(typography.trainNarrow,typography.train);
+    assert.ok(typography.time > typography.year && typography.fare > typography.time);
+    assert.ok(Math.abs(typography.clock-(202+23.5+4*3.5))<.15);
     await search("ＹＷ","硬卧");
     await id("postcardSeat").selectOption("03中铺");
     assert.ok((await payload()).includes("席位：03中铺"));

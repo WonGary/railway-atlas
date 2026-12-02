@@ -6,6 +6,8 @@
 
 [打开地图](https://wongary.github.io/railway-atlas/) ｜ [下载 Android、Windows、Mac 和 iOS 归档](https://github.com/WonGary/railway-atlas/releases/latest)
 
+在「铁路护照」里输入始发日和车次即可查整趟停站。Mac 还能按途中上车日和站名查跨夜列车。历史排图和 CRTransfer 快照分别标明日期；同号车改线后可以对照两份时刻。详见[按日期查车次](Portable/PASSPORT-LOCAL.md#按日期查车次)。[纪念纸票](Docs/paper-tickets.md)的车次、日期座号与金额符号现在使用各自的字形。
+
 要把自己的乘车记录带进铁路护照，可用 [12306 积分助手（桌面 Edge 安装与用法）](BrowserExtensions/12306-points/README.md)。在官网手动展开明细，导出护照 CSV；网页版从「更多 → 护照 → 导入记录」打开，原生版从「铁路护照 → 真实乘车 → 导入票据」打开。**座位号、铺位不能自动填写**，可对照手机 12306 手填或留空。
 
 放大到北京西站可以看到站房和各个站台，再到西直门看地铁站台和乘客通道。安卓手机可安装 APK，Windows 和 Mac 的便携包通过浏览器打开地图。iPhone 和 iPad 可直接打开网页版，也可由发布者签名后通过 TestFlight 试用原生版。[地图和离线资料](Web/README.md) · [手机安装与签名](Mobile/README.md)
