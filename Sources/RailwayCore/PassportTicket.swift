@@ -52,6 +52,9 @@ public struct PassportSeat: Equatable, Sendable {
 
 public struct PassportTicket: Codable, Hashable, Sendable {
     public var seatClass = "", coach = "", seat = "", attribute = "", fare = "", basis = ""
+    /// The imported basis is retained as evidence, including on legacy redemption tickets.
+    public var fareSource: String?
+    public static let manualFareSource = "手填"
     public var passengerOwner: PassportPassenger?
     public var pointsProject: String?
     public init() {}
@@ -62,6 +65,7 @@ public struct PassportTicket: Codable, Hashable, Sendable {
         if t.seat.isEmpty { t.seat = get(["席位编码","seatcode"]) }
         t.attribute = get(["车票属性","票种","tickettype"])
         t.fare = get(["票价（元）","票价(元)","票价","fare"]); t.basis = get(["计价依据","farebasis"])
+        if get(["票价录入方式","faresource"]) == Self.manualFareSource { t.fareSource = Self.manualFareSource }
         let project = get(["积分项目","pointsproject"])
         if !project.isEmpty { t.pointsProject = project }
         let owner = get(["乘车人归属","归属标记","passengerowner"])
@@ -70,12 +74,17 @@ public struct PassportTicket: Codable, Hashable, Sendable {
         }
         return t.isEmpty ? nil : t
     }
-    public var isEmpty: Bool { [seatClass,coach,seat,attribute,fare,basis].allSatisfy(\.isEmpty) && passengerOwner == nil && pointsProject == nil }
+    public var isEmpty: Bool { [seatClass,coach,seat,attribute,fare,basis].allSatisfy(\.isEmpty) && fareSource == nil && passengerOwner == nil && pointsProject == nil }
     public var valid: Bool { [seatClass,coach,seat,attribute,fare,pointsProject ?? ""].allSatisfy { $0.count <= 100 } && basis.count <= 250 }
     public var isRedemption: Bool {
         ["兑换车票","车票兑换","积分兑换车票"].contains(pointsProject ?? "") || basis.hasPrefix("兑换支出绝对值 ÷ 100")
     }
     public var place: PassportSeat { .read(seat, seatClass:seatClass) }
+    public var fareBasisLabel: String {
+        guard fareSource == Self.manualFareSource else { return basis }
+        let entry = fare.isEmpty ? "手动留空" : "手填票价"
+        return basis.isEmpty ? entry : "\(entry)；原计价依据：\(basis)"
+    }
     public var description: String {
         [seatClass, coach.isEmpty ? "" : "\(coach)车", place.label,
          place.kind == "卧代座" && !seatClass.contains("代") ? "卧代座" : "",
@@ -96,13 +105,44 @@ public struct PassportTicket: Codable, Hashable, Sendable {
         if seatClass.isEmpty { seatClass = other.seatClass }; if coach.isEmpty { coach = other.coach }
         if seat.isEmpty { seat = other.seat }
         if attribute.isEmpty || attribute == "待定" { if !other.attribute.isEmpty { attribute = other.attribute } }
-        if fare.isEmpty && !other.fare.isEmpty { fare = other.fare; basis = other.basis }
-        if basis.isEmpty && fare == other.fare { basis = other.basis }
+        if fareSource != Self.manualFareSource {
+            if fare.isEmpty && !other.fare.isEmpty { fare = other.fare; basis = other.basis; fareSource = other.fareSource }
+            if basis.isEmpty && fare == other.fare && other.fareSource != Self.manualFareSource { basis = other.basis }
+        }
         return before != self
     }
 }
 
+public enum PassportFare {
+    public static let inputHint = "请输入非负金额，最多两位小数，如 98.5；不知道票价可留空。"
+
+    /// Empty is unknown, "0" is a recorded price. Normalize digits without rounding.
+    public static func normalized(_ input: String) -> String? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines).folding(options: .widthInsensitive, locale: nil)
+        if text.isEmpty { return "" }
+        guard text.utf8.count <= 100,
+              let m = text.wholeMatch(of: #/([0-9]+)(?:\.([0-9]{1,2}))?/#) else { return nil }
+        let digits = m.1.drop(while: { $0 == "0" })
+        let whole = digits.isEmpty ? "0" : String(digits)
+        var fraction = String(m.2 ?? "")
+        while fraction.last == "0" { fraction.removeLast() }
+        return fraction.isEmpty ? whole : "\(whole).\(fraction)"
+    }
+}
+
 extension RailJourney {
+    /// Validate an explicit edit. Re-saving an untouched legacy value does not rewrite its source.
+    public func applyingFare(_ input: String) -> Self? {
+        let old = ticket?.fare ?? ""
+        if old == input { return self }
+        guard let amount = PassportFare.normalized(input) else { return nil }
+        if PassportFare.normalized(old) == amount { return self }
+        var result = self
+        var t = ticket ?? PassportTicket()
+        t.fare = amount; t.fareSource = PassportTicket.manualFareSource
+        result.ticket = t
+        return result
+    }
     public var ledgerDuplicateKey: String {
         if allowsPersonalFootprint { return duplicateKey }
         return [duplicateKey, passengerOwner?.rawValue ?? "", ticket?.coach ?? "", ticket?.seat ?? ""].joined(separator:"\u{1f}")

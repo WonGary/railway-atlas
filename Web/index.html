@@ -136,7 +136,10 @@
                 <label>出发站<input name="from" required></label>
                 <label>到达站<input name="to" required></label>
               </div>
-              <label>发车时间<input name="departure" type="time"></label>
+              <div class="two-fields">
+                <label>发车时间<input name="departure" type="time"></label>
+                <label>票价（元）<input name="fare" type="text" inputmode="decimal" maxlength="100" placeholder="可留空，如 98.5"></label>
+              </div>
               <label>备注<textarea name="note" rows="2"></textarea></label>
               <button class="primary-button" type="submit">保存记录</button>
             </form>
@@ -162,7 +165,7 @@
             <details id="passportPointsHelp">
               <summary>用 12306 积分助手导入（桌面 Edge）</summary>
               <p class="panel-note">在电脑 Edge 安装扩展，登录 12306 官网并亲自展开积分明细。点「导出护照导入文件」，再用上面的「导入记录」选 CSV。手机也可以接收并导入这份文件。</p>
-              <p class="panel-note"><strong>座位号、铺位不能自动填写。</strong>可对照手机 12306 手填，也可留空；有填写的票面信息会保存在网页版的行程备注里。</p>
+              <p class="panel-note"><strong>座位号、铺位不能自动填写。</strong>可对照手机 12306 手填，也可留空。导入后，座位和票价保存在对应车票里；要补价，点记录旁的「补票价」。</p>
               <p><a href="https://github.com/WonGary/railway-atlas/releases/download/web-v0.9.0-r2/railway-passport-points-1.4.1.zip" target="_blank" rel="noopener noreferrer">下载 Edge 扩展 ZIP</a> ·
                 <a href="https://github.com/WonGary/railway-atlas/tree/main/BrowserExtensions/12306-points" target="_blank" rel="noopener noreferrer">安装和使用说明</a></p>
             </details>
@@ -174,7 +177,21 @@
               <div id="footprintMap" style="height:260px;min-width:0" aria-label="所选记录的实际区间地图"></div>
               <div id="footprintStamps" class="record-actions"></div>
             </details>
+            <label><input id="passportMissingFare" type="checkbox">只看缺票价</label>
             <div id="passportList" class="record-list"></div>
+            <dialog id="passportFareDialog" class="station-dialog" aria-labelledby="passportFareTitle">
+              <form id="passportFareForm" class="dialog-content local-form">
+                <h3 id="passportFareTitle">编辑票价</h3>
+                <p id="passportFareRide" class="panel-note"></p>
+                <label>票价（元）<input name="fare" type="text" inputmode="decimal" maxlength="100" placeholder="可留空，如 98.5" autofocus></label>
+                <p id="passportFareBasis" class="panel-note"></p>
+                <p id="passportFareMessage" role="alert"></p>
+                <div class="record-actions">
+                  <button type="submit" class="primary-button">保存</button>
+                  <button id="cancelPassportFare" type="button" class="text-button">取消</button>
+                </div>
+              </form>
+            </dialog>
           </section>
           <section class="experience-page" data-experience-page="postcard" hidden>
             <h3>制作旅程明信片</h3>

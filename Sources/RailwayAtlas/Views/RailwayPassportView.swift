@@ -51,7 +51,12 @@ struct RailwayPassportView: View {
     @State private var databasesOnly = false
     @State private var reading = false
     @State private var batch: JourneyImportBatch?
-    @State private var editing: RailJourney?
+    private struct EditTarget: Identifiable {
+        var journey: RailJourney
+        var fareOnly = false
+        var id: UUID { journey.id }
+    }
+    @State private var editing: EditTarget?
     @State private var routeJourney: RailJourney?
     @State private var lookup: TrainSearchSeed?
     @State private var exporting = false
@@ -60,6 +65,7 @@ struct RailwayPassportView: View {
     @State private var exportName = "铁路护照"
     @State private var query = ""
     @State private var statusFilter: RailJourney.Status?
+    @State private var missingFareOnly = false
     @State private var ownershipScope = OwnerScope.all
     private enum OwnerScope: String, CaseIterable {
         case all = "全部归属", redemption = "积分兑换票", unknown = "归属待核对", other = "非本人", mine = "已确认本人"
@@ -94,6 +100,7 @@ struct RailwayPassportView: View {
     private var filtered: [RailJourney] {
         passport.journeys.filter {
             ownershipScope.includes($0) && (statusFilter == nil || statusFilter == $0.status)
+            && (!missingFareOnly || ($0.ticket?.fare ?? "").isEmpty)
             && (query.isEmpty || "\($0.date) \($0.train) \($0.from) \($0.to) \($0.note)".localizedCaseInsensitiveContains(query))
         }
     }
@@ -134,8 +141,12 @@ struct RailwayPassportView: View {
         .sheet(item: $batch) { batch in
             JourneyImportReviewView(batch: batch).environmentObject(passport)
         }
-        .sheet(item: $editing) { journey in
-            JourneyEditorView(journey: journey).environmentObject(passport).environmentObject(model)
+        .sheet(item: $editing) { target in
+            if target.fareOnly {
+                JourneyFareEditor(journey: target.journey).environmentObject(passport)
+            } else {
+                JourneyEditorView(journey: target.journey).environmentObject(passport).environmentObject(model)
+            }
         }
         .sheet(item: $routeJourney) { journey in
             PassengerRouteView(journey: journey).environmentObject(model)
@@ -178,7 +189,8 @@ struct RailwayPassportView: View {
             if passport.journeys.contains(where: { $0.passengerOwner == .unknown }) {
                 let n = passport.journeys.filter { $0.passengerOwner == .unknown }.count
                 Button("核对 \(n) 条乘车人不明的记录") {
-                    query = ""; statusFilter = nil; ownershipScope = .unknown; selecting = true; selectedIDs.removeAll()
+                    query = ""; statusFilter = nil; missingFareOnly = false
+                    ownershipScope = .unknown; selecting = true; selectedIDs.removeAll()
                 }
                 Text("这些票保留在账本，暂不计入足迹。选中后用「设置乘车人」确认归属。").font(.caption).foregroundStyle(.secondary)
             }
@@ -227,6 +239,8 @@ struct RailwayPassportView: View {
                 }.frame(maxWidth: 150)
             }
             if !passport.journeys.isEmpty {
+                Toggle("只看缺票价", isOn: $missingFareOnly)
+                    .fixedSize().accessibilityIdentifier("passport-missing-fare")
                 HStack {
                     Picker("乘车人", selection: $ownershipScope) {
                         ForEach(OwnerScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -289,8 +303,12 @@ struct RailwayPassportView: View {
                                     .padding(.horizontal, 8).padding(.vertical, 4)
                                     .background(journey.status == .travelled ? Color.green.opacity(0.12) : Color.orange.opacity(0.12),
                                                 in: Capsule())
+                                Button((journey.ticket?.fare ?? "").isEmpty ? "补票价" : "改票价") {
+                                    editing = EditTarget(journey: journey, fareOnly: true)
+                                }.font(.caption).buttonStyle(.borderless).disabled(passport.readOnly)
+                                    .accessibilityIdentifier("passport-edit-fare")
                                 Menu {
-                                    Button("核对或编辑") { editing = journey }
+                                    Button("核对或编辑") { editing = EditTarget(journey: journey) }
                                     Button("查看乘车路线") { previewRide(journey) }
                                     Button("制成明信片") { model.makePostcard(journey) }
                                     Divider()
@@ -384,7 +402,7 @@ struct RailwayPassportView: View {
     private var actions: some View {
         Button("导入票据", systemImage: "square.and.arrow.down") { databasesOnly = false; importing = true }
             .buttonStyle(.borderedProminent).disabled(passport.readOnly)
-        Button("补记旅程", systemImage: "plus") { editing = RailJourney() }.disabled(passport.readOnly)
+        Button("补记旅程", systemImage: "plus") { editing = EditTarget(journey: RailJourney()) }.disabled(passport.readOnly)
         Menu("备份与模板") {
             Button("导出完整护照 JSON") {
                 do {
@@ -393,7 +411,7 @@ struct RailwayPassportView: View {
                 } catch { passport.error = error.localizedDescription }
             }.disabled(!passport.hasReadableSnapshot)
             Button("导出 CSV 空白模板") {
-                exportFile = ExperienceFile(Data("date,train,from,to,departure,note\r\n".utf8))
+                exportFile = ExperienceFile(Data("date,train,from,to,departure,note,票价（元）\r\n".utf8))
                 exportType = .commaSeparatedText; exportName = "乘车记录模板"; exporting = true
             }
         }
@@ -407,8 +425,65 @@ struct RailwayPassportView: View {
     }
 }
 
+private struct JourneyFareField: View {
+    @Binding var input: String
+    let original: String
+    var focusOnOpen = false
+    @FocusState private var focused: Bool
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            TextField("可留空，如 98.5", text: $input)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("票价（元）").accessibilityIdentifier("passport-fare")
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .keyboardType(.decimalPad)
+                #endif
+                .focused($focused)
+            if input != original && PassportFare.normalized(input) == nil {
+                Text(PassportFare.inputHint).font(.caption).foregroundStyle(.red)
+            }
+        }.onAppear { if focusOnOpen { focused = true } }
+    }
+}
+
+private struct JourneyFareEditor: View {
+    let journey: RailJourney
+    @EnvironmentObject private var passport: JourneyStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var input: String
+    init(journey: RailJourney) {
+        self.journey = journey
+        _input = State(initialValue: journey.ticket?.fare ?? "")
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("票价（元）").font(.headline)
+            Text("\(journey.date)　\(journey.train)　\(journey.from) → \(journey.to)").font(.subheadline)
+            if let t = journey.ticket, !t.description.isEmpty { Text(t.description).font(.caption) }
+            if let owner = journey.passengerOwner { Text("乘车人：\(owner.rawValue)").font(.caption) }
+            JourneyFareField(input: $input, original: journey.ticket?.fare ?? "", focusOnOpen: true)
+            if let t = journey.ticket, !t.fareBasisLabel.isEmpty {
+                Text(t.fareBasisLabel).font(.caption).foregroundStyle(.secondary)
+            }
+            if let error = passport.error { Text(error).font(.caption).foregroundStyle(.red) }
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("保存") { if passport.saveFare(input, for: journey) { dismiss() } }
+                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    .disabled(passport.readOnly || journey.applyingFare(input) == nil)
+            }
+        }.padding(20)
+        #if os(macOS)
+        .frame(minWidth: 340, idealWidth: 420)
+        #endif
+    }
+}
+
 struct JourneyFields: View {
     @Binding var journey: RailJourney
+    @Binding var fareInput: String
     private func ticketField(_ key: WritableKeyPath<PassportTicket,String>) -> Binding<String> {
         Binding(get:{ journey.ticket?[keyPath:key] ?? "" },set:{ value in
             var t = journey.ticket ?? PassportTicket(); t[keyPath:key] = value
@@ -432,11 +507,12 @@ struct JourneyFields: View {
                 .textInputAutocapitalization(.never)
                 #endif
             }
-            if let t = journey.ticket {
+            GridRow { Text("票价（元）"); JourneyFareField(input: $fareInput, original: journey.ticket?.fare ?? "") }
+            if let t = (journey.applyingFare(fareInput) ?? journey).ticket {
                 GridRow { Text("识别结果"); VStack(alignment:.leading) {
                     Text(t.description)
                     if t.place.kind == "待核对" { Text("保留原文；可写明座号或上、中、下铺。") }
-                    if !t.basis.isEmpty { Text(t.basis) }
+                    if !t.fareBasisLabel.isEmpty { Text(t.fareBasisLabel) }
                 }.font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
             }
             GridRow {
@@ -465,10 +541,15 @@ struct JourneyEditorView: View {
     @EnvironmentObject private var model: ExperienceStore
     @Environment(\.dismiss) private var dismiss
     @State var journey: RailJourney
+    @State private var fareInput: String
+    init(journey: RailJourney) {
+        _journey = State(initialValue: journey)
+        _fareInput = State(initialValue: journey.ticket?.fare ?? "")
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("核对旅程").font(.title2.weight(.semibold))
-            JourneyFields(journey: $journey)
+            ScrollView { JourneyFields(journey: $journey, fareInput: $fareInput).padding(2) }
             Text("购票、截图或发票不能单独证明已经乘坐，请自行核对。").font(.caption).foregroundStyle(.secondary)
             if let message = journey.validationMessage { Text(message).font(.caption).foregroundStyle(.orange) }
             if let error = passport.error { Text(error).font(.caption).foregroundStyle(.orange) }
@@ -476,14 +557,17 @@ struct JourneyEditorView: View {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存") {
-                    if let train = try? model.timetable(for: journey) { journey.timetable = train }
-                    if passport.save(journey) { dismiss() }
+                    guard var edited = journey.applyingFare(fareInput) else { return }
+                    if passport.journeys.first(where: { $0.id == edited.id })?.duplicateKey != edited.duplicateKey,
+                       let train = try? model.timetable(for: edited) { edited.timetable = train }
+                    if passport.save(edited) { dismiss() }
                 }.buttonStyle(.borderedProminent)
-                    .disabled(journey.validationMessage != nil || passport.readOnly).keyboardShortcut(.defaultAction)
+                    .disabled(journey.validationMessage != nil || journey.applyingFare(fareInput) == nil || passport.readOnly)
+                    .keyboardShortcut(.defaultAction)
             }
         }.padding(28)
         #if os(macOS)
-        .frame(minWidth: 420, idealWidth: 500)
+        .frame(minWidth: 420, idealWidth: 500, minHeight: 420, idealHeight: 570)
         #endif
     }
 }
@@ -493,6 +577,7 @@ struct JourneyImportReviewView: View {
     @Environment(\.dismiss) private var dismiss
     let batch: JourneyImportBatch
     @State private var drafts: [RailJourney]
+    @State private var fareInputs: [UUID: String] = [:]
     @State private var selected: Set<UUID> = []
     @State private var duplicates: Set<UUID> = []
     @State private var initialized = false
@@ -508,7 +593,11 @@ struct JourneyImportReviewView: View {
         }
         _drafts = State(initialValue: drafts)
     }
-    private var chosen: [RailJourney] { drafts.filter { selected.contains($0.id) } }
+    private var selectedDrafts: [RailJourney] { drafts.filter { selected.contains($0.id) } }
+    private func priced(_ ride: RailJourney) -> RailJourney? {
+        guard let input = fareInputs[ride.id] else { return ride }
+        return ride.applyingFare(input)
+    }
     private func recomputeDuplicates() {
         duplicates = JourneyImportBatch.selection(drafts, existing: passport.journeys).duplicates
     }
@@ -550,7 +639,10 @@ struct JourneyImportReviewView: View {
                                             ForEach(options, id: \.self) { name in Button(name) { journey.to = name } }
                                         }
                                     }
-                                    JourneyFields(journey: $journey).padding(.top, 14)
+                                    JourneyFields(journey: $journey, fareInput: Binding(
+                                        get: { fareInputs[journey.id] ?? journey.ticket?.fare ?? "" },
+                                        set: { fareInputs[journey.id] = $0 }
+                                    )).padding(.top, 14)
                                 }
                             } label: {
                                 VStack(alignment: .leading, spacing: 5) {
@@ -577,7 +669,8 @@ struct JourneyImportReviewView: View {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("导入所选") {
-                    let rows = chosen
+                    let rows = selectedDrafts.compactMap(priced)
+                    guard rows.count == selectedDrafts.count else { return }
                     if batch.isBookReview {
                         let valid = JourneyImportBatch.selection(drafts, existing: passport.journeys).selected
                         guard rows.allSatisfy({ valid.contains($0.id) }) else {
@@ -588,7 +681,7 @@ struct JourneyImportReviewView: View {
                 }.buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("passport-import-selected")
                     .keyboardShortcut(.defaultAction)
-                    .disabled(chosen.isEmpty || chosen.contains { $0.validationMessage != nil } || passport.readOnly)
+                    .disabled(selected.isEmpty || selectedDrafts.contains { $0.validationMessage != nil || priced($0) == nil } || passport.readOnly)
             }
         }.padding(24)
         #if os(macOS)

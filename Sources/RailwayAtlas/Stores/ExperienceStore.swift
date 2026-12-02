@@ -79,6 +79,19 @@ final class JourneyStore: ObservableObject {
         return commit(next)
     }
 
+    /// Update only the chosen ticket, preserving edits to unrelated fields.
+    func saveFare(_ input: String, for original: RailJourney) -> Bool {
+        guard !readOnly else { return false }
+        guard let current = journeys.first(where: { $0.id == original.id }),
+              current.ticket?.fare == original.ticket?.fare,
+              current.ticket?.basis == original.ticket?.basis,
+              current.ticket?.fareSource == original.ticket?.fareSource else {
+            error = "这张票已变动，请关闭后重新打开。"; return false
+        }
+        guard let updated = current.applyingFare(input) else { error = PassportFare.inputHint; return false }
+        return updated == current || save(updated)
+    }
+
     @discardableResult
     func importReviewed(_ input: [RailJourney]) -> Bool {
         var ids = Set(journeys.map(\.id))

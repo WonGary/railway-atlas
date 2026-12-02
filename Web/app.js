@@ -1997,6 +1997,11 @@ function setupPanels() {
   $("discovery").ontoggle = () => { if ($("discovery").open) discoverPlaces(); };
   $("shuffleDiscovery").onclick = $("discoverySearch").oninput = discoverPlaces;
   $("journeyForm").addEventListener("submit", saveJourney);
+  $("passportFareForm").addEventListener("submit", savePassportFare);
+  $("passportMissingFare").addEventListener("change", renderPassport);
+  for (const form of [$("journeyForm"), $("passportFareForm")])
+    form.elements.fare.addEventListener("input", event => event.target.setCustomValidity(""));
+  $("cancelPassportFare").onclick = () => $("passportFareDialog").close();
   $("importPassport").addEventListener("change", importPassportFile);
   $("cardContourFile").addEventListener("change", importCardContours);
   $("cardContextSettings").addEventListener("toggle",async event=>{
@@ -2357,12 +2362,21 @@ function saveJourney(event) {
     source: "manual"
   };
   if (event.currentTarget.dataset.routeKey === JourneyKeepsakes.idFor(journey)) journey.source = "journey";
-  const existing = state.journeys.findIndex(item => JourneyKeepsakes.idFor(item) === JourneyKeepsakes.idFor(journey));
-  const next = [...state.journeys];
+  const input = event.currentTarget.elements.fare;
+  const priced = withPassportFare(journey, input.value);
+  if (!priced) { input.setCustomValidity(passportFareHint); input.reportValidity(); return; }
+  const next = storedPassportForEdit();
+  if (!next) { showToast("无法读取护照，原记录未改动。"); return; }
+  const matches = next.filter(item => JourneyKeepsakes.idFor(item) === JourneyKeepsakes.idFor(journey));
+  if (matches.length && priced.ticket) {
+    showToast("这段行程已有记录。要给旧票补价，请在下方找到对应车票，点「补票价」或「改票价」。");
+    return;
+  }
+  const existing = matches.length ? next.indexOf(matches[0]) : -1;
   if (existing >= 0) {
     const old = next[existing];
-    next[existing] = {...old, ...journey, id:old.id, note:journey.note || old.note || ""};
-  } else next.unshift(journey);
+    next[existing] = {...old, ...journey, id:old.id, source:old.source || journey.source, note:journey.note || old.note || ""};
+  } else next.unshift(priced);
   if (!writeStored(STORAGE.passport, next)) return;
   state.journeys = next;
   delete event.currentTarget.dataset.routeKey;
@@ -2370,6 +2384,52 @@ function saveJourney(event) {
   event.currentTarget.elements.date.value = todayLocal();
   renderPassport();
   showToast("旅程记录已保存到此浏览器。");
+}
+
+let activeFareEdit;
+function storedPassportForEdit() {
+  try {
+    const raw = localStorage.getItem(STORAGE.passport);
+    const rows = raw === null ? [] : JSON.parse(raw);
+    return Array.isArray(rows) ? rows : null;
+  } catch { return null; }
+}
+function openPassportFare(index) {
+  const ride = state.journeys[index];
+  if (!ride) return;
+  activeFareEdit = {index, ride};
+  $("passportFareRide").textContent = [ride.date, ride.train, `${ride.from} → ${ride.to}`, ride.ticket?.seat,
+    passengerOf(ride) && `乘车人：${passengerOf(ride)}`].filter(Boolean).join(" · ");
+  $("passportFareBasis").textContent = passportFareBasis(ride.ticket);
+  $("passportFareMessage").textContent = "";
+  const input = $("passportFareForm").elements.fare;
+  input.value = ride.ticket?.fare ?? ""; input.setCustomValidity("");
+  $("passportFareDialog").showModal();
+  input.select();
+}
+function savePassportFare(event) {
+  event.preventDefault();
+  if (!activeFareEdit) return;
+  const {index, ride} = activeFareEdit;
+  const rows = storedPassportForEdit();
+  const matches = Array.isArray(rows) && ride.id ? rows.filter(r => r.id === ride.id) : [];
+  const current = matches.length === 1 ? matches[0] :
+    !ride.id && Array.isArray(rows) && JSON.stringify(rows[index]) === JSON.stringify(ride) ? rows[index] : null;
+  if (!current || ["fare","basis","fareSource"].some(k => current.ticket?.[k] !== ride.ticket?.[k])) {
+    if (Array.isArray(rows)) { state.journeys = rows; renderPassport(); }
+    $("passportFareDialog").close(); showToast("这张票已变动，请重新打开后再改。"); return;
+  }
+  const input = event.currentTarget.elements.fare;
+  const edited = withPassportFare(current, input.value);
+  if (!edited) { input.setCustomValidity(passportFareHint); input.reportValidity(); return; }
+  if (edited !== current) {
+    rows[rows.indexOf(current)] = edited;
+    if (!writeStored(STORAGE.passport, rows)) {
+      $("passportFareMessage").textContent = "浏览器未能保存票价，原记录未改动。"; return;
+    }
+  }
+  state.journeys = rows;
+  $("passportFareDialog").close(); renderPassport(); showToast("票价已保存。");
 }
 
 function renderPassport() {
@@ -2380,7 +2440,9 @@ function renderPassport() {
     <div><strong>${traveled.length}</strong><span>本人已乘坐</span></div>
     <div><strong>${visited}</strong><span>到访车站</span></div>
     <div><strong>${pending}</strong><span>待核对</span></div>`;
-  $("passportList").innerHTML = state.journeys.map((journey, index) => `
+  const missingFare = $("passportMissingFare").checked;
+  $("passportList").innerHTML = state.journeys.map((journey, index) =>
+    missingFare && String(journey.ticket?.fare ?? "") !== "" ? "" : `
     <article class="record-item journey-record">
       <div class="record-main">
         <strong>${escapeHTML(journey.from)} → ${escapeHTML(journey.to)}</strong>
@@ -2391,14 +2453,17 @@ function renderPassport() {
       </div>
       <div class="record-actions">
         <label>乘车人 <select class="passenger-owner" data-index="${index}">${[...(passengerOf(journey)?[]:["未单独标记"]),"本人","非本人","待核对"].map(v=>`<option${v===(passengerOf(journey)||"未单独标记")?" selected":""}>${v}</option>`).join("")}</select></label>
+        <button class="mini-button edit-journey-fare" data-index="${index}">${String(journey.ticket?.fare ?? "") === "" ? "补票价" : "改票价"}</button>
         <button class="mini-button postcard-from-record" data-index="${index}">明信片</button>
         <button class="icon-button small remove-journey" data-index="${index}" title="移除记录" aria-label="移除旅程记录">×</button>
       </div>
       <details class="passenger-map" data-index="${index}">
         <summary>乘车区间图</summary><p class="panel-note" role="status"></p>
       </details>
-    </article>`).join("") || `<p class="panel-note">还没有旅程记录。</p>`;
+    </article>`).join("") || `<p class="panel-note">${missingFare && state.journeys.length ? "没有缺票价的记录。" : "还没有旅程记录。"}</p>`;
   $("passportList").querySelectorAll(".passenger-map").forEach(details=>details.addEventListener("toggle",()=>drawPassportSection(details)));
+  $("passportList").querySelectorAll(".edit-journey-fare").forEach(button =>
+    button.onclick = () => openPassportFare(Number(button.dataset.index)));
   $("passportList").querySelectorAll(".passenger-owner").forEach(control => control.onchange = () => {
     const owner=control.value, index=Number(control.dataset.index);
     if (!["本人","非本人","待核对"].includes(owner) || !state.journeys[index]) return;
@@ -2548,8 +2613,31 @@ const passportTicketFields = {
   seatClass:["席别","seatClass","seatclass"], coach:["车厢号","车厢","coach"],
   seat:["座位号","铺位","seat","席位编码","seatcode"], attribute:["车票属性","票种","tickettype","attribute"],
   fare:["票价（元）","票价(元)","票价","fare"], basis:["计价依据","farebasis","basis"],
+  fareSource:["票价录入方式","fareSource","faresource"],
   passengerOwner:["乘车人归属","归属标记","passengerOwner"], pointsProject:["积分项目","pointsProject"]
 };
+const passportFareHint = "请输入非负金额，最多两位小数，如 98.5；不知道票价可留空。";
+function normalizedPassportFare(input) {
+  const text = String(input).trim().replace(/[０-９．]/g, c => String.fromCharCode(c.charCodeAt(0)-0xfee0));
+  if (!text) return "";
+  const match = text.length <= 100 && /^(\d+)(?:\.(\d{1,2}))?$/.exec(text);
+  if (!match) return null;
+  const whole = match[1].replace(/^0+(?=\d)/, ""), fraction = (match[2] || "").replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : whole;
+}
+function withPassportFare(ride, input) {
+  const old = String(ride.ticket?.fare ?? "");
+  if (old === input) return ride;
+  const amount = normalizedPassportFare(input);
+  if (amount === null) return null;
+  if (normalizedPassportFare(old) === amount) return ride;
+  // Include the required string fields for native JSON backup readers, also on fare-only tickets.
+  return {...ride, ticket:{seatClass:"",coach:"",seat:"",attribute:"",basis:"",...ride.ticket, fare:amount, fareSource:"手填"}};
+}
+function passportFareBasis(t) {
+  if (t?.fareSource !== "手填") return t?.basis || "";
+  return [(t.fare === "" ? "手动留空" : "手填票价"), t.basis && `原计价依据：${t.basis}`].filter(Boolean).join("；");
+}
 function passengerOf(r) {
   if (r.ticket?.passengerOwner) return ["本人","非本人"].includes(r.ticket.passengerOwner)?r.ticket.passengerOwner:"待核对";
   return (["积分兑换车票","车票兑换","兑换车票"].includes(r.ticket?.pointsProject)||r.ticket?.basis?.startsWith("兑换支出绝对值 ÷ 100")||
@@ -2564,11 +2652,12 @@ function readPassportTicket(row) {
   if (ticket.passengerOwner && !["本人","非本人","待核对"].includes(ticket.passengerOwner)) ticket.passengerOwner="待核对";
   if (!ticket.passengerOwner && (ticket.pointsProject || Object.hasOwn(row,"乘车人") ||
       (Object.hasOwn(row,"核对决定") && ["归属标记","乘车人归属"].some(k=>Object.hasOwn(row,k))))) ticket.passengerOwner="待核对";
+  if (ticket.fareSource !== "手填") delete ticket.fareSource;
   for(const k of ["passengerOwner","pointsProject"]) if(!ticket[k]) delete ticket[k];
   return Object.values(ticket).some(Boolean) ? ticket : undefined;
 }
 function passportTicketLabel(t) {
-  return [t.seatClass,t.coach && `${t.coach}车`,t.seat,t.attribute,t.fare && `${t.fare} 元`,t.basis].filter(Boolean).join(" · ");
+  return [t.seatClass,t.coach && `${t.coach}车`,t.seat,t.attribute,String(t.fare ?? "") !== "" && `${t.fare} 元`,passportFareBasis(t)].filter(Boolean).join(" · ");
 }
 function passportCSVLines(rides) {
   const fields = ["date","train","from","to","departure","status","note","source"];
@@ -2582,8 +2671,13 @@ function passportTicketFill(old, fresh) {
   const norm = v=>String(v||"").normalize("NFKC").trim().replace(/^0+(?=\d)/,"");
   if (["coach","seatClass","seat"].some(k=>next[k] && fresh[k] && norm(next[k])!==norm(fresh[k]))) return;
   for (const k of ["coach","seatClass","seat","attribute"]) if (!next[k] || (k==="attribute" && next[k]==="待定")) next[k]=fresh[k] || next[k];
-  if (!next.fare && fresh.fare) { next.fare=fresh.fare; next.basis=fresh.basis; }
-  if (!next.basis && next.fare===fresh.fare) next.basis=fresh.basis;
+  if (next.fareSource !== "手填") {
+    if (String(next.fare ?? "") === "" && String(fresh.fare ?? "") !== "") {
+      next.fare=fresh.fare; next.basis=fresh.basis;
+      if (fresh.fareSource === "手填") next.fareSource="手填";
+    }
+    if (!next.basis && next.fare===fresh.fare && fresh.fareSource !== "手填") next.basis=fresh.basis;
+  }
   return Object.keys(next).some(k=>next[k] !== (old?.[k] || "")) ? next : undefined;
 }
 async function importPassportFile(event) {
