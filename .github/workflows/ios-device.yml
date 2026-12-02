@@ -5,6 +5,10 @@ on:
     paths: ['Sources/**', 'Config/**', 'Design/**', 'RailwayAtlas.xcodeproj/**', 'Mobile/VERSION', '.github/workflows/ios-device.yml']
   workflow_dispatch:
     inputs:
+      archive_only:
+        description: Build only the device archive
+        type: boolean
+        default: false
       games_only:
         description: Retest game-to-map handoff on the installed simulator app
         type: boolean
@@ -46,6 +50,8 @@ jobs:
           diff -qr "$app/world-stations" Sources/RailwayAtlas/Resources/world-stations
           cmp "$app/RailGames/native.html" Sources/RailwayAtlas/Resources/RailGames/native.html
           cmp "$app/rail-games.js" Web/rail-games.js
+          cmp "$app/RailSpecimenTrain-Regular.ttf" Sources/RailwayAtlas/Resources/RailSpecimenTrain-Regular.ttf
+          cmp "$app/specimen-editor.json" Sources/RailwayAtlas/Resources/specimen-editor.json
           cmp "$app/games/outlines.json" Web/games/outlines.json
           cmp "$app/station-directory/national.js" Web/station-directory/national.js
           diff -qr "$app/station-directory/paths" Web/station-directory/paths
@@ -62,6 +68,7 @@ jobs:
           compression-level: 0
           if-no-files-found: error
   simulator:
+    if: ${{ !inputs.archive_only }}
     runs-on: macos-26
     timeout-minutes: 45
     steps:

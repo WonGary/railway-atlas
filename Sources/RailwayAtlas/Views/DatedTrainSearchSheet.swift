@@ -32,6 +32,7 @@ struct DatedTrainSearchSheet: View {
     @State private var section: PassportSectionRequest?
     @State private var didAppear = false
     private let autoSearch: Bool
+    private static let hasBundledCalendar = Bundle.main.url(forResource: "public-passenger-calendar", withExtension: "sqlite") != nil
 
     init(seed: TrainSearchSeed) {
         _train = State(initialValue: seed.train)
@@ -64,6 +65,10 @@ struct DatedTrainSearchSheet: View {
             Divider()
             if busy { ProgressView("正在查本机时刻库…").controlSize(.small) }
             if let message { Text(message).font(.callout).foregroundStyle(.secondary) }
+            if !Self.hasBundledCalendar {
+                Link("查网页版历史排图（按始发日）", destination: URL(string: "https://wongary.github.io/railway-atlas/#datedTimetable")!)
+                    .font(.callout)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if let result {

@@ -1,18 +1,21 @@
 // Pass a folder containing pinned source JSONs. All passenger fields here are fictional.
 const {withBrowser}=require("./check-history-network.cjs"), assert=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path"),zlib=require("node:zlib");
+const typeOnly=process.argv.includes("--type-only");
 const src=process.env.ATLAS_SNAPSHOT_FIXTURES, output=process.env.ATLAS_CARD_QA;
-if(!src)throw Error("Set ATLAS_SNAPSHOT_FIXTURES to the verified inputs folder.");
+if(!src && !typeOnly)throw Error("Set ATLAS_SNAPSHOT_FIXTURES to the verified inputs folder.");
 withBrowser(async({browser,url})=>{
   const context=await browser.newContext({serviceWorkers:"block",viewport:{width:1300,height:960}}),page=await context.newPage();
   const crashes=[];page.on("pageerror",e=>crashes.push(e.message));
   const id=x=>page.locator("#"+x);
   try{
-    if(!process.env.ATLAS_LIVE_CALENDAR)await page.route("https://raw.githubusercontent.com/gpx0214/gpx0214.github.io/**/js/*.csv*",route=>{
+    if(!typeOnly && !process.env.ATLAS_LIVE_CALENDAR)await page.route("https://raw.githubusercontent.com/gpx0214/gpx0214.github.io/**/js/*.csv*",route=>{
       const name=path.basename(new URL(route.request().url()).pathname);
       return route.fulfill({body:zlib.gunzipSync(fs.readFileSync(path.join(src,"calendar-inputs",name+".gz"))),
         headers:{"access-control-allow-origin":"*","content-type":"text/csv; charset=utf-8"}});
     });
+    const fontURL=new URL("fonts/RailSpecimenTrain-Regular.ttf",url);
+    const trainResponse=page.waitForResponse(res=>new URL(res.url()).pathname===fontURL.pathname && res.ok());
     await page.goto(url.split("#")[0]+"#datedTimetable",{waitUntil:"domcontentloaded"});
     await id("datedTimetableNumber").waitFor({state:"visible"});
     assert.ok(await id("datedTimetable").evaluate(el=>el.open));
@@ -20,6 +23,9 @@ withBrowser(async({browser,url})=>{
     await page.evaluate(()=>{setWorkspaceOpen(true);setWorkspaceView("experiences");setExperiencePage("postcard");});
     await id("postcardStyle").selectOption("stock-receipt");
     await page.evaluate(()=>PaperTicket.readyFonts());
+    const trainBytes=await (await trainResponse).body();
+    assert.equal(require("node:crypto").createHash("sha256").update(trainBytes).digest("hex"),"0af21a55ff001d0f9f67392b2a6e67fd8f59b04c541426e848410e294c83a24b");
+    assert.ok(await page.evaluate(()=>[...document.fonts].some(f=>f.family.replace(/["']/g,"")==="RailSpecimenTrain"&&f.status==="loaded")));
     const picture=await page.evaluate(()=>{
       for (const [key,val] of Object.entries({From:"甲东",To:"乙南",Train:"G4508",Date:"2026-01-30",Price:"98.5",Departure:"08:38",Gate:"5B",Issuer:"纪念样张"}))
         document.getElementById("postcard"+key).value=val;
@@ -39,7 +45,10 @@ withBrowser(async({browser,url})=>{
     assert.ok(picture.calls.some(([s,f])=>s==="检票：5B"&&!f.includes("RailSpecimen")));
     assert.ok(picture.calls.some(([s,f])=>s.includes("12306")&&!f.includes("RailSpecimen")));
     assert.ok(picture.calls.map(([s])=>s).join("").includes("Jiadong"));
+    assert.ok(picture.calls.map(([s])=>s).join("").includes("017a"));
+    assert.ok(picture.calls.map(([s])=>s).join("").includes("98.5"));
     if(output)fs.writeFileSync(path.join(output,"web-G4508.png"),Buffer.from(picture.png,"base64"));
+    if(typeOnly){assert.deepEqual(crashes,[]);console.log("PASS: G4508, 08:38, 017a, 98.5 and ¥; train font bytes match 0.5.1.");return;}
     await page.evaluate(()=>fillPostcard({train:"G4508",date:"2026-01-30",from:"甲",to:"乙",departure:""},null));
     assert.equal(await id("postcardGate").inputValue(),"");assert.equal(await id("postcardDeparture").inputValue(),"");
     await page.evaluate(()=>{setExperiencePage("passport");document.getElementById("datedTimetable").open=true;});
