@@ -772,3 +772,7 @@ input, select, textarea { font-size:var(--fs-input); padding:7px 9px; }
 .footprint-bar button { flex:none; padding:4px 10px; border:1px solid rgba(255,255,255,.25); border-radius:999px; background:transparent; color:inherit; cursor:pointer; }
 .footprint-bar button:hover { background:rgba(255,255,255,.12); }
 .footprint-bar:has(~ .line-focus-bar:not([hidden])) { top:calc(56px + var(--bar-height)); }
+/* 护照工具栏：标签与选择框同一行 */
+.passport-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.passport-toolbar label { display:flex; align-items:center; gap:6px; white-space:nowrap; }
+.passport-toolbar label select { width:auto; }

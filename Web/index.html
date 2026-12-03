@@ -129,7 +129,7 @@
           <section class="experience-page" data-experience-page="passport">
             <div id="androidTicketScan" hidden><button id="scanPhoto">拍摄纸票</button> <button id="scanAlbum">从照片还原票面</button></div>
             <div id="passportSummary" class="passport-summary"></div>
-            <details id="footprintPanel">
+            <details id="footprintPanel" class="field-group">
               <summary>足迹地图与护照章</summary>
               <label>查看记录<select id="footprintKind"><option value="travelled">实际乘坐</option><option value="simulated">模拟旅行</option><option value="browsed">浏览过的区间</option></select></label>
               <div class="footprint-head"><p id="footprintStats" class="panel-note" role="status"></p><button id="footprintOnMap" class="text-button" type="button" disabled>在地图上看</button></div>
@@ -169,7 +169,7 @@
                   <a href="https://github.com/WonGary/railway-atlas/tree/main/BrowserExtensions/12306-points" target="_blank" rel="noopener noreferrer">安装和使用说明</a></p>
               </details>
             </details>
-            <details id="datedTimetable">
+            <details id="datedTimetable" class="field-group">
               <summary>按日期查历史车次</summary>
               <form id="datedTimetableForm">
                 <div class="two-fields"><label>始发日期<input id="datedTimetableDay" type="date" required></label>
@@ -201,7 +201,7 @@
               <label>票价<input id="passportBulkFare" type="text" inputmode="decimal" placeholder="留空不改"></label>
               <button id="passportApplyBulk" class="primary-button" type="button">应用到所选</button>
             </div>
-            <label><input id="passportMissingFare" type="checkbox">只看缺票价</label>
+            <label class="toggle-row"><input id="passportMissingFare" type="checkbox">只看缺票价</label>
             <div id="passportList" class="record-list"></div>
             <dialog id="passportFareDialog" class="station-dialog" aria-labelledby="passportFareTitle">
               <form id="passportFareForm" class="dialog-content local-form">
