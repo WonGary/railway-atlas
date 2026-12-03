@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "source": [
+    {
+      "title": "澎湃新闻 2015 年转述上海铁路警方的纸票编码说明",
+      "url": "https://www.thepaper.cn/newsDetail_forward_1296312",
+      "retrievedOn": "2026-12-03"
+    },
+    {
+      "title": "火车票编号说明（转载，与上条一致）",
+      "url": "https://www.mzwu.com/article.php?id=1884",
+      "retrievedOn": "2026-12-03"
+    }
+  ],
+  "note": "两份来源只给出编号区段，未公布具体取值。生成时只在区段内取值，不代表真实车站使用的代码。",
+  "saleMethod": {
+    "position": "6-7",
+    "ranges": [
+      {"from": 0, "to": 9, "label": "车站发售", "useForGenerated": true, "weight": 6},
+      {"from": 10, "to": 19, "label": "预约预订", "useForGenerated": true, "weight": 1},
+      {"from": 20, "to": 29, "label": "代售", "useForGenerated": "agency", "weight": 2},
+      {"from": 30, "to": 39, "label": "自动售票", "useForGenerated": true, "weight": 3},
+      {"from": 40, "to": 49, "label": "备用", "useForGenerated": false},
+      {"from": 90, "to": 98, "label": "管理", "useForGenerated": false},
+      {"from": 99, "to": 99, "label": "技术维护", "useForGenerated": false}
+    ]
+  },
+  "window": {
+    "position": "8-10",
+    "ranges": [
+      {"from": 1, "to": 200, "label": "售票、退票、预约预订窗口", "useForGenerated": true},
+      {"from": 201, "to": 255, "label": "管理窗口", "useForGenerated": false}
+    ],
+    "agencyNote": "售票方式为 20–29 时，窗口码通常为代售点编号。"
+  }
+}

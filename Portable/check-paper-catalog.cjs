@@ -21,6 +21,7 @@ withBrowser(async ({browser,url}) => {
     await page.evaluate(()=>{setWorkspaceOpen(true);setWorkspaceView("experiences");setExperiencePage("postcard");});
     for (const [key,val] of Object.entries({From:"陇南",To:"广元",Train:"D174",Date:"2025-09-17",Price:"77.70"}))
       await id("postcard"+key).fill(val);
+    await page.evaluate(()=>{document.querySelector(".serial-parts").open=true;});
   }
   async function search(term,expected) {
     await id("ticketSeatSearch").fill(term);
@@ -136,11 +137,14 @@ withBrowser(async ({browser,url}) => {
     assert.ok((await id("postcardBottomNo").inputValue()).endsWith("ABC123456789"));
     await id("paperSuffix").selectOption("tail");
     await id("postcardTicketNo").fill("A000007");
+    await page.evaluate(()=>{document.querySelector(".serial-parts").open=true;});
+    assert.match(await id("paperMiddleCode").inputValue(),/^(0[0-9]|1[0-9]|3[0-9])(0(0[1-9]|[1-9][0-9])|1[0-9]{2}|200)$/);
+    await id("paperMiddleCode").fill("00010");
     await id("paperPrintStation").fill("北京西站");
     await page.waitForFunction(() => document.getElementById("paperStationPrefix").value==="21152");
     await id("paperPrintStation").fill("杭州东");
-    await page.waitForFunction(() => document.getElementById("paperStationHint").textContent.includes("32001"));
-    assert.equal(await id("postcardBottomNo").inputValue(),"");
+    await page.waitForFunction(() => document.getElementById("paperStationHint").textContent.includes("2 个站码"));
+    assert.ok((await id("postcardBottomNo").inputValue()).startsWith("3200100010"));
     await id("paperPrintStation").fill("测试未知站");
     await page.waitForFunction(() => document.getElementById("paperStationHint").textContent.includes("未收录"));
     await id("paperStationPrefix").fill("12345");

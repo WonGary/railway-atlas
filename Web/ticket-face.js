@@ -26,6 +26,10 @@
     select.replaceChildren(...values.map(value => new Option(value,value)),new Option("其他（手填）","__other"));
     if (values.includes(previous) || previous === "__other") select.value = previous;
   }
+  function updateSaleNote() {
+    const note = element("paperSaleNote");
+    if (note) note.textContent = globalThis.TicketSaleCode?.describe(rawField("paperMiddleCode")) || "";
+  }
   function syncNumbers() {
     const bottom = element("postcardBottomNo"), top = element("postcardTicketNo").value.trim();
     bottom.readOnly = element("linkTicketNumbers").checked;
@@ -47,14 +51,29 @@
   }
   function setupEditor(redraw) {
     const printStation = element("paperPrintStation"), prefix = element("paperStationPrefix");
-    const stationHint = element("paperStationHint");
+    const stationHint = element("paperStationHint"), middle = element("paperMiddleCode");
+    const choiceKey = "railway-atlas-print-station-choice";
     let stationIndex, lookupRevision = 0;
+    const remembered = () => { try { return JSON.parse(localStorage.getItem(choiceKey) || "{}"); } catch { return {}; } };
+    function showChoices(name, codes) {
+      const picker = element("paperStationChoice");
+      if (!picker) return;
+      picker.hidden = codes.length < 2;
+      picker.replaceChildren(...codes.map(code => new Option(code, code)));
+      if (codes.length > 1) picker.value = prefix.value;
+      picker.onchange = () => {
+        prefix.value = picker.value;
+        try { const saved = remembered(); saved[name] = picker.value; localStorage.setItem(choiceKey, JSON.stringify(saved)); } catch {}
+        syncNumbers(); redraw();
+      };
+    }
     async function applyPrintStation() {
       const revision = ++lookupRevision;
       const name = officeStem(printStation.value);
       element("postcardIssuer").placeholder = officeLabel(printStation.value) || "默认随出票站，可自填";
       prefix.value = name ? "" : "00000";
       stationHint.textContent = "";
+      showChoices(name, []);
       syncNumbers(); redraw();
       if (!name) return;
       try {
@@ -66,20 +85,47 @@
         if (revision !== lookupRevision) return;
         const codes = Object.hasOwn(index, name) ? index[name] : [];
         if (codes.length === 1) prefix.value = codes[0];
-        else stationHint.textContent = codes.length
-          ? `同名或历史站码有 ${codes.join("、")}，请对照原票填写。` : "站码库未收录，请对照原票填写五位站码。";
+        else if (codes.length) {
+          const saved = remembered()[name];
+          prefix.value = codes.includes(saved) ? saved : codes[0];
+          stationHint.textContent = `此站名有 ${codes.length} 个站码，可改选。`;
+          showChoices(name, codes);
+        } else stationHint.textContent = "站码库未收录，请对照原票填写五位站码。";
       } catch {
         if (revision !== lookupRevision) return;
         stationHint.textContent = "站码库未能打开，可手填五位站码。";
       }
       syncNumbers(); redraw();
     }
-    printStation.addEventListener("input", applyPrintStation);
+    printStation.addEventListener("input", () => { printStation.dataset.manual = "1"; void applyPrintStation(); });
     prefix.addEventListener("input", () => { ++lookupRevision; stationHint.textContent = ""; });
+    middle.addEventListener("input", () => { middle.dataset.manual = "1"; updateSaleNote(); });
     element("paperUseOrigin").onclick = () => {
+      delete printStation.dataset.manual;
       printStation.value = rawField("postcardFrom");
       void applyPrintStation();
     };
+    element("paperRerollSale")?.addEventListener("click", () => {
+      delete middle.dataset.manual;
+      middle.value = TicketSaleCode.generate(`${Date.now()}|${Math.random()}`, {agency: rawField("postcardIssuer").includes("代售")});
+      updateSaleNote(); syncNumbers(); redraw();
+    });
+    // Departure station acts as issuing office and the ride fixes digits 6–10, until the user types their own.
+    const followRide = () => {
+      if (!printStation.dataset.manual && printStation.value !== rawField("postcardFrom")) {
+        printStation.value = rawField("postcardFrom");
+        void applyPrintStation();
+      }
+      if (!middle.dataset.manual) {
+        const seed = ["postcardFrom","postcardTo","postcardDate","postcardTrain"].map(id => rawField(id)).join("|");
+        middle.value = TicketSaleCode.generate(seed, {agency: rawField("postcardIssuer").includes("代售")});
+        updateSaleNote(); syncNumbers(); redraw();
+      }
+    };
+    for (const id of ["postcardFrom","postcardTo","postcardDate","postcardTrain"]) element(id)?.addEventListener("change", followRide);
+    element("postcardFrom")?.addEventListener("input", followRide);
+    globalThis.addEventListener("railway-ticket-ride", followRide);
+    followRide();
     PaperTicket.setupSeatSearch(()=>element("postcardSeatClass").dispatchEvent(new Event("change")));
     PaperTicket.setupFonts(redraw);
     PaperVault.setup(redraw);
@@ -1578,6 +1624,11 @@
       }
       if (group !== "identity" && element("linkTicketNumbers")) {
         const link = element("linkTicketNumbers"), bottom = element("postcardBottomNo");
+        const middle = element("paperMiddleCode");
+        if (!onlyEmpty && middle && !middle.dataset.manual && globalThis.TicketSaleCode) {
+          middle.value = TicketSaleCode.generate(seed, {agency: rawField("postcardIssuer").includes("代售")});
+          updateSaleNote();
+        }
         if (!link.checked && !onlyEmpty) {
           const previous = bottom.value;
           link.checked = true;

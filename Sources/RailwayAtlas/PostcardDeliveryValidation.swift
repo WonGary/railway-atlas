@@ -132,7 +132,15 @@ enum PostcardDeliveryValidation {
         guard ticket.serialNumber == "ATLAS-971Q001002" else { throw DataError.invalid("手填下票号被覆盖") }
         ticket.linkNumbers(true)
         ticket.setPrintStation("陇南站"); ticket.issueDate = "2026-10-15"
+        guard ticket.printStationCode == "45231", let method = Int(ticket.middleCode.prefix(2)), let window = Int(ticket.middleCode.suffix(3)),
+              [0...9, 10...19, 30...39].contains(where: { $0.contains(method) }), (1...200).contains(window),
+              ticket.serialNumber == "45231" + ticket.middleCode + "1015A000007" else { throw DataError.invalid("售票方式或窗口码超出公开区段") }
+        ticket.middleCode = "00010"; ticket.middleCodeEdited = true
         guard ticket.serialNumber == "45231000101015A000007" else { throw DataError.invalid("下票号各段或末七位错误") }
+        let rideCode = RailwayPostcardTicket.forJourney(journey).middleCode
+        guard rideCode == RailwayPostcardTicket.forJourney(journey).middleCode,
+              rideCode == TicketSaleCode.generate(seed: TicketSaleCode.seed(origin: journey.from, destination: journey.to, date: journey.date, train: journey.train)),
+              RailwayPostcardTicket.forJourney(journey).printStationCode == "45231" else { throw DataError.invalid("同一行程的出票站或售票码不稳定") }
         ticket.selectClass("硬卧"); ticket.seatNumber = "03下铺"; ticket.coachNumber = "07"
         ticket.passengerName = "样张旅客"; ticket.identityNumber = "RA99123456780027"
         ticket.checkNumber = "7、8"; ticket.marks = ["惠","学"]; ticket.customMark = ""; ticket.fare = "68.50"
@@ -179,8 +187,9 @@ enum PostcardDeliveryValidation {
         sample.setPrintStation("北京西")
         guard sample.printStationCode == "21152" else { throw DataError.invalid("异地打印站取码错误") }
         sample.setPrintStation("杭州东")
-        guard sample.printStationCode.isEmpty, sample.printStationHint.contains("32001") else {
-            throw DataError.invalid("同名站带入了未经确认的代码")
+        guard sample.printStationChoices == ["32001","90041"], sample.printStationChoices.contains(sample.printStationCode),
+              sample.printStationHint.contains("2 个站码") else {
+            throw DataError.invalid("同名多码站未给出候选或选码超出候选")
         }
         sample.setPrintStation("测试未知站")
         guard sample.printStationCode.isEmpty else { throw DataError.invalid("缺失站码未清空") }
@@ -201,6 +210,10 @@ enum PostcardDeliveryValidation {
         guard sample.serialNumber.hasSuffix("AB123456789") else { throw DataError.invalid("完整上票号未联动") }
         sample.ticketNumber="17";sample.fullSuffix=false
         guard sample.serialNumber.hasSuffix("17") else { throw DataError.invalid("短票号未联动") }
+        guard sample.middleCode == TicketSaleCode.generate(seed: TicketSaleCode.seed(origin: journey.from, destination: journey.to,
+                                                                                    date: journey.date, train: journey.train))
+        else { throw DataError.invalid("行程未决定售票方式与窗口码") }
+        sample.middleCode="00010";sample.middleCodeEdited=true
         sample.printStationCode="12345";sample.issueDate="2026-10-15";sample.ticketNumber="A000007"
         guard sample.serialNumber=="12345000101015A000007" else { throw DataError.invalid("发售日期和乘车日期未区分") }
         sample.dateCode="1101"
@@ -293,7 +306,7 @@ enum PostcardDeliveryValidation {
         t.passengerName="";t.named=false
         guard t.withDefaultPassenger(identity).identityNumber.isEmpty else { throw DataError.invalid("非实名票读取默认乘客") }
         t.named=true;t.selectKind(.ride)
-        guard t.withDefaultPassenger(identity).identityNumber.isEmpty else { throw DataError.invalid("乘车票读取默认乘客") }
+        guard t.withDefaultPassenger(identity).shownPassenger=="合成甲" else { throw DataError.invalid("实名乘车票未读取本人资料") }
         t.document="JM";t.date="2025-03-04";t.issueDate="2025-03-03";t.ticketNumber="TEST1234567"
         guard t.printedDocument(blue:true)=="JM" else { throw DataError.invalid("无发售处的蓝票遗漏 JM") }
         t.setPrintStation("上海自售")

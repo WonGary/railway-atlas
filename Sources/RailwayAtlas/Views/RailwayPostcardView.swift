@@ -96,7 +96,7 @@ struct RailwayPostcardTicket: Equatable, Sendable {
         if document == "HZ" { return "HZ" + region.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(3) }
         return document == "JM" ? "JM" : ""
     }
-    var acceptsDefaultPassenger: Bool { named && kind == .receipt && passengerName.isEmpty && identityNumber.isEmpty }
+    var acceptsDefaultPassenger: Bool { named && passengerName.isEmpty && identityNumber.isEmpty }
     func withDefaultPassenger(_ profile: TicketPassengerIdentity?) -> Self {
         guard acceptsDefaultPassenger, let profile else { return self }
         var copy = self
@@ -149,6 +149,12 @@ struct RailwayPostcardTicket: Equatable, Sendable {
     var printStationName = ""
     var printStationCode = "00000"
     var printStationHint = ""
+    /// Candidate codes when one station name carries several TMIS codes.
+    var printStationChoices: [String] = []
+    /// The print station follows the departure station until the user types another one.
+    var printStationFollowsOrigin = true
+    /// Remembered choice per station name for names with several codes.
+    static let printCodeChoiceKey = "railway-atlas-print-station-choice"
 
     static func officeStem(_ raw: String) -> String {
         var name = raw.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -168,18 +174,48 @@ struct RailwayPostcardTicket: Equatable, Sendable {
     func printedDocument(blue: Bool) -> String {
         blue && document == "JM" && printedIssuer.hasSuffix("售") ? "" : documentLabel
     }
-    mutating func setPrintStation(_ value: String) {
+    mutating func setPrintStation(_ value: String, followsOrigin: Bool = false) {
         printStationName = value
+        printStationFollowsOrigin = followsOrigin
         let name = Self.officeStem(value)
         printStationHint = ""
+        printStationChoices = []
         guard !name.isEmpty else { printStationCode = "00000"; return }
         let codes = PaperCatalog.printStationCodes[name] ?? []
         if codes.count == 1 { printStationCode = codes[0]; return }
-        printStationCode = ""
-        printStationHint = codes.isEmpty ? "站码库未收录，请对照原票填写五位站码。"
-            : "同名或历史站码有 \(codes.joined(separator: "、"))，请对照原票填写。"
+        if codes.isEmpty {
+            printStationCode = ""
+            printStationHint = "站码库未收录，请对照原票填写五位站码。"
+            return
+        }
+        printStationChoices = codes
+        let remembered = (UserDefaults.standard.dictionary(forKey: Self.printCodeChoiceKey) as? [String: String])?[name]
+        printStationCode = remembered.flatMap { codes.contains($0) ? $0 : nil } ?? codes[0]
+        printStationHint = "此站名有 \(codes.count) 个站码，可在右侧改选。"
+    }
+    mutating func choosePrintStationCode(_ code: String) {
+        printStationCode = code
+        let name = Self.officeStem(printStationName)
+        guard printStationChoices.contains(code), !name.isEmpty else { return }
+        var saved = UserDefaults.standard.dictionary(forKey: Self.printCodeChoiceKey) as? [String: String] ?? [:]
+        saved[name] = code
+        UserDefaults.standard.set(saved, forKey: Self.printCodeChoiceKey)
+    }
+    /// Departure station as issuing office, unless the user has typed another office.
+    mutating func followOrigin(_ origin: String) {
+        guard printStationFollowsOrigin else { return }
+        let trimmed = origin.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed != printStationName else { return }
+        setPrintStation(trimmed, followsOrigin: true)
     }
     var middleCode = "00010"
+    /// True once the user edits digits 6–10; generated codes never overwrite it.
+    var middleCodeEdited = false
+    /// Sale method and window that stay fixed for one ride (see TicketSaleCode).
+    mutating func assignSaleCode(seed: String) {
+        guard !middleCodeEdited else { return }
+        middleCode = TicketSaleCode.generate(seed: seed, agency: issuer.contains("代售"))
+    }
     var issueDate = ""
     var dateCode = ""
     var fullSuffix = false
@@ -246,6 +282,10 @@ struct RailwayPostcardTicket: Equatable, Sendable {
 
     mutating func randomizeNumbers() {
         ticketNumber = "R\(String(format: "%06d", Int.random(in: 0...999_999)))"
+        if !middleCodeEdited {
+            middleCode = TicketSaleCode.generate(seed: "\(ticketNumber)|\(Int.random(in: 0...Int(Int32.max)))",
+                                                 agency: issuer.contains("代售"))
+        }
         if !linksNumbers && !generatedSerial.isEmpty { manualSerial = generatedSerial }
     }
 
@@ -262,6 +302,9 @@ struct RailwayPostcardTicket: Equatable, Sendable {
         value.originLatin = TicketText.stationLatin(for: journey.from)
         value.destinationLatin = TicketText.stationLatin(for: journey.to)
         value.applyPassport(journey.ticket)
+        value.followOrigin(journey.from)
+        value.assignSaleCode(seed: TicketSaleCode.seed(origin: journey.from, destination: journey.to,
+                                                       date: journey.date, train: journey.train))
         return value
     }
     mutating func applyPassport(_ t: PassportTicket?) {
@@ -439,7 +482,7 @@ struct RailwayPostcardView: View {
     @State private var localPassenger: TicketPassengerIdentity?
     @State private var passengerNotice: String?
     private var canUsePassenger: Bool {
-        useLocalPassenger && style == .stockReceipt && ticket.acceptsDefaultPassenger
+        useLocalPassenger && ticket.acceptsDefaultPassenger
     }
     private var printedTicket: RailwayPostcardTicket {
         ticket.withDefaultPassenger(canUsePassenger ? localPassenger : nil)
@@ -626,13 +669,9 @@ struct RailwayPostcardView: View {
                 .font(.subheadline)
 
                 PostcardTicketEditor(ticket: $ticket, origin: journey.from, showUsage: style.usesTicketStock, redStock: style == .stockRed)
-                if canUsePassenger {
-                    if let passengerNotice { Text(passengerNotice).font(.caption).foregroundStyle(.secondary) }
-                    else if localPassenger != nil && ticket.passengerName.isEmpty && ticket.identityNumber.isEmpty {
-                        Text("本张使用密码本的乘车人。手填姓名或证件号即可覆盖；关闭「实名票」可留空。")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
+                PostcardIdentityRow(enabled: $useLocalPassenger, profile: localPassenger, notice: passengerNotice,
+                                    overridden: !ticket.passengerName.isEmpty || !ticket.identityNumber.isEmpty,
+                                    named: ticket.named)
                 if style.usesTicketStock {
                     DisclosureGroup("关于历史纸票") {
                         Text("自 2025 年 10 月 1 日起，境内铁路客运普遍使用电子发票。当时，跨境车票、应急纸质车票及通过铁路客票系统以外渠道办理的非实名制车票沿用原报销凭证。这里可按任意乘车日期制作旅程收藏。[铁路公告](https://www.12306.cn/mormhweb/zxdt/202410/t20241023_43048.html)")
@@ -677,7 +716,7 @@ struct RailwayPostcardView: View {
             guard canUsePassenger else { return }
             do {
                 localPassenger = try TicketPassengerVault.current.readForReceipt()
-                if localPassenger == nil { passengerNotice = "密码本为空，可在设置的「界面」页保存乘车人。" }
+                if localPassenger == nil { passengerNotice = "还没有保存本人信息。" }
             } catch { passengerNotice = error.localizedDescription }
         }
         .onChange(of: journey.from) { _, _ in
@@ -775,6 +814,9 @@ struct RailwayPostcardView: View {
         ticket.route = RailwayPostcardTicket.routeText(from: journey.from, to: journey.to)
         ticket.originLatin = TicketText.stationLatin(for: journey.from)
         ticket.destinationLatin = TicketText.stationLatin(for: journey.to)
+        ticket.followOrigin(journey.from)
+        ticket.assignSaleCode(seed: TicketSaleCode.seed(origin: journey.from, destination: journey.to,
+                                                        date: journey.date, train: journey.train))
     }
 
     private var postcardName: String {
@@ -969,23 +1011,66 @@ struct PostcardTicketEditor: View {
             if ticket.linksNumbers {
                 Toggle("使用完整上票号作为后缀",isOn:$ticket.fullSuffix)
                 DisclosureGroup("下票号组成") {
-                    TextField("购票／出票站（以实际打印站查码）", text: Binding(get: { ticket.printStationName },
-                        set: { ticket.setPrintStation($0) }))
-                    Button("使用乘车出发站") { ticket.setPrintStation(origin) }
-                        .disabled(origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    TextField("打印站代码（前五位）", text: Binding(get: { ticket.printStationCode },
-                        set: { ticket.printStationCode = $0; ticket.printStationHint = "" }))
-                    if !ticket.printStationHint.isEmpty {
-                        Text(ticket.printStationHint).font(.caption).foregroundStyle(.secondary)
+                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                        GridRow {
+                            Text("出票站").foregroundStyle(.secondary)
+                            HStack(spacing: 6) {
+                                TextField("默认为出发站", text: Binding(get: { ticket.printStationName },
+                                    set: { ticket.setPrintStation($0) }))
+                                if !ticket.printStationFollowsOrigin {
+                                    Button("随出发站", systemImage: "arrow.uturn.backward") { ticket.setPrintStation(origin, followsOrigin: true) }
+                                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                                        .disabled(origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                        .help("恢复使用乘车出发站")
+                                }
+                            }
+                        }
+                        GridRow {
+                            Text("1–5 站码").foregroundStyle(.secondary)
+                            HStack(spacing: 6) {
+                                TextField("五位", text: Binding(get: { ticket.printStationCode },
+                                    set: { ticket.printStationCode = $0; ticket.printStationHint = "" }))
+                                    .frame(maxWidth: 90)
+                                if ticket.printStationChoices.count > 1 {
+                                    Picker("站码", selection: Binding(get: { ticket.printStationCode },
+                                        set: { ticket.choosePrintStationCode($0) })) {
+                                        ForEach(ticket.printStationChoices, id: \.self) { Text($0).tag($0) }
+                                    }.labelsHidden().fixedSize()
+                                }
+                            }
+                        }
+                        GridRow {
+                            Text("6–10 售票").foregroundStyle(.secondary)
+                            HStack(spacing: 6) {
+                                TextField("五位", text: Binding(get: { ticket.middleCode },
+                                    set: { ticket.middleCode = $0; ticket.middleCodeEdited = true }))
+                                    .frame(maxWidth: 90)
+                                Text(TicketSaleCode.describe(ticket.middleCode)).foregroundStyle(.secondary)
+                                Button("重新随机", systemImage: "dice") {
+                                    ticket.middleCodeEdited = false
+                                    ticket.middleCode = TicketSaleCode.generate(seed: UUID().uuidString, agency: ticket.issuer.contains("代售"))
+                                }.labelStyle(.iconOnly).buttonStyle(.borderless).help("在公开编号区段内重新随机")
+                            }
+                        }
+                        GridRow {
+                            Text("11–14 日期").foregroundStyle(.secondary)
+                            HStack(spacing: 6) {
+                                TextField("发售日 YYYY-MM-DD", text: $ticket.issueDate)
+                                TextField("或原票 MMDD", text: $ticket.dateCode).frame(maxWidth: 110)
+                            }
+                        }
                     }
-                    TextField("售票方式（2 位）＋窗口编号（3 位）",text:$ticket.middleCode)
-                    TextField("发售日期 YYYY-MM-DD（留空采用票面日期）",text:$ticket.issueDate)
-                    TextField("原票财收结账月日（四位，可覆盖发售日期）",text:$ticket.dateCode)
-                    Text("前五位按实际出票站查码；00000 表示未选站。按 2015 年上海铁路警方的纸票说明，第 6–7 位为售票方式，第 8–10 位为窗口编号；00010 是本工具默认值。第 11–14 位为财收结账月日，可能与购票日不同。未填原码时用发售月日，两者都没填时用乘车月日。")
-                        .font(.caption).foregroundStyle(.secondary)
-                    if let message = ticket.serialValidationMessage {
-                        Text(message).font(.caption).foregroundStyle(.red)
+                    HStack(spacing: 6) {
+                        if !ticket.printStationHint.isEmpty {
+                            Text(ticket.printStationHint).foregroundStyle(.secondary)
+                        }
+                        if let message = ticket.serialValidationMessage {
+                            Text(message).foregroundStyle(.red)
+                        }
+                        Spacer()
+                        HelpBubble(text: "前五位按出票站查站码（Wikidata TMIS，CC0）；同名多码时可改选，选择会记住。第 6–7 位为售票方式，第 8–10 位为窗口号：据 2015 年上海铁路警方的说明，00–09 车站发售、10–19 预约预订、20–29 代售、30–39 自动售票，窗口 001–200 为售票窗口。来源只公布区段，本工具在这些区段内随机，同一行程保持不变。第 11–14 位为财收结账月日，未填时用发售日，再无则用乘车日。")
                     }
+                    .font(.caption)
                 }
             }
             if showUsage {

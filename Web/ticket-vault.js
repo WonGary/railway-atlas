@@ -56,7 +56,7 @@
             const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv},derived,unpack(e.c));
             const profile=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(plain));
             if(!valid(profile) || epoch!==generation || localStorage.getItem(key)!==raw) throw Error();
-            unlocked=profile;clear();tell(enabled?"已解锁。实名报销凭证将使用此资料。":"已解锁。可开启「用于实名报销凭证」。");
+            unlocked=profile;clear();tell(enabled?"已解锁。实名票将自动填入此资料。":"已解锁。可开启「自动填入实名票」。");
           } catch { unlocked=undefined; pass.value=""; throw Error("未解锁：口令不符、资料有变或密文已损坏。"); }
         }
       } catch(e) { tell(e instanceof DOMException ? "无法使用本机存储或加密服务，未写入明文。" : e.message); }
@@ -83,10 +83,19 @@
     });
   }
   function forReceipt() {
-    if(!enabled || !unlocked || by("postcardStyle")?.value!=="stock-receipt" ||
-      by("paperKind")?.value!=="报销凭证" || !by("paperNamed")?.checked ||
+    if(!enabled || !unlocked || !by("paperNamed")?.checked ||
       by("postcardPassenger")?.value.trim() || by("postcardIdNo")?.value.trim())return;
     return {name:unlocked.name,masked:PaperTicket.mask(unlocked.number,unlocked.document),document:unlocked.document};
   }
-  globalThis.PaperVault=Object.freeze({setup,forReceipt});
+  /// One-line state for the postcard editor: what the ticket will print, without the full number.
+  function summary() {
+    let stored=false; try { stored=!!localStorage.getItem(key); } catch {}
+    if(!by("paperNamed")?.checked) return {state:"off",text:"非实名票不印乘车人"};
+    if(!stored) return {state:"empty",text:"还没有保存本人信息"};
+    if(!enabled) return {state:"disabled",text:"未使用"};
+    if(by("postcardPassenger")?.value.trim() || by("postcardIdNo")?.value.trim()) return {state:"manual",text:"本张已手填，手填优先"};
+    if(!unlocked) return {state:"locked",text:"已锁定，输入口令后使用"};
+    return {state:"ready",text:`${unlocked.name}　${PaperTicket.mask(unlocked.number,unlocked.document)}`};
+  }
+  globalThis.PaperVault=Object.freeze({setup,forReceipt,summary});
 })();

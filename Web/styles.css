@@ -695,3 +695,21 @@ body:has(#mapTopbar[data-ui-folded]) { --bar-height:0px; }
 #passportLedgerRows fieldset { display:grid; grid-template-columns:repeat(auto-fit,minmax(5rem,1fr)); gap:.4rem; margin:.4rem 0; }
 #passportLedgerRows input { width:100%; min-width:0; }
 #rideShareQR { display: block; max-width: min(100%, 210px); height: auto; image-rendering: pixelated; }
+/* Minimal ticket editor: identity row, serial grid and help dots (claude/minimal-ui). */
+.identity-row { display:flex; align-items:center; gap:8px; padding:8px 10px; margin-block:6px; border:1px solid var(--line); border-radius:var(--radius); font-size:12px; }
+.identity-label { color:var(--ink); font-weight:600; white-space:nowrap; }
+.identity-summary { flex:1; min-width:0; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.identity-row[data-state="ready"] .identity-summary { color:var(--ink); }
+.help-dot { display:inline-grid; place-items:center; width:16px; height:16px; margin-left:4px; border:1px solid var(--faint); border-radius:50%; color:var(--muted); font-size:10px; font-weight:600; cursor:help; vertical-align:1px; }
+.help-dot:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.serial-parts > summary { display:flex; align-items:center; gap:4px; }
+.serial-grid { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:8px 10px; align-items:center; margin-top:8px; font-size:12px; }
+.serial-grid > span:nth-child(odd) { color:var(--muted); white-space:nowrap; }
+.serial-row { display:flex; align-items:center; gap:6px; min-width:0; }
+.serial-row input { min-width:0; flex:1; }
+.serial-row input[maxlength="5"], .serial-row input[maxlength="4"] { flex:0 0 6.2em; font-variant-numeric:tabular-nums; }
+.serial-row select { flex:0 0 auto; }
+.serial-note { color:var(--muted); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.icon-text { flex:none; border:1px solid var(--line); border-radius:6px; background:transparent; color:var(--muted); padding:3px 8px; font-size:11px; cursor:pointer; }
+.icon-text:hover { color:var(--ink); border-color:var(--faint); }
+@media (pointer: coarse) { .icon-text, .identity-row .text-button { min-height:36px; } .help-dot { width:22px; height:22px; } }

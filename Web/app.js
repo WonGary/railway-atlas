@@ -2046,6 +2046,13 @@ function setupPanels() {
   $("downloadPostcard").addEventListener("click", downloadPostcard);
   $("postcardDate").value=todayLocal();
   RailwayTicketFace.setupEditor(drawPostcard);
+  $("paperIdentityManage").addEventListener("click", () => {
+    setWorkspaceView("settings");
+    const section = $("paperVaultSection");
+    section.open = true;
+    section.scrollIntoView({block: "start", behavior: "smooth"});
+    $("paperVaultPass").focus({preventScroll: true});
+  });
   $("postcardRandomize").addEventListener("click", () => {
     globalThis.RailwayTicketFace?.randomizeFields?.({ onlyEmpty: true });
     drawPostcard();
@@ -2878,7 +2885,8 @@ const postcardCollectionFields = [
   "postcardIssuer", "postcardFromLatin", "postcardToLatin", "postcardBottomNo", "postcardRoute",
   "postcardNotice", "postcardNotice2", "postcardWatermark", "postcardCaption", "postcardStyle",
   "postcardUsage", "postcardUsageOther", "paperBackText", "paperNamed", "paperKind", "paperSide",
-  "postcardSeatOther","postcardSeatClassOther","postcardCarOther"
+  "postcardSeatOther","postcardSeatClassOther","postcardCarOther",
+  "paperPrintStation","paperStationPrefix","paperMiddleCode","paperIssueDate","paperDateCode","paperSuffix","linkTicketNumbers"
 ];
 
 function postcardCollectionSnapshot() {
@@ -2895,6 +2903,11 @@ function applyPostcardCollection(item) {
     if (!element || value == null) continue;
     if (element.type === "checkbox") element.checked = Boolean(value);
     else element.value = String(value);
+  }
+  if (item?.fields?.paperMiddleCode != null) {
+    $("paperMiddleCode").dataset.manual = "1";
+    if (item.fields.paperPrintStation != null) $("paperPrintStation").dataset.manual = "1";
+    RailwayTicketFace.syncNumbers();
   }
   drawPostcard();
   void refreshPostcard();
@@ -3057,6 +3070,7 @@ function fillPostcard(journey,timetable) {
       custom.value=found ? "" : value || "";
     }
   }
+  globalThis.dispatchEvent(new Event("railway-ticket-ride"));
   RailwayTicketFace.syncNumbers();
   postcardRouteSource="auto";
   $("postcardRoute").value=routeDescription(timetable);
@@ -3110,6 +3124,11 @@ function drawPostcard() {
   $("postcardUsageCustomField").hidden = $("postcardUsage").value !== "__other";
   $("paperRegionField").hidden = !$("paperNamed").checked || $("paperDocument").value!=="HZ";
   $("postcardPassenger").disabled=$("postcardIdNo").disabled=$("paperDocument").disabled=!$("paperNamed").checked;
+  const identity = globalThis.PaperVault?.summary?.();
+  if (identity && $("paperIdentitySummary")) {
+    $("paperIdentitySummary").textContent = identity.text;
+    $("paperIdentityRow").dataset.state = identity.state;
+  }
   $("paperStripeField").hidden=style!=="stock-red" || $("paperSide").value!=="back";
   $("ticketQRNote").hidden = !style.startsWith("stock-") || $("paperSide").value==="back" || $("printRideQR").checked;
   $("downloadPostcard").disabled = !canExportPostcard();

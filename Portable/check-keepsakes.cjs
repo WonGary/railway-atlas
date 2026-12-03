@@ -31,7 +31,12 @@ async function check({browser,devices,url}, phone, folder) {
     assert.match(await page.locator("#footprintStats").textContent(),/0 条记录/);
     await page.locator("#passportList .postcard-from-record").click();
     await page.waitForFunction(()=>cardRoute?.geometryAvailable);
-    assert.equal(await page.locator("#postcardBottomNo").inputValue(),"00000000101126R000000");
+    await page.waitForFunction(()=>{
+      const f=id=>document.getElementById(id).value, ride=["postcardFrom","postcardTo","postcardDate","postcardTrain"].map(f).join("|");
+      return f("paperStationPrefix")==="45231" && f("paperPrintStation")==="陇南" &&
+        f("postcardBottomNo")==="45231"+TicketSaleCode.generate(ride)+f("postcardDate").slice(5).replace("-","")+"R000000";
+    });
+    assert.match(await page.locator("#paperMiddleCode").inputValue(),/^(0\d|1\d|3\d)(00[1-9]|0[1-9]\d|1\d\d|200)$/);
     await page.locator("#postcardStyle").selectOption("stock-receipt");
     const read = id => page.locator("#"+id).inputValue();
     const usage = page.getByLabel("票面用语", {exact:true});
@@ -69,6 +74,8 @@ async function check({browser,devices,url}, phone, folder) {
     await page.locator("#postcardBottomNo").fill("ATLAS-971X123456");
     await page.locator("#linkTicketNumbers").check();
     await page.locator("#postcardTicketNo").fill("A000007");
+    await page.evaluate(()=>{document.querySelector(".serial-parts").open=true;});
+    await page.locator("#paperMiddleCode").fill("00010");
     await page.locator("#paperUseOrigin").click();
     await page.waitForFunction(() => document.getElementById("paperStationPrefix").value==="45231");
     await page.locator("#paperIssueDate").fill("2026-10-15");

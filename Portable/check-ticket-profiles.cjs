@@ -25,7 +25,7 @@ withBrowser(async({browser,url})=>{
     assert(!(await page.evaluate(()=>JSON.stringify(localStorage))).match(/合成甲|TEST.PASSPORT|synthetic-local-only-password/));
     await set("postcardPassenger","自填");assert(!(await receipt()).includes("TESTPASSPORT"));
     await set("postcardPassenger","");await click("paperNamed");assert(!(await receipt()).includes("合成甲"));
-    await click("paperNamed");await set("postcardStyle","stock-red","change");assert(!(await receipt()).includes("合成甲"));
+    await click("paperNamed");await set("postcardStyle","stock-red","change");assert((await receipt()).includes("合成甲"));
     await page.reload({waitUntil:"domcontentloaded"});await ready();await initFields();
     assert(!(await receipt()).includes("合成甲"));await set("paperVaultPass","wrong-test-password");await click("paperVaultUnlock");
     await page.waitForFunction(()=>document.querySelector("#paperVaultStatus").textContent.startsWith("未解锁"));
@@ -35,10 +35,14 @@ withBrowser(async({browser,url})=>{
     await click("paperVaultSave");await page.waitForFunction(()=>PaperVault.forReceipt()?.name==="合成乙");
     await click("paperVaultUse");assert(!(await receipt()).includes("合成乙"));await click("paperVaultDelete");
     assert.equal(await page.evaluate(()=>localStorage.getItem("railway-atlas-ticket-vault-v1")),null);
-    await set("paperPrintStation","上海自售");await page.waitForFunction(()=>document.querySelector("#paperStationPrefix").value==="30671");
+    await set("paperMiddleCode","00010");await set("paperPrintStation","上海自售");await page.waitForFunction(()=>document.querySelector("#paperStationPrefix").value==="30671");
     assert((await receipt()).includes("发售处：上海自售"));assert.equal(await page.locator("#postcardBottomNo").inputValue(),"306710001003031234567");
-    await set("paperPrintStation","杭州东");await page.waitForFunction(()=>document.querySelector("#paperStationHint").textContent.includes("90041"));
-    assert.equal(await page.locator("#paperStationPrefix").inputValue(),"");
+    await set("paperPrintStation","杭州东");await page.waitForFunction(()=>document.querySelector("#paperStationHint").textContent.includes("2 个站码"));
+    assert.equal(await page.locator("#paperStationPrefix").inputValue(),"32001");
+    assert.deepEqual(await page.locator("#paperStationChoice option").allTextContents(),["32001","90041"]);
+    await set("paperStationChoice","90041","change");assert.equal(await page.locator("#paperStationPrefix").inputValue(),"90041");
+    await set("paperPrintStation","北京西");await set("paperPrintStation","杭州东");
+    await page.waitForFunction(()=>document.querySelector("#paperStationPrefix").value==="90041");
     await set("paperPrintStation","测试未知站");await page.waitForFunction(()=>document.querySelector("#paperStationHint").textContent.includes("未收录"));
     await set("paperPrintStation","北京西");await page.waitForFunction(()=>document.querySelector("#paperStationPrefix").value==="21152");
     const lastRow=()=>page.evaluate(()=>{
