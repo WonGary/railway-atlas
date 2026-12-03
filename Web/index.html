@@ -21,7 +21,7 @@
   <header id="mapTopbar" class="topbar" data-ui-surface="topbar" data-window-name="顶部栏">
     <div class="brand"><h1>铁道漫游</h1><span title="构建 4 · r20 · 车次字体 0.5.1" id="versionBadge">0.9.0</span></div>
     <div class="top-actions">
-      <button id="toggleWorkspace" class="text-button" aria-controls="workspacePanel" title="打开图层与工作区">图层</button>
+      <button id="toggleWorkspace" class="text-button" aria-controls="workspacePanel" title="打开面板">面板</button>
       <button id="homeMap" class="text-button" title="返回全国视野">全国</button>
       <button id="toggleInfo" class="text-button" aria-controls="infoPanel">要素</button>
       <button id="toggleAssistant" class="text-button" aria-controls="assistantPanel">问答</button>
@@ -39,6 +39,7 @@
         </div>
       </div>
       <nav class="workspace-nav" aria-label="工作区页面">
+        <button class="workspace-tab" data-view="route" hidden>车次</button>
         <button class="workspace-tab selected" data-view="layers">图层</button>
         <button class="workspace-tab" data-view="stations">车站</button>
         <button class="workspace-tab" data-view="favorites">收藏</button>
@@ -68,12 +69,13 @@
           </div>
           <button id="matchTracks" class="text-button" hidden>用本机瓦片匹配径路</button>
           <p id="matchStatus" class="panel-note" role="status" hidden></p>
-          <label class="file-button">导入时刻/径路 JSON<input id="importTimetable" type="file" accept=".json,application/json"></label>
-          <p class="panel-note">有轨道资料的车次可以回放。仅含时刻的车次可查经停表；有经由和里程时，还可用本机瓦片匹配径路。</p>
-          <details><summary>同步或导入路路通时刻库</summary>
-            <label class="file-button">导入时刻库或路路通 APK<input id="libraryFile" type="file" accept=".json,.apk,application/json,application/vnd.android.package-archive"></label>
-            <button id="syncTimetable" class="text-button">从路路通同步时刻库</button>
-            <p class="panel-note">也可从<a href="http://www.lltskb.com/android1/lltskb.html" target="_blank" rel="noopener noreferrer">路路通官网</a>下载 APK，在此选取文件。时刻库保存在此浏览器。</p>
+          <details id="libraryGroup" class="field-group"><summary>时刻库与导入 <span class="help-dot" tabindex="0" role="note" title="有轨道资料的车次可以回放。仅含时刻的车次可查经停表；有经由和里程时，还可用本机瓦片匹配径路。时刻库保存在此浏览器。">?</span></summary>
+            <div class="group-tools">
+              <label class="file-button">导入时刻/径路 JSON<input id="importTimetable" type="file" accept=".json,application/json"></label>
+              <label class="file-button">导入时刻库或路路通 APK<input id="libraryFile" type="file" accept=".json,.apk,application/json,application/vnd.android.package-archive"></label>
+              <button id="syncTimetable" class="text-button">从路路通同步时刻库</button>
+            </div>
+            <p class="panel-note">也可从<a href="http://www.lltskb.com/android1/lltskb.html" target="_blank" rel="noopener noreferrer">路路通官网</a>下载 APK 后在此选取。</p>
           </details>
           <div class="subsection">
             <div class="subsection-heading"><span class="subsection-title">经停站</span><button id="refreshData" class="icon-button small" title="重新读取本地资料" aria-label="重新读取本地资料">↻</button></div>
@@ -85,6 +87,7 @@
           <label>搜索车站
             <input id="stationSearch" type="search" placeholder="输入车站名称">
           </label>
+          <button id="stationBoard" class="text-button">按站名查线路与本站车次</button>
           <div class="directory-tools">
             <label>城市轨道资料
               <select id="metroCitySelect"></select>
@@ -96,7 +99,6 @@
             <p id="directoryStatus" class="panel-note"></p>
           </div>
           <div id="directoryList" class="directory-list"></div>
-          <button id="stationBoard" class="text-button">按站名查线路与本站车次</button>
           <details id="discovery"><summary>发现城市与车站</summary>
             <label>目的地<input type="search" id="discoverySearch" placeholder="站名、城市或国家"></label>
             <button id="shuffleDiscovery" class="text-button">换一批</button>
@@ -127,7 +129,7 @@
           </div>
           </nav>
           <section class="experience-page" data-experience-page="passport">
-            <div id="androidTicketScan" hidden><button id="scanPhoto">拍摄纸票</button> <button id="scanAlbum">从照片还原票面</button></div>
+            <div id="androidTicketScan" class="record-actions" hidden><button id="scanPhoto" class="primary-button" type="button">拍摄纸票</button><button id="scanAlbum" class="text-button" type="button">从照片还原票面</button></div>
             <div id="passportSummary" class="passport-summary"></div>
             <details id="yearReview" class="field-group"><summary>年度回顾<span class="group-value" id="yearReviewValue"></span></summary>
               <div class="year-head">
@@ -186,7 +188,7 @@
               <form id="datedTimetableForm">
                 <div class="two-fields"><label>始发日期<input id="datedTimetableDay" type="date" required></label>
                 <label>车次<input id="datedTimetableNumber" placeholder="如 G303" required maxlength="40"></label></div>
-                <button type="submit">查车次</button>
+                <button type="submit" class="text-button">查车次</button>
               </form>
               <p class="panel-note">按始发日查整趟停站。2024-10-11 至 2026-06-30 可查七期历史排图，首次读取当期约 2–3 MB；另可查随站表 GTFS 日历覆盖的日期。已缓存的资料可离线复查。当天实际开行可能有调整。查询在浏览器内完成。</p>
               <p id="datedCalendarStatus" role="status"></p><div id="datedCalendarResults"></div>
@@ -195,15 +197,25 @@
               <label class="file-button">选本地 rdat.json<input id="datedTimetableFile" type="file" accept=".json,application/json"></label>
               <p id="datedTimetableStatus" role="status"></p><div id="datedTimetableResults"></div>
             </details>
+            <div id="passportEmpty" class="passport-empty" hidden>
+              <p>还没有旅程记录。手填一程，或导入 12306 积分助手、旧备份的文件。</p>
+              <div class="record-actions">
+                <button id="passportEmptyAdd" class="primary-button" type="button">记一程</button>
+                <button id="passportEmptyImport" class="text-button" type="button">导入记录</button>
+              </div>
+            </div>
             <div class="passport-toolbar">
               <label>视图<select id="passportViewMode"><option value="compact">简洁</option><option value="detailed">详细</option></select></label>
               <button id="passportSelectAll" class="text-button" type="button">全选当前记录</button>
               <button id="passportLedgerOpen" class="text-button" type="button">连续编辑</button>
-              <dialog id="passportLedgerDialog" aria-label="连续编辑行程"><h3>连续编辑</h3>
+              <dialog id="passportLedgerDialog" class="station-dialog" aria-label="连续编辑行程"><div class="dialog-content">
+                <h3>连续编辑</h3>
                 <div id="passportLedgerRows"></div><p id="passportLedgerMessage" role="status"></p>
-                <button id="passportLedgerCancel" type="button">取消</button>
-                <button id="passportLedgerSave" type="button">保存所有修改</button>
-              </dialog>
+                <div class="record-actions">
+                  <button id="passportLedgerSave" class="primary-button" type="button">保存所有修改</button>
+                  <button id="passportLedgerCancel" class="text-button" type="button">取消</button>
+                </div>
+              </div></dialog>
               <button id="passportClearSelection" class="text-button" type="button">清空选择</button>
               <span id="passportSelectionStatus" class="panel-note" role="status"></span>
             </div>
@@ -404,8 +416,8 @@
           </details>
         </section>
         <section class="workspace-page" data-page="layers">
-          <details id="basemapPanel" open><summary>底图与站点</summary>
-            <label>地图底图
+          <details id="basemapPanel" class="field-group" open><summary>底图与站点<span class="group-value" id="basemapValue"></span></summary>
+            <label><span>地图底图 <span class="help-dot" id="basemapHelp" tabindex="0" role="note" title="">?</span></span>
               <select id="baseLayer">
                 <optgroup label="简洁矢量底图">
                   <option value="versatiles-vector" selected>VersaTiles · 简洁街道</option>
@@ -421,14 +433,13 @@
                 </optgroup>
               </select>
             </label>
-            <p id="basemapSourceNote" class="panel-note"></p>
-            <div id="basemapDisplayControls"></div>
+            <div id="basemapDisplayControls" class="two-fields pair"></div>
             <button type="button" id="darkStreetPreset" class="text-button">使用深色简洁底图</button>
             <p id="basemapModeNote" class="panel-note" hidden>在线底图已关闭。可在「设置 → 地图模式」选择「在线与本机缓存」。</p>
-            <div id="stationDisplayControls"></div>
+            <div id="stationDisplayControls" class="toggle-grid"></div>
           </details>
           <div id="mapLayers"></div>
-          <details><summary>数据来源与区域地图</summary>
+          <details id="layerSources" class="field-group"><summary>数据来源与区域地图</summary>
           <label class="toggle-row"><input id="showMetro" type="checkbox" checked>城市轨道线路</label>
           <label class="toggle-row"><input id="showConstruction" type="checkbox" checked>在建线路</label>
           <label class="toggle-row"><input id="showRail" type="checkbox" checked>铁路轨道与车站</label>
@@ -439,7 +450,7 @@
           <p id="regionStatus" class="panel-note" role="status"></p>
           <label class="file-button">导入原生 .railcache 瓦片库<input id="railCacheFile" type="file" accept=".railcache"></label>
           <p id="cacheStatus" class="panel-note" role="status">只读取你选择的文件，瓦片副本占用本机浏览器空间。</p>
-          <button type="button" id="goToBasemap" class="text-button">调整底图与站点</button>
+          <button type="button" id="goToBasemap" class="text-button" hidden>调整底图与站点</button>
           <p class="panel-note">矢量底图需联网。铁路概览随包提供，区域地图首次打开后可离线查看。</p>
           </details>
         </section>
@@ -450,13 +461,13 @@
           <details id="paperVaultSection" class="postcard-fields"><summary>本人信息 <span class="help-dot" tabindex="0" role="note" title="资料用口令加密，只存在这个浏览器，不进入行程备份或明信片合集。刷新或关闭页面会锁定，忘记口令只能删除重建。实名票面和文字二维码只显示姓名及脱敏证件号；手填姓名或证件号时以手填为准。">?</span></summary>
             <fieldset id="paperVaultFields"><legend>本地乘车人</legend>
               <label>口令<input id="paperVaultPass" type="password" autocomplete="off" maxlength="256"></label>
-              <button type="button" id="paperVaultUnlock">解锁</button> <button type="button" id="paperVaultLock">锁定</button>
+              <div class="record-actions"><button type="button" id="paperVaultUnlock" class="text-button">解锁</button><button type="button" id="paperVaultLock" class="text-button">锁定</button></div>
               <label>姓名<input id="paperVaultName" autocomplete="off" maxlength="80"></label>
               <label>证件类型<select id="paperVaultDoc"><option value="JM">居民身份证</option><option value="HZ">护照</option><option value="other">其他证件</option></select></label>
               <label>证件号<input id="paperVaultID" type="password" autocomplete="off" maxlength="80"></label>
-              <button type="button" id="paperVaultSave">加密保存并自动填入</button>
+              <button type="button" id="paperVaultSave" class="primary-button">加密保存并自动填入</button>
               <label><input id="paperVaultUse" type="checkbox">自动填入实名票</label>
-              <button type="button" id="paperVaultDelete">删除本机资料</button>
+              <button type="button" id="paperVaultDelete" class="text-button danger-text">删除本机资料</button>
             </fieldset><p id="paperVaultStatus" role="status"></p>
           </details>
           <details class="postcard-fields" id="ticketTypeSettings">
@@ -505,7 +516,7 @@
       <div id="footprintBar" class="footprint-bar" role="status" hidden><span id="footprintBarText"></span><button id="footprintBarBack" type="button">返回护照</button><button id="footprintBarClose" type="button" aria-label="清除地图上的足迹">清除</button></div>
       <div id="lineFocusBar" class="line-focus-bar" data-ui-surface="lineFocus" data-window-name="高亮线路" hidden>
         <span aria-live="polite"><strong id="lineFocusName"></strong> <small id="lineFocusNote"></small></span>
-        <button id="clearLineFocus" type="button">恢复全图</button>
+        <button id="clearLineFocus" class="text-button" type="button">恢复全图</button>
         <button id="minimizeLineFocus" class="collapse-button" data-fold type="button" aria-label="收起高亮线路">−</button>
       </div>
       <div id="playbackBar" class="playback-bar" data-ui-surface="playback" data-window-name="播放栏" hidden>

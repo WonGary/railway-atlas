@@ -217,32 +217,49 @@ const AtlasPrefs = (() => {
     }
     select(basemap,"mapAppearance","地图外观",{system:"跟随系统",light:"浅色",dark:"深色"});
     range(basemap,"basemapDarkness","底图暗化",.05,false);
-    const vis=section(l,"visibility","线路显示");
-    toggle(vis,"automaticDetail","随缩放调整图层");toggle(vis,"showsNationalMetroOverview","全国城市轨道概览");
+    const vis=section(l,"visibility","线路显示");vis.classList.add("field-group");
+    const visGrid=make("div");visGrid.className="toggle-grid";vis.append(visGrid);
+    toggle(visGrid,"automaticDetail","随缩放调整图层");toggle(visGrid,"showsNationalMetroOverview","全国城市轨道概览");
+    // 城轨增量更新不常用，放到“数据来源与区域地图”里。
+    const sources=$("layerSources"), oldUpdater=$("updateNationalMetro");oldUpdater?.parentElement?.remove();
+    const updateBox=make("div");updateBox.className="metro-update";
     const updater=make("button","检查城轨增量更新");updater.id="updateNationalMetro";updater.className="text-button";updater.type="button";
-    updater.onclick=()=>MetroUpdates.sync();vis.append(updater);
-    const edition=make("p");edition.id="metroUpdateStatus";edition.className="panel-note";edition.setAttribute("role","status");vis.append(edition);MetroUpdates.status();
-    toggle(vis,"prioritizesUrbanTransit","优先显示都市轨道");toggle(station,"showsStations","车站位置");toggle(station,"showsLabels","放大后显示站名");
+    updater.onclick=()=>MetroUpdates.sync();
+    const edition=make("p");edition.id="metroUpdateStatus";edition.className="panel-note";edition.setAttribute("role","status");
+    updateBox.append(updater,edition);sources.insertBefore(updateBox,sources.querySelector("label"));MetroUpdates.status();
+    toggle(visGrid,"prioritizesUrbanTransit","优先显示都市轨道");toggle(station,"showsStations","车站位置");toggle(station,"showsLabels","放大后显示站名");
     toggle(station,"showsStationLayouts","站区细节",false);
-    const detailControls=make("div");detailControls.id="stationDetailOptions";station.append(detailControls);
+    // 七项站区细节收进一个子分组，标题行显示已开几项；不开站区细节时整组隐藏。
+    const detailControls=make("details");detailControls.id="stationDetailOptions";detailControls.className="sub-group";
+    const detailSummary=make("summary","站区细节图层");const detailValue=make("span");detailValue.className="group-value";
+    detailSummary.append(detailValue);detailControls.append(detailSummary);station.append(detailControls);
+    const detailKeys=["showsStationOutlines","showsConcourses","showsPlatforms","showsPassengerPassages","showsPlatformNumbers","showsStationEntrances","showsPassageSigns"];
+    const countDetails=()=>{detailValue.textContent=`${detailKeys.filter(k=>p[k]).length} / ${detailKeys.length}`;};
+    detailControls.addEventListener("change",countDetails);
     for (const [key,title] of [["showsStationOutlines","车站轮廓 · Z14"],["showsConcourses","站厅轮廓 · Z15"],["showsPlatforms","站台（面、线或点）· Z15"],
       ["showsPassengerPassages","乘客通道 · Z16"],["showsPlatformNumbers","站台号 · Z16"],
       ["showsStationEntrances","出入口与方向 · Z16"],["showsPassageSigns","通道标识 · Z16"]]) toggle(detailControls,key,title,false);
+    countDetails();
     const load=make("button","重新查询当前站区");load.className="text-button";load.type="button";load.id="loadStationLayouts";load.hidden=true;
     load.onclick=StationLayoutLayer.supplement;station.append(load);
     const detailStatus=make("p");detailStatus.className="panel-note";detailStatus.id="stationLayoutStatus";detailStatus.hidden=true;
     detailStatus.setAttribute("role","status");station.append(detailStatus);
-    toggle(vis,"showsMetroColors","使用地铁线路色");
+    toggle(visGrid,"showsMetroColors","使用地铁线路色");
     function preset(high) {p.categories=high?Object.keys(categories).slice(0,4):Object.keys(categories);p.forcedCategories=high?[]:[...p.categories];persist();controls();apply();}
-    button(vis,"全部显示",()=>preset(false));button(vis,"仅高铁",()=>preset(true));
+    const presets=make("div");presets.className="group-tools";vis.append(presets);
+    button(presets,"全部显示",()=>preset(false));button(presets,"仅高铁",()=>preset(true));
     for(const [group,title,entries] of [["categories","速度、用途与状态",Object.entries(categories).map(([k,v])=>[k,v[0]])],["networks","轨道网络",Object.entries(networks)]]) {
-      const target=section(l,group,title,false), forced=group==="networks"?"forcedNetworks":"forcedCategories";
+      const box=section(l,group,title,false), forced=group==="networks"?"forcedNetworks":"forcedCategories";
+      box.classList.add("field-group");const value=make("span");value.className="group-value";
+      const count=()=>{value.textContent=`${p[group].filter(k=>entries.some(([key])=>key===k)).length} / ${entries.length}`;};
+      count();box.querySelector("summary").append(value);
+      const target=make("div");target.className="toggle-grid";box.append(target);target.addEventListener("change",count);
       for(const [k,n] of entries)check(target,k,n,p[group].includes(k),on=>{
         p[group]=p[group].filter(v=>v!==k);p[forced]=p[forced].filter(v=>v!==k);
         if(on){p[group].push(k);p[forced].push(k);}persist();apply();
       });
     }
-    const lines=section(l,"lines","逐线显示城市轨道",false);
+    const lines=section(l,"lines","逐线显示城市轨道",false);lines.classList.add("field-group");
     const search=make("input");search.type="search";search.placeholder="搜索城市或线路";search.value=filter;
     search.oninput=()=>{filter=search.value;routeList();};lines.append(search);
     button(lines,"显示全部城市线路",()=>{p.hiddenRoutes=[];p.categories=[...new Set([...p.categories,"urban"])];p.networks=[...new Set([...p.networks,"metro","lightRail","tram"])];persist();controls();apply();});
@@ -333,6 +350,8 @@ const AtlasPrefs = (() => {
     select(ui,"inspectorLayout","右栏布局",{floating:"浮窗",docked:"贴边分屏"});range(ui,"inspectorWidth","右栏宽度",1,false);
     toggle(ui,"statusVisible","在图例中显示地图状态",false);
     select(ui,"assistantPresentation","地图问答位置",{sidebar:"右侧面板",floating:"地图浮窗",window:"独立窗口"});
+    // 最少用的部件透明度排在最后，展开状态照旧。
+    s.append(surfaces);
   }
   function openBasemap(){
     setWorkspaceView("layers");

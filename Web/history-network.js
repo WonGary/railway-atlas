@@ -121,7 +121,11 @@
     const style = document.createElement("style");
     style.textContent = `
       .has-history-network > :not(.atlas-history-panel) {display:none !important}
-      .atlas-history-panel {display:grid;gap:10px;min-width:0}
+      .atlas-history-panel {display:grid;gap:8px;min-width:0}
+      .atlas-history-panel .history-axis {display:grid;gap:4px}
+      .atlas-history-panel .history-axis > span {display:flex;justify-content:space-between;gap:8px}
+      .atlas-history-panel .history-actions button {padding:5px 10px}
+      .atlas-history-panel .history-status {display:flex;align-items:flex-start;gap:4px;margin:0;font-size:var(--fs-note,11.5px);color:var(--muted)}
       .atlas-history-panel .history-fields {display:flex;gap:8px;flex-wrap:wrap}
       .atlas-history-panel .history-fields > label {flex:1 1 105px}
       .atlas-history-panel .history-evidence {display:grid;gap:5px;overflow-wrap:anywhere}
@@ -142,22 +146,20 @@
     const root = document.createElement("div");
     root.className = "atlas-history-panel";
     root.innerHTML = `
-      <h3>铁路建设时光机</h3>
       <div class="history-fields">
         <label>地区<select data-h="region"></select></label>
         <label>查看日期<input data-h="day" type="date"></label>
       </div>
-      <label>建设时间轴 <output data-h="label"></output>
+      <label class="history-axis"><span>建设时间轴<output data-h="label"></output></span>
         <input data-h="slider" type="range" min="0" max="0" value="0" step="1">
       </label>
-      <div class="record-actions" data-h="buttons"></div>
+      <div class="record-actions history-actions" data-h="buttons"></div>
       <label class="history-unknown"><input data-h="unknown" type="checkbox">显示开通日期未知的区段</label>
       <div class="history-event">
-        <p data-h="status" role="status"></p>
-        <p>实线为已开通区段，橙色虚线为已开工、待通车区段。灰色虚线仅作位置参照。数量按轨道区段统计。</p>
+        <p class="history-status"><span data-h="status" role="status"></span><span class="help-dot" tabindex="0" role="note" title="实线为已开通区段，橙色虚线为已开工、待通车区段。灰色虚线仅作位置参照。数量按轨道区段统计。">?</span></p>
         <div data-h="events" class="history-evidence"></div>
         <div data-h="evidence" class="history-evidence"></div>
-        <details><summary>数据范围与来源</summary><div data-h="sources" class="history-evidence"></div></details>
+        <details class="field-group"><summary>数据范围与来源</summary><div data-h="sources" class="history-evidence"></div></details>
       </div>`;
     host.prepend(root);
     host.classList.add("has-history-network");
@@ -166,7 +168,8 @@
     ui.back = button("上一步", () => step(-1));
     ui.play = button("播放", togglePlayback);
     ui.next = button("下一步", () => step(1));
-    ui.clear = button("清除并恢复地图", clear);
+    ui.clear = button("清除", clear);
+    ui.clear.title = "清除回放，恢复原来的地图";
     ui.restore = button("恢复回放", () => load(regionID, true));
     ui.buttons.append(ui.back, ui.play, ui.next, ui.clear, ui.restore);
     ui.region.onchange = () => load(ui.region.value, false);

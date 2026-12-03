@@ -436,8 +436,13 @@ function collectProfile() {
   $("gptTools").hidden=state.provider!=="gpt" || protocol!=="responses";
 }
 
+function endedJourneyToast() {
+  const train = state.route?.train;
+  showToast(train ? `已结束 ${train} 的沿线旅行` : "已结束沿线旅行");
+}
+
 function setWorkspaceView(view) {
-  if (state.playbackVisible && view !== "route" && view !== "settings") leaveJourney();
+  if (state.playbackVisible && view !== "route" && view !== "settings") { endedJourneyToast(); leaveJourney(); }
   state.workspaceView = view;
   document.querySelectorAll(".workspace-tab").forEach(tab => tab.classList.toggle("selected", tab.dataset.view === view));
   document.querySelectorAll(".workspace-page").forEach(page => { page.hidden = page.dataset.page !== view; });
@@ -477,11 +482,11 @@ function updateJourneyControl() {
   button.textContent = open ? "关闭沿线旅行" : "沿线旅行";
   button.title = open ? "关闭沿线旅行" : "打开沿线旅行";
   const workspace = $("toggleWorkspace");
-  const routePanel = state.playbackVisible && state.workspaceView === "route";
   const expanded = workspace.getAttribute("aria-expanded") === "true";
-  workspace.textContent = routePanel ? "车次" : "图层";
-  workspace.title = (expanded ? "收起" : "打开") + (routePanel ? "车次面板" : "图层与工作区");
+  workspace.title = (expanded ? "收起" : "打开") + "面板";
   workspace.setAttribute("aria-label", workspace.title);
+  const routeTab = document.querySelector('.workspace-tab[data-view="route"]');
+  if (routeTab) routeTab.hidden = !(state.playbackVisible || state.workspaceView === "route");
 }
 
 function setPlaybackVisible(visible) {
@@ -1924,8 +1929,14 @@ function setupPanels() {
   $("openStationDialog").addEventListener("click", openStationDialog);
   $("closeDialog").addEventListener("click", () => $("stationDialog").close());
   $("stationDialog").addEventListener("click", event => { if (event.target === $("stationDialog")) $("stationDialog").close(); });
-  $("homeMap").addEventListener("click", () => {LineFocus.clear();if(state.playbackVisible)closeJourney();nationalView();});
+  $("homeMap").addEventListener("click", () => {LineFocus.clear();if(state.playbackVisible){endedJourneyToast();closeJourney();}nationalView();});
   $("toggleJourney").addEventListener("click", () => setJourneyOpen(!journeyOpen()));
+  $("passportEmptyAdd").addEventListener("click", () => {
+    const group = $("journeyFormGroup"); group.open = true;
+    group.scrollIntoView({block:"start", behavior:"smooth"});
+    group.querySelector("input[name=date]")?.focus({preventScroll:true});
+  });
+  $("passportEmptyImport").addEventListener("click", () => { $("passportDataGroup").open = true; $("importPassport").click(); });
   $("closePlayback").addEventListener("click", closeJourney);
   $("playJourney").addEventListener("click", () => state.playbackTimer ? stopPlayback() : startPlayback());
   $("journeyProgress").addEventListener("input", event => updatePlayback(Number(event.target.value), "snap"));
@@ -2150,11 +2161,16 @@ function updateBasemapAppearance() {
   const baseID = $("baseLayer").value;
   const imagery = mode === "online" && ["satellite", "hybrid"].includes(baseID);
   document.documentElement.dataset.mapTheme = dark ? "dark" : "light";
-  const note = $("basemapSourceNote");
-  note.hidden = mode !== "online";
-  note.textContent = baseID.endsWith("-vector") ? "底图显示街道、水域和地名。线路、站名及站区由铁道漫游绘制。"
+  // 底图说明收进“?”；标题行显示当前底图与外观；已是深色简洁底图时不再显示一键切换。
+  const help = $("basemapHelp");
+  help.hidden = mode !== "online";
+  help.title = baseID.endsWith("-vector") ? "底图显示街道、水域和地名。线路、站名及站区由铁道漫游绘制。"
     : baseID === "satellite" ? "纯卫星影像。线路和站名来自铁道漫游。"
     : "这款底图自带标注。选择「简洁街道」可避免和铁路图层重叠。";
+  const option = $("baseLayer").selectedOptions[0];
+  $("basemapValue").textContent = mode !== "online" ? "在线底图已关闭"
+    : `${(option?.textContent || "").split(" · ")[0]} · ${dark ? "深色" : "浅色"}`;
+  $("darkStreetPreset").hidden = baseID.endsWith("-vector") && dark && mapAppearance === "dark" && basemapDarkness === 0;
   const brightness = 1 - basemapDarkness;
   const surface = state.map.getContainer();
   surface.dataset.stationInk = imagery || dark || brightness <= 0.54 ? "light" : "dark";
@@ -2561,6 +2577,10 @@ function renderPassport() {
   $("passportBulkBar").hidden = state.passportSelected.size === 0;
   $("passportSelectionStatus").textContent = state.passportSelected.size ? `已选 ${state.passportSelected.size} 条` : "";
   $("passportViewMode").value = state.passportViewMode;
+  const empty = state.journeys.length === 0;
+  $("passportEmpty").hidden = !empty;
+  document.querySelector(".passport-toolbar").hidden = empty;
+  $("passportMissingFare").closest("label").hidden = empty;
   const missingFare = $("passportMissingFare").checked;
   $("passportList").classList.toggle("passport-compact", state.passportViewMode === "compact");
   $("passportList").innerHTML = state.journeys.map((journey, index) =>
@@ -2584,7 +2604,7 @@ function renderPassport() {
       <details class="passenger-map" data-index="${index}">
         <summary>乘车区间图</summary><p class="panel-note" role="status"></p>
       </details>
-    </article>`).join("") || `<p class="panel-note">${missingFare && state.journeys.length ? "没有缺票价的记录。" : "还没有旅程记录。"}</p>`;
+    </article>`).join("") || (empty ? "" : `<p class="panel-note">没有缺票价的记录。</p>`);
   $("passportList").querySelectorAll(".passenger-map").forEach(details=>details.addEventListener("toggle",()=>drawPassportSection(details)));
   $("passportList").querySelectorAll(".passport-record-check").forEach(control => control.onchange = () => {
     const journey = state.journeys[Number(control.dataset.index)];
