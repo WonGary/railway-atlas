@@ -58,8 +58,8 @@ def find(label, aliases=()):
     raise RuntimeError(f"Timed out looking for {label}. {diagnostic}")
 
 
-def tap(label):
-    x1, y1, x2, y2 = find(label)
+def tap(label, aliases=()):
+    x1, y1, x2, y2 = find(label, aliases)
     shell("input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
 
 
@@ -81,10 +81,11 @@ def main():
     if not re.search(r"(?m)^\s*versionName=" + re.escape(version) + r"\s*$", package):
         raise RuntimeError(f"Installed Android package does not report version {version}")
     find(version, (badge.title,) if badge.title else ())
-    tap("打开图层与工作区")
+    # r21 起顶栏按钮统一叫“面板”；手机上面板标题并入标签行，改认设置页的分组名。
+    tap("打开面板", ("打开图层与工作区",))
     find("底图与站点")
     tap("设置")
-    find("地图设置")
+    find("地图模式", ("地图设置",))
     print("Opened the offline map, layers and settings in the installed APK on Android 15.")
 
 
