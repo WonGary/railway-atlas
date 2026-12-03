@@ -18,6 +18,8 @@ enum PostcardStyle: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var filenameCode: String { self == .inkMap ? "INK" : rawValue.uppercased() }
+
     var title: String {
         switch self {
         case .red: "经典红票"
@@ -329,6 +331,28 @@ enum TicketTypography {
 }
 
 enum TicketText {
+    static func stationInitials(_ name: String) -> String {
+        var station = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if station.hasSuffix("站"), station.count > 1 { station.removeLast() }
+        // A place name determines the pronunciation of these polyphonic characters.
+        for (prefix, spelling) in [("重庆", "chong qing"), ("长春", "chang chun"), ("长沙", "chang sha"),
+                                   ("长治", "chang zhi"), ("厦门", "xia men"), ("六安", "lu an")] where station.hasPrefix(prefix) {
+            station = spelling + " " + station.dropFirst(prefix.count)
+            break
+        }
+        let latin = (station.applyingTransform(.mandarinToLatin, reverse: false) ?? station)
+            .folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+        let tokens = latin.split { !$0.isLetter && !$0.isNumber }
+        let initials = tokens.map { $0.allSatisfy(\.isNumber) ? String($0) : String($0.prefix(1)) }.joined()
+        return initials.isEmpty ? "NA" : String(initials.uppercased().prefix(32))
+    }
+
+    static func postcardName(style: PostcardStyle, date: String, train: String, from: String, to: String) -> String {
+        let day = date.filter { $0.isASCII && $0.isNumber }
+        let service = train.uppercased().split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.joined(separator: "_")
+        return "\(style.filenameCode)-\(day.isEmpty ? "NA" : String(day.prefix(8)))-\(service.isEmpty ? "NA" : String(service.prefix(32)))-\(stationInitials(from))-\(stationInitials(to))"
+    }
+
     static func stationLatin(for station: String) -> String {
         let clean = station.replacingOccurrences(of: "站", with: "")
         let known: [String: String] = [
@@ -398,8 +422,14 @@ struct RailwayPostcardView: View {
         return path
     }
     private func readAlbum() {
-        do { albumFiles = try FileManager.default.contentsOfDirectory(at:albumDirectory(),includingPropertiesForKeys:nil)
-            .filter { $0.pathExtension == "png" }.sorted { $0.lastPathComponent > $1.lastPathComponent } }
+        do {
+            let files = try FileManager.default.contentsOfDirectory(at: albumDirectory(), includingPropertiesForKeys: [.creationDateKey])
+            albumFiles = files.filter { $0.pathExtension == "png" }.sorted {
+                let first = try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate
+                let second = try? $1.resourceValues(forKeys: [.creationDateKey]).creationDate
+                return (first ?? .distantPast) > (second ?? .distantPast)
+            }
+        }
         catch { albumMessage = error.localizedDescription }
     }
     @State private var retry = 0
@@ -715,7 +745,7 @@ struct RailwayPostcardView: View {
             isPresented: $exporting,
             document: output,
             contentType: format.type,
-            defaultFilename: "铁道漫游-\(style.title)"
+            defaultFilename: postcardName
         ) { result in
             if case .failure(let error) = result {
                 self.error = error.localizedDescription
@@ -745,6 +775,11 @@ struct RailwayPostcardView: View {
         ticket.route = RailwayPostcardTicket.routeText(from: journey.from, to: journey.to)
         ticket.originLatin = TicketText.stationLatin(for: journey.from)
         ticket.destinationLatin = TicketText.stationLatin(for: journey.to)
+    }
+
+    private var postcardName: String {
+        TicketText.postcardName(style: style, date: ticket.date.isEmpty ? journey.date : ticket.date,
+                                train: journey.train, from: journey.from, to: journey.to)
     }
 
     private func export(_ selected: PostcardOutput, toAlbum: Bool = false) {
@@ -782,8 +817,18 @@ struct RailwayPostcardView: View {
             let image = stock ? (cgImage.cropping(to:crop) ?? cgImage) : cgImage
             let data = try selected.encode(image)
             if toAlbum {
-                let name = "\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString).png"
-                try data.write(to:albumDirectory().appendingPathComponent(name), options:.atomic)
+                let directory = try albumDirectory()
+                let stem = postcardName
+                var copy = 1
+                while true {
+                    let name = copy == 1 ? "\(stem).png" : "\(stem)-\(copy).png"
+                    do {
+                        try data.write(to: directory.appendingPathComponent(name), options: .withoutOverwriting)
+                        break
+                    } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                        copy += 1
+                    }
+                }
                 albumMessage = "已收藏，可在本机明信片合集中查看。"; return
             }
             output = PostcardDocument(data)

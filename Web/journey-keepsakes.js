@@ -307,24 +307,25 @@ const JourneyKeepsakes = (() => {
     printedCodes.delete($("postcardPreview"));
     drawPostcard();
     const canvas = $("postcardPreview"), format = $("cardExportFormat").value;
+    const name = postcardFilename();
     try {
       if (format === "svg") {
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${canvas.width}" height="${canvas.height}"><image width="100%" height="100%" href="${canvas.toDataURL()}"/></svg>`;
-        downloadFile("路线明信片.svg",new Blob([svg],{type:"image/svg+xml"}));
+        downloadFile(name + ".svg",new Blob([svg],{type:"image/svg+xml"}));
       } else if (format === "wallpaper") {
         const wall = document.createElement("canvas"); wall.width=1080; wall.height=1920;
         const ctx=wall.getContext("2d");
         ctx.fillStyle="#e9e5d8";ctx.fillRect(0,0,1080,1920);
         const height=1000*canvas.height/canvas.width;
         ctx.drawImage(canvas,40,(1920-height)/2,1000,height);
-        downloadFile("路线明信片-壁纸.png",await imageBlob(wall));
+        downloadFile(name + ".png",await imageBlob(wall));
       } else {
         const point = 72/25.4, ticket = [85.6*point,54*point];
         const page = format === "a4" ? [210*point,297*point] : ticket;
         const h = ticket[0]*canvas.height/canvas.width;
         const mark = printedCodes.get(canvas);
         const image = await pdfImage(canvas);
-        downloadFile(`路线明信片-${format === "a4" ? "A4" : "票据"}.pdf`,
+        downloadFile(name + ".pdf",
           pdf(image.bytes,page,[(page[0]-ticket[0])/2,(page[1]-h)/2,ticket[0],h],[canvas.width,canvas.height],image.filter,mark));
       }
     } catch (err) { $("cardExportStatus").textContent=err.message; }

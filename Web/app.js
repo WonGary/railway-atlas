@@ -2928,10 +2928,38 @@ function renderPostcardCollection() {
   });
 }
 
+const stationPinyinOrder = new Intl.Collator("zh-Hans-u-co-pinyin");
+function postcardStationInitials(name) {
+  let station = name.trim().replace(/(.)站$/u, "$1");
+  const readings = {"重庆":"CQ","长春":"CC","长沙":"CS","长治":"CZ","厦门":"XM","六安":"LA"};
+  const prefix = Object.keys(readings).find(place => station.startsWith(place));
+  let initials = prefix ? readings[prefix] : "";
+  if (prefix) station = station.slice(prefix.length);
+  const words = station.normalize("NFD").replace(/\p{M}/gu,"").match(/\p{Script=Han}|[0-9]+|(?:(?!\p{Script=Han})\p{L})+/gu) || [];
+  for (const word of words) {
+    if (/^\p{Script=Han}$/u.test(word)) {
+      // ICU's pinyin index places each boundary immediately before its initial group.
+      initials += [..."ABCDEFGHJKLMNOPQRSTWXYZ"].reverse().find(letter =>
+        stationPinyinOrder.compare("\uFDD0" + letter, word) <= 0) || word;
+    } else initials += /^\d/.test(word) ? word : word[0].toUpperCase();
+  }
+  return initials.slice(0,32) || "NA";
+}
+
+function postcardFilename() {
+  const value = id => $("postcard" + id).value;
+  const style = value("Style").replace(/[^a-z0-9]/gi,"").toUpperCase() || "NA";
+  const day = value("Date").replace(/\D/g,"").slice(0,8) || "NA";
+  const train = (value("Train").toUpperCase().match(/[A-Z0-9]+/g) || []).join("_").slice(0,32) || "NA";
+  return [style,day,train,postcardStationInitials(value("From")),postcardStationInitials(value("To"))].join("-");
+}
+
 function savePostcardCollection() {
   const fields = postcardCollectionSnapshot();
-  const title = [fields.postcardDate, fields.postcardTrain, fields.postcardFrom, fields.postcardTo]
-    .filter(Boolean).join(" · ") || "未命名明信片";
+  const stem = postcardFilename();
+  const titles = new Set(state.postcards.map(item => item.title));
+  let title = stem;
+  for (let copy = 2; titles.has(title); copy++) title = `${stem}-${copy}`;
   if (state.postcards.length>=500) return showToast("合集已满，请先导出备份再整理。");
   const next = [{id: crypto.randomUUID?.() || String(Date.now()), title, fields}, ...state.postcards];
   if (writeStored(STORAGE.postcards, next)) {
@@ -3112,8 +3140,9 @@ async function downloadPostcard() {
   if ($("postcardStyle").value.startsWith("stock-")) await PaperTicket.readyFonts();
   if (!canExportPostcard()) return;
   drawPostcard();
+  const name = postcardFilename() + ".png";
   $("postcardPreview").toBlob(blob => {
-    if (blob) downloadFile("铁道漫游-明信片.png", blob);
+    if (blob) downloadFile(name, blob);
     else showToast("明信片图片生成失败。");
   }, "image/png");
 }
