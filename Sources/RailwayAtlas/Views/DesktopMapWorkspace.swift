@@ -114,17 +114,9 @@ struct DesktopMapWorkspace: View {
 struct DesktopSidebarPanel: View {
     var onRequestClose: (() -> Void)?
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("左侧面板").atlasFont(.caption).foregroundStyle(.secondary)
-                Spacer()
-                DesktopPanelMenu(side: .left, onRequestHide: onRequestClose)
-            }
-            .atlasPadding(.horizontal, 14).atlasPadding(.vertical, 6)
-            Divider()
-            SidebarView(floating: true, onRequestClose: onRequestClose)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
+        // 布局菜单并入面板自己的标题行，不再另起一层表头。
+        SidebarView(floating: true, onRequestClose: onRequestClose, layoutMenu: true)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         .modifier(PanelLayoutProbe(id: "left-map-panel"))
     }
 }
@@ -253,7 +245,11 @@ struct AtlasInspectorView: View {
                     .accessibilityIdentifier("inspector-pane")
                     .accessibilityAddTraits(.isHeader)
                 } else {
-                    Text("信息与对话").atlasFont(.caption).foregroundStyle(.secondary)
+                    // 要素与问答的切换就是标题行，不再另放“信息与对话”字样。
+                    Picker("右侧内容", selection: $map.inspectorPane) {
+                        ForEach(InspectorPane.allCases) { Text($0.title).tag($0) }
+                    }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                        .accessibilityIdentifier("inspector-pane-tabs")
                 }
                 Spacer(minLength: 0)
                 DesktopPanelMenu(side: .right, onRequestHide: onRequestClose)
@@ -269,14 +265,8 @@ struct AtlasInspectorView: View {
                 .buttonStyle(.plain).help("隐藏右侧栏")
                 .accessibilityLabel("隐藏右侧栏")
               }
-              if assistant.settings.presentation != .window {
-                Picker("右侧内容", selection: $map.inspectorPane) {
-                    ForEach(InspectorPane.allCases) { Text($0.title).tag($0) }
-                }.labelsHidden().pickerStyle(.segmented)
-                    .accessibilityIdentifier("inspector-pane-tabs")
-              }
             }
-            .atlasPadding(14)
+            .atlasPadding(.horizontal, 14).atlasPadding(.vertical, 10)
             Divider()
             if map.inspectorPane == .assistant && assistant.settings.presentation != .window {
                 AtlasAssistantView(embedded: true)

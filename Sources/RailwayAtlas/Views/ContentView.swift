@@ -210,6 +210,8 @@ struct SidebarView: View {
     var floating = false
     var onRequestClose: (() -> Void)?
     var onSettings: (() -> Void)?
+    /// Mac 浮窗把布局菜单放进标题行。
+    var layoutMenu = false
     @Environment(\.atlasUIScale) private var uiScale
     @EnvironmentObject private var store: RailwayMapStore
     @FocusState private var searchFocused: Bool
@@ -239,6 +241,9 @@ struct SidebarView: View {
                     }.menuStyle(.borderlessButton).fixedSize()
                         .help("调整左侧浮窗大小")
                         .accessibilityIdentifier("left-panel-size")
+                    #if os(macOS)
+                    if layoutMenu { DesktopPanelMenu(side: .left, onRequestHide: onRequestClose) }
+                    #endif
                     Button(action: hidePanel) { Image(systemName: "xmark") }
                         .buttonStyle(.plain).atlasFont(.caption)
                         .help("隐藏左侧浮窗").accessibilityLabel("隐藏左侧浮窗").atlasMapActionID("collapse-left-panel")

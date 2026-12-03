@@ -14,9 +14,12 @@ struct LayerControlsContent: View {
     init(compactLabels: Bool = false) {
         self.compactLabels = compactLabels
         // Smoke launches neither read nor write the user's disclosure choices.
-        let saved = CommandLine.arguments.contains("--ui-smoke") ? [] :
-            UserDefaults.standard.stringArray(forKey: Self.collapsePreferenceKey) ?? []
-        _collapsedSections = State(initialValue: Set(saved.compactMap(LayerControlsSection.init(rawValue:))))
+        let saved = CommandLine.arguments.contains("--ui-smoke") ? nil :
+            UserDefaults.standard.stringArray(forKey: Self.collapsePreferenceKey)
+        // 第一次打开只展开底图与站点、线路显示；之后记住用户的折叠选择。
+        let initial = saved.map { Set($0.compactMap(LayerControlsSection.init(rawValue:))) }
+            ?? [.speeds, .purpose, .networks, .colours, .routes]
+        _collapsedSections = State(initialValue: initial)
     }
 
     private static let collapsePreferenceKey = "railway.layers.collapsedSections.v1"
@@ -25,9 +28,10 @@ struct LayerControlsContent: View {
         VStack(alignment: .leading, spacing: 12 * uiScale) {
             section(.basemap) { basemapControls }
             Divider()
-            section(.visibility) { visibilityControls }
-            Divider()
-            section(.national) { nationalOverviewControls }
+            section(.visibility) {
+                visibilityControls
+                nationalOverviewControls
+            }
             Divider()
             section(.speeds) {
                 ForEach(RailCategory.speedCategories) { category in categoryToggle(category) }
@@ -69,11 +73,14 @@ struct LayerControlsContent: View {
                 else { collapsedSections.insert(section) }
             } label: {
                 HStack(spacing: 7 * uiScale) {
-                    Image(systemName: collapsed ? "plus" : "minus")
-                        .atlasFont(.system(size: 11, weight: .semibold))
-                        .atlasFrame(width: 18, height: 22)
-                        .foregroundStyle(.secondary)
-                    LayerControlsText(value: section.title, font: .subheadline.weight(.semibold))
+                    Text(section.title).atlasFont(.subheadline.weight(.semibold))
+                    Spacer(minLength: 4 * uiScale)
+                    Text(value(for: section)).atlasFont(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+                    Image(systemName: "chevron.right")
+                        .atlasFont(.system(size: 10, weight: .semibold))
+                        .rotationEffect(.degrees(collapsed ? 0 : 90))
+                        .atlasFrame(width: 14, height: 22)
+                        .foregroundStyle(.tertiary)
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -88,16 +95,39 @@ struct LayerControlsContent: View {
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     }
 
+    /// 标题行右侧的当前值，折叠时也能看到大致状态。
+    private func value(for section: LayerControlsSection) -> String {
+        switch section {
+        case .basemap: return store.mapMode == .apple ? store.basemapStyle.title : "离线"
+        case .visibility: return store.automaticDetail ? "随缩放" : "手动"
+        case .national: return store.showsNationalMetroOverview ? "开" : "关"
+        case .speeds:
+            return "\(RailCategory.speedCategories.filter { store.categories.contains($0) }.count) / \(RailCategory.speedCategories.count)"
+        case .purpose:
+            let all = RailCategory.allCases.filter { !RailCategory.speedCategories.contains($0) }
+            return "\(all.filter { store.categories.contains($0) }.count) / \(all.count)"
+        case .networks: return "\(store.networks.count) / \(RailNetwork.allCases.count)"
+        case .colours: return store.showsMetroColors ? "线路色" : "统一色"
+        case .routes:
+            return store.urbanRoutes.isEmpty ? ""
+                : "\(store.urbanRoutes.filter { !store.hiddenRoutes.contains($0.visibilityKey) }.count) / \(store.urbanRoutes.count)"
+        }
+    }
+
     private var basemapControls: some View {
         VStack(alignment: .leading, spacing: 10 * uiScale) {
-            Picker("底图", selection: $store.basemapStyle) {
-                ForEach(BasemapStyle.allCases) { Text($0.title).tag($0) }
+            HStack(spacing: 4 * uiScale) {
+                Picker("底图", selection: $store.basemapStyle) {
+                    ForEach(BasemapStyle.allCases) { Text($0.title).tag($0) }
+                }
+                HelpBubble(text: store.activeBasemapStatus)
             }
             .foregroundStyle(.primary)
             // AppKit menu cells can retain their old text colour after an
             // appearance change. Refresh only this control, never the map.
             .id(colorScheme)
             .disabled(store.mapMode != .apple)
+            DisclosureGroup("底图来源") {
             Picker("标准地图来源", selection: $store.standardBasemapSource) {
                 ForEach(BasemapSource.standardChoices) { source in
                     Text(source.title).tag(source)
@@ -122,9 +152,8 @@ struct LayerControlsContent: View {
                 BasemapTemplateEditor(title: "卫星地图瓦片地址", value: $store.customSatelliteTileTemplate)
                     .disabled(store.mapMode != .apple)
             }
-            Text(store.activeBasemapStatus)
-                .atlasFont(.caption2)
-                .foregroundStyle(.secondary)
+            }
+            .atlasFont(.caption)
             VStack(alignment: .leading, spacing: 4 * uiScale) {
                 HStack {
                     Text("底图暗化").atlasFont(.caption)
@@ -139,6 +168,7 @@ struct LayerControlsContent: View {
             settingToggle("车站位置", isOn: $store.showsStations)
             settingToggle("站区细节", isOn: $store.showsStationLayouts)
             if store.showsStationLayouts {
+                DisclosureGroup("站区细节图层 · \(stationDetailCount) / 7") {
                 VStack(alignment: .leading, spacing: 5 * uiScale) {
                     settingToggle("车站轮廓 · Z14", isOn: $store.showsStationOutlines)
                     settingToggle("站厅轮廓 · Z15", isOn: $store.showsConcourses)
@@ -148,6 +178,8 @@ struct LayerControlsContent: View {
                     settingToggle("出入口与方向 · Z16", isOn: $store.showsStationEntrances)
                     settingToggle("通道标识 · Z16", isOn: $store.showsPassageSigns)
                 }.padding(.leading, 10 * uiScale)
+                }
+                .atlasFont(.caption)
                 Text(store.stationLayoutHint).atlasFont(.caption2).foregroundStyle(.secondary)
                 if store.displayZoom >= 16 && store.mapMode == .apple {
                     Button("重新查询当前站区") { store.scheduleStationLayouts(force: true) }.disabled(store.loadingLayouts || store.stationLayoutTarget == nil)
@@ -199,7 +231,7 @@ struct LayerControlsContent: View {
             .toggleStyle(.switch)
             .atlasControlSize(.small)
             .accessibilityIdentifier("layer-national-metro-overview")
-            note("全国简化线路的数据加载与绘制总开关。关闭后，都市轨道交通优先显示也不会重新开启概览；详细轨道继续按网络分类和都市优先设置显示。")
+            .help("全国简化线路的加载与绘制总开关。关闭后，都市轨道交通优先显示也不会重新开启概览。")
             if store.mapMode == .offline {
                 note("本地地图包不包含全国概览，请切换到全国在线或缓存模式。")
             } else {
@@ -225,7 +257,6 @@ struct LayerControlsContent: View {
             .tint(.railwayAccent)
             .accessibilityIdentifier("layer-urban-transit-priority")
             .help("优先显示地铁、轻轨、单轨、电车及有明确都市／通勤服务标记的铁路，可越过网络和速度分类。全国概览、整线隐藏、站点、缩放和线路状态仍由各自开关控制。")
-            note("开启时优先显示都市交通；关闭后恢复各分类设置。")
         }
         .atlasPadding(10)
         .atlasPanelDecoration(Color.railwayAccent.opacity(store.prioritizesUrbanTransit ? 0.16 : 0.08),
@@ -358,6 +389,11 @@ struct LayerControlsContent: View {
         .accessibilityIdentifier("layer-route-\(route.visibilityKey)")
     }
 
+    private var stationDetailCount: Int {
+        [store.showsStationOutlines, store.showsConcourses, store.showsPlatforms, store.showsPassengerPassages,
+         store.showsPlatformNumbers, store.showsStationEntrances, store.showsPassageSigns].filter { $0 }.count
+    }
+
     private func settingToggle(_ title: String, isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) { LayerControlsText(value: title, font: .subheadline) }
             .toggleStyle(.switch)
@@ -399,7 +435,7 @@ private enum LayerControlsSection: String, CaseIterable {
     var title: String {
         switch self {
         case .basemap: "底图与站点"
-        case .visibility: "自动显示与预设"
+        case .visibility: "线路显示"
         case .national: "全国城市轨道"
         case .speeds: "铁路速度"
         case .purpose: "用途与状态"

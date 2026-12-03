@@ -694,10 +694,8 @@ struct RailwayPostcardView: View {
             ticket = .randomSample(for: journey)
             ticket.selectKind(style == .stockReceipt ? .receipt : .ride)
         }
-        .labelStyle(.iconOnly)
         .help("随机生成样张")
-        Button("本机合集", systemImage: "photo.on.rectangle") { readAlbum(); albumOpen = true }
-            .labelStyle(.iconOnly)
+        Button("合集", systemImage: "photo.on.rectangle") { readAlbum(); albumOpen = true }
             .help("本机明信片合集")
         Button("收藏", systemImage: "star") { export(.png, toAlbum:true) }
             .disabled(!canExport)
@@ -803,10 +801,8 @@ struct RailwayPostcardView: View {
                     .disabled(passport.journeys.isEmpty)
                 .fixedSize()
                 Button("同步票面", systemImage: "arrow.triangle.2.circlepath") { synchronizeTicket() }
-                    .labelStyle(.iconOnly)
                     .help("按乘车记录同步票面")
                 Button("重新匹配", systemImage: "arrow.clockwise") { retry += 1 }
-                    .labelStyle(.iconOnly)
                     .help("重新匹配乘车路线")
                     .disabled(preparing)
             }

@@ -16,7 +16,7 @@ struct RailwaySimulationView: View {
     @State private var inspectionRevision = 0
     private var timetable: RailTimetable? { model.timetables.first { $0.id == selectedID } ?? model.timetables.first }
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: AtlasMetrics.m) {
             PassportTrainLookup(select: choose)
             TimetableLibraryPanel(library: model.library, select: choose)
             if let timetable {
@@ -27,10 +27,10 @@ struct RailwaySimulationView: View {
                     Spacer()
                     Button("导入时刻包", systemImage: "square.and.arrow.down") { importing = true }
                 }
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: AtlasMetrics.m) {
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(timetable.train).font(.system(size: 32, weight: .semibold, design: .rounded))
+                            Text(timetable.train).font(.system(size: 26, weight: .semibold, design: .rounded))
                             Text("\(timetable.stops.first!.station) → \(timetable.stops.last!.station)").font(.headline)
                         }
                         Spacer()
@@ -50,14 +50,17 @@ struct RailwaySimulationView: View {
                                 #endif
                             } catch { self.error = error.localizedDescription }
                         }.buttonStyle(.borderedProminent).disabled(model.map == nil)
-                        Text("已匹配 \(Int(route.distance / 1000)) km 铁路几何 · 主地图可跟随、停靠、拖动和倍速")
-                            .font(.caption).foregroundStyle(.secondary)
-                        ExperienceSourceView(source: route.source)
+                        HStack(spacing: AtlasMetrics.xs) {
+                            Text("已匹配 \(Int(route.distance / 1000)) km 铁路几何")
+                                .font(.caption).foregroundStyle(.secondary)
+                            HelpBubble(text: "主地图可跟随、停靠、拖动和倍速。沿轨道按时刻插值，非实时列车定位；没有完整到发时刻时，不会猜测停站时间。")
+                        }
+                        DisclosureGroup("来源") { ExperienceSourceView(source: route.source) }.font(.caption)
                     } else {
                         if preparing { ProgressView("正在按列车径路匹配沿线轨道…").font(.caption) }
                         else { Button("用沿线瓦片补查轨迹", systemImage: "arrow.clockwise") { retryTrainID=timetable.id; retry += 1 } }
                     }
-                }.padding(20).background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 14))
+                }.padding(AtlasMetrics.l).background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
                 JourneyInspectorPanel(table: timetable, revision: inspectionRevision).id(timetable.id)
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
@@ -75,12 +78,10 @@ struct RailwaySimulationView: View {
                             Text(time(stop.departure)).frame(width: 90, alignment: .trailing)
                             Text(dwell(stop, endpoint: index == 0 || index == timetable.stops.count - 1))
                                 .frame(width: 70, alignment: .trailing)
-                        }.font(.system(.caption, design: .monospaced)).padding(.vertical, 10).padding(.horizontal, 6)
+                        }.font(.system(.caption, design: .monospaced)).padding(.vertical, 5).padding(.horizontal, 6)
                     }
                 }
-                ExperienceSourceView(source: timetable.source)
-                Text("沿轨道按时刻插值，非实时列车定位；没有完整到发时刻时，不会猜测停站时间。")
-                    .font(.caption).foregroundStyle(.secondary)
+                DisclosureGroup("时刻来源") { ExperienceSourceView(source: timetable.source) }.font(.caption)
             }
             if let error { Text(error).font(.caption).foregroundStyle(.orange) }
         }

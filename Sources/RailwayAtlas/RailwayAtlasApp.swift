@@ -27,14 +27,6 @@ struct RailwayAtlasApp: App {
             .environmentObject(configuration)
     }
     #if os(macOS)
-    private var settingsContent: some View {
-        AtlasInterface(scale: store.uiScale) { AtlasSettingsView() }
-            .environmentObject(store)
-            .environmentObject(assistant)
-            .environmentObject(connectivity)
-            .environmentObject(configuration)
-    }
-
     private var assistantContent: some View {
         AtlasInterface(scale: store.uiScale) { AtlasAssistantView() }
             .environmentObject(store)
@@ -64,7 +56,7 @@ struct RailwayAtlasApp: App {
                 ForEach(MapMode.allCases) { mode in Button(mode.title) { store.changeMode(mode) } }
             }
             CommandGroup(replacing: .appSettings) {
-                Button("设置…") { openWindow(id: "railway-settings") }.keyboardShortcut(",")
+                Button("设置…") { openWindow(id: "main-map"); store.showSettings = true }.keyboardShortcut(",")
             }
             CommandMenu("界面") {
                 Button("放大界面") { store.uiScale = min(1.6, store.uiScale + 0.1) }.keyboardShortcut("+", modifiers: [.command, .option])
@@ -98,8 +90,6 @@ struct RailwayAtlasApp: App {
         }
         Window("GPT 地图助手", id: "railway-assistant") { assistantContent }
             .defaultSize(width: 720, height: 820)
-        Window("设置", id: "railway-settings") { settingsContent }
-            .defaultSize(width: 680, height: 760)
         #else
         WindowGroup("铁道图鉴") { mainContent }
         #endif
