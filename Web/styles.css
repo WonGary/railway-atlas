@@ -759,3 +759,16 @@ input, select, textarea { font-size:var(--fs-input); padding:7px 9px; }
 .workspace-page .field-group { scroll-margin-top:calc(min(56vw, 300px) + 80px); }
 #cardContextSettings { margin-top:var(--gap-3); }
 .ticket-marks legend { font-size:var(--fs-label); color:var(--muted); }
+/* 护照足迹：小图上方的统计与“在地图上看”；主地图顶部的足迹提示栏 */
+.footprint-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.footprint-head .panel-note { margin:0; }
+.footprint-head .text-button { flex:none; }
+.map-overlays > .footprint-bar { pointer-events:auto; }
+.footprint-bar { position:absolute; top:calc(10px + var(--bar-height)); left:50%; transform:translateX(-50%); z-index:701; display:flex; align-items:center; gap:8px;
+  max-width:min(92%, 560px); padding:6px 8px 6px 12px; border-radius:999px; background:rgba(var(--ui-map-rgb), .92); color:var(--map-type);
+  box-shadow:0 2px 10px #0005; font-size:13px; }
+.footprint-bar[hidden] { display:none; }
+.footprint-bar span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.footprint-bar button { flex:none; padding:4px 10px; border:1px solid rgba(255,255,255,.25); border-radius:999px; background:transparent; color:inherit; cursor:pointer; }
+.footprint-bar button:hover { background:rgba(255,255,255,.12); }
+.footprint-bar:has(~ .line-focus-bar:not([hidden])) { top:calc(56px + var(--bar-height)); }

@@ -29,11 +29,11 @@ struct PostcardIdentityRow: View {
             Spacer(minLength: AtlasMetrics.s)
             Toggle("自动填入", isOn: $enabled).toggleStyle(.switch).labelsHidden()
                 .accessibilityLabel("自动填入本人信息")
-            Button(profile == nil ? "保存…" : "更换…") { editing = true }
+            Button(profile == nil && enabled ? "保存…" : "管理…") { editing = true }
         }
         .font(.subheadline)
         .sheet(isPresented: $editing) {
-            TicketIdentityEditor(saved: profile != nil) { editing = false }
+            TicketIdentityEditor(saved: profile != nil || !enabled) { editing = false }
         }
     }
 }
@@ -87,7 +87,9 @@ struct TicketIdentityEditor: View {
             }
         }
         .padding(AtlasMetrics.xl)
+        #if os(macOS)
         .frame(minWidth: 380)
+        #endif
         .onDisappear { name = ""; number = "" }
     }
 }

@@ -33,6 +33,17 @@ enum InterfaceScreens {
                 .background(Color(nsColor: .windowBackgroundColor))
             try await snapshot(view, size: CGSize(width: 680, height: 760), name: "settings-\(page.rawValue)", in: directory)
         }
+        // 交互护照地图：合成的四段路线，截全部区间与单段高亮两种状态（MapKit 用窗口合成截图）。
+        let sections = syntheticSections()
+        for (name, focus) in [("passport-map-all", Optional<UUID>.none), ("passport-map-focus", sections.first?.id)] {
+            let window = NSWindow(contentRect: CGRect(x: 60, y: 60, width: 1100, height: 720),
+                                  styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+            window.contentView = NSHostingView(rootView: PassportMapView(sections: sections, alignment: .mainlandGCJ, focus: focus))
+            window.makeKeyAndOrderFront(nil)
+            try await Task.sleep(for: .seconds(4))
+            _ = try await OnlineUIValidation.capture(name, directory: directory, window: window)
+            window.orderOut(nil)
+        }
         try Data("PASS\n".utf8).write(to: directory.appendingPathComponent("interface-screens.txt"))
     }
 
@@ -50,6 +61,27 @@ enum InterfaceScreens {
         content.cacheDisplay(in: content.bounds, to: bitmap)
         try bitmap.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("\(name).png"))
         window.orderOut(nil)
+    }
+
+    /// 交互地图用的合成区间：按沿途主要站的大致坐标连线，只用于看版面。
+    static func syntheticSections() -> [PassportFootprint.Section] {
+        func section(_ ride: RailJourney, _ points: [(Double, Double)]) -> PassportFootprint.Section {
+            let coordinates = points.map { Coordinate($0.0, $0.1) }
+            var metres = 0.0
+            for (a, b) in zip(coordinates, coordinates.dropFirst()) {
+                let dy = (b.latitude - a.latitude) * 111_000, dx = (b.longitude - a.longitude) * 111_000 * cos(a.latitude * .pi / 180)
+                metres += (dx * dx + dy * dy).squareRoot()
+            }
+            return PassportFootprint.Section(journey: ride, legs: [coordinates], metres: metres, evidence: nil)
+        }
+        let rides = sampleRides()
+        return [
+            section(rides[0], [(39.8946, 116.3219), (38.0109, 114.4795), (36.0970, 114.3926), (34.7548, 113.7768),
+                               (32.1270, 114.0760), (30.6108, 114.4252), (29.7120, 115.9560), (28.6206, 115.7899)]),
+            section(rides[1], [(33.3870, 104.9216), (32.9070, 105.3820), (32.4357, 105.8436)]),
+            section(rides[2], [(31.1797, 115.0290), (30.4490, 115.0130), (29.7120, 115.9560), (28.6626, 115.9095)]),
+            section(rides[3], [(31.1954, 121.3204), (30.7510, 120.7580), (30.2906, 120.2128)]),
+        ]
     }
 
     /// 全为合成数据，不含真实姓名或证件。

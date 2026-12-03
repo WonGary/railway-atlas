@@ -5,6 +5,8 @@ const JourneyKeepsakes = (() => {
   const stampTitles = {travelled:"乘坐章", simulated:"模拟章", browsed:"浏览章"};
   const colours = {travelled:"#a34236", simulated:"#226f85", browsed:"#657448"};
   let miniMap, routeLayer, footprintVersion = 0, shareVersion = 0, sharedLink = "", openVersion = 0;
+  // 最近一次核对出的区间，供“在地图上看”画到主地图上。
+  let drawnRoutes = [], drawnKind = "travelled", mainFootprint;
   const idFor = item => JSON.stringify([item.train, item.date, item.from, item.to, item.departure || ""]);
 
   function recordedSection(route) {
@@ -77,6 +79,8 @@ const JourneyKeepsakes = (() => {
     let distance = 0, longest = null, missing = 0;
     const colour = colours[kind];
     $("footprintStats").textContent = `正在核对 ${records.length} 条区间…`;
+    drawnRoutes = []; drawnKind = kind;
+    if ($("footprintOnMap")) $("footprintOnMap").disabled = true;
     $("footprintStamps").replaceChildren();
     // Small batches avoid opening a national path group for every old entry at once.
     for (let offset = 0; offset < records.length; offset += 8) {
@@ -92,6 +96,7 @@ const JourneyKeepsakes = (() => {
         distance += length;
         if (!longest || length > longest.length) longest = {length, train:entry.train};
         const line = L.polyline(route.legs, {color:colour,weight:3,opacity:.82}).addTo(routeLayer);
+        drawnRoutes.push({legs:route.legs, train:entry.train, date:entry.date, from:entry.from, to:entry.to, length});
         const tip = document.createElement("span");
         tip.textContent = `${entry.train} ${entry.from} → ${entry.to}`;
         line.bindTooltip(tip);
@@ -114,12 +119,51 @@ const JourneyKeepsakes = (() => {
     if (longest) parts.push(`最长 ${longest.train} ${Math.round(longest.length / 1000)} km`);
     if (missing) parts.push(`${missing} 条待补径路`);
     $("footprintStats").textContent = parts.join(" · ");
+    if ($("footprintOnMap")) $("footprintOnMap").disabled = !drawnRoutes.length;
     for (const title of [...stamps, ...trains, ...stations]) {
       const badge = document.createElement("span");
       badge.className = "footprint-stamp"; badge.style.color = colour;
       badge.textContent = `${stampTitles[kind]} · ${title}`;
       $("footprintStamps").append(badge);
     }
+  }
+
+  // 把已核对的区间画到主地图：可缩放、可悬停看车次；顶部提示栏可返回护照或清除。
+  function showOnMainMap() {
+    if (!drawnRoutes.length || !state.map) return;
+    mainFootprint?.remove();
+    mainFootprint = L.layerGroup().addTo(state.map);
+    const colour = colours[drawnKind], bounds = L.latLngBounds([]), seen = new Set();
+    for (const item of drawnRoutes) {
+      const halo = L.polyline(item.legs, {color:"#ffffff", weight:7, opacity:.55, interactive:false}).addTo(mainFootprint);
+      const line = L.polyline(item.legs, {color:colour, weight:4, opacity:.95, lineCap:"round", lineJoin:"round"}).addTo(mainFootprint);
+      const tip = document.createElement("span");
+      tip.textContent = `${item.date} · ${item.train} · ${item.from} → ${item.to} · ${Math.round(item.length / 1000)} km`;
+      line.bindTooltip(tip, {sticky:true});
+      line.on("click", () => state.map.fitBounds(line.getBounds().pad(.15), {maxZoom:12}));
+      bounds.extend(halo.getBounds());
+      for (const [name, point] of [[item.from, item.legs[0][0]], [item.to, item.legs.at(-1).at(-1)]]) {
+        if (seen.has(name)) continue;
+        seen.add(name);
+        const label = document.createElement("span"); label.textContent = name;
+        L.circleMarker(point, {radius:5, color:colour, weight:2, fillColor:"#ffffff", fillOpacity:1}).bindTooltip(label).addTo(mainFootprint);
+      }
+    }
+    const km = Math.round(drawnRoutes.reduce((sum, item) => sum + item.length, 0) / 1000);
+    $("footprintBarText").textContent = `${stampTitles[drawnKind].replace("章", "")}足迹 · ${drawnRoutes.length} 段 · 约 ${km} km`;
+    $("footprintBar").hidden = false;
+    const phone = matchMedia("(max-width: 900px)").matches;
+    if (phone) setWorkspaceOpen(false);
+    if (!bounds.isValid()) return;
+    // 留出顶栏、提示栏和底部控件；桌面上左侧面板开着时也避开它。
+    const map = state.map.getContainer().getBoundingClientRect();
+    const rail = document.querySelector(".app-shell.workspace-open .left-rail")?.getBoundingClientRect();
+    const left = !phone && rail && rail.right > map.left && rail.left < map.left + 40 ? rail.right - map.left + 24 : 28;
+    requestAnimationFrame(() => state.map.fitBounds(bounds, {paddingTopLeft:[left, 112], paddingBottomRight:[28, 120], maxZoom:11}));
+  }
+  function clearMainMap() {
+    mainFootprint?.remove(); mainFootprint = undefined;
+    $("footprintBar").hidden = true;
   }
 
   function rideURL(record, trip) {
@@ -333,6 +377,9 @@ const JourneyKeepsakes = (() => {
   function setup() {
     $("footprintPanel").addEventListener("toggle",refreshPassport);
     $("footprintKind").addEventListener("change",refreshPassport);
+    $("footprintOnMap").onclick=showOnMainMap;
+    $("footprintBarClose").onclick=clearMainMap;
+    $("footprintBarBack").onclick=()=>{setWorkspaceOpen(true);setWorkspaceView("experiences");setExperiencePage("passport");$("footprintPanel").open=true;};
     $("recordRidden").onclick=saveRide;
     $("routeToCard").onclick=() => {
       const entry=recordedSection(state.route);
@@ -356,5 +403,5 @@ const JourneyKeepsakes = (() => {
     $("saveRideShare").onclick=async() => { if (sharedLink) downloadFile("铁路区间分享码.png",await imageBlob($("rideShareQR"))); };
     window.addEventListener("hashchange",openSharedRide);
   }
-  return {setup,remember,refreshPassport,resetShare,openSharedRide,idFor,rideURL,readRide,pdf,copyPlace,drawQR,printQR,publicLine,stationSequence};
+  return {setup,remember,refreshPassport,showOnMainMap,clearMainMap,resetShare,openSharedRide,idFor,rideURL,readRide,pdf,copyPlace,drawQR,printQR,publicLine,stationSequence};
 })();

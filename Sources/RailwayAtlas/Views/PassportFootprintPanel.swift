@@ -12,6 +12,7 @@ struct PassportFootprintPanel: View {
     @State private var focus: UUID?
     @State private var syncingHistory=false
     @State private var historyMessage=""
+    @State private var mapOpen = false
     private struct Input: Equatable {
         let rides: [RailJourney]
         let catalogueCount, trackCount, retry: Int
@@ -20,7 +21,14 @@ struct PassportFootprintPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("实乘足迹").font(.headline)
+            HStack {
+                Text("实乘足迹").font(.headline)
+                Spacer()
+                if let snapshot, snapshot.confirmed == rides, !snapshot.sections.isEmpty {
+                    Button("在地图上看", systemImage: "map") { mapOpen = true }
+                        .accessibilityIdentifier("passport-open-map")
+                }
+            }
             if rides.isEmpty {
                 Text("归属本人且标为“已乘坐”的记录会出现在这里。给别人兑换的票可以留在账本。")
                     .font(.subheadline).foregroundStyle(.secondary)
@@ -43,6 +51,7 @@ struct PassportFootprintPanel: View {
                                          ink: FootprintInk(scheme).route, paper: FootprintInk(scheme).paper)
                             .background(FootprintInk(scheme).paper, in: RoundedRectangle(cornerRadius: 8))
                             .frame(height: 200).accessibilityIdentifier("passport-section-map")
+                            .contentShape(Rectangle()).onTapGesture { mapOpen = true }
                         Text("\(s.journey.train) · \(s.journey.from) → \(s.journey.to) · 约 \(km(s.metres)) km")
                             .font(.caption)
                         if let ev=s.evidence,ev.title.contains("历史") {
@@ -50,6 +59,8 @@ struct PassportFootprintPanel: View {
                         }
                     } else {
                         PassportOverviewMap(sections: sections).frame(height: 225)
+                            .contentShape(Rectangle()).onTapGesture { mapOpen = true }
+                            .help("点按打开可缩放的地图")
                     }
                     Text("\(CardGeography.credit) · 中国铁路 GTFS / © OpenStreetMap contributors").font(.caption2).foregroundStyle(.secondary)
                 } else {
@@ -108,6 +119,11 @@ struct PassportFootprintPanel: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(14)
         .background(Color.railwayAccent.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+        .sheet(isPresented: $mapOpen) {
+            if let snapshot {
+                PassportMapView(sections: snapshot.sections, alignment: model.map?.alignment ?? .mainlandGCJ, focus: focus)
+            }
+        }
         .task(id: Input(rides: rides, catalogueCount: model.timetables.count, trackCount: model.trackJourneys.count,
                         retry: retry, lulu: library.lulu?.edition, archive: library.archive?.edition)) {
             do {

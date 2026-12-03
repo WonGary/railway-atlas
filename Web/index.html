@@ -192,9 +192,9 @@
               <button id="passportApplyBulk" class="primary-button" type="button">应用到所选</button>
             </div>
             <details id="footprintPanel">
-              <summary>我的足迹与护照章</summary>
+              <summary>足迹地图与护照章</summary>
               <label>查看记录<select id="footprintKind"><option value="travelled">实际乘坐</option><option value="simulated">模拟旅行</option><option value="browsed">浏览过的区间</option></select></label>
-              <p id="footprintStats" class="panel-note" role="status"></p>
+              <div class="footprint-head"><p id="footprintStats" class="panel-note" role="status"></p><button id="footprintOnMap" class="text-button" type="button" disabled>在地图上看</button></div>
               <div id="footprintMap" style="height:260px;min-width:0" aria-label="所选记录的实际区间地图"></div>
               <div id="footprintStamps" class="record-actions"></div>
             </details>
@@ -485,6 +485,7 @@
         <a id="railStyleCredit" hidden href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a>
         <button class="collapse-button" data-fold type="button" aria-label="收起地图来源">−</button>
       </div>
+      <div id="footprintBar" class="footprint-bar" role="status" hidden><span id="footprintBarText"></span><button id="footprintBarBack" type="button">返回护照</button><button id="footprintBarClose" type="button" aria-label="清除地图上的足迹">清除</button></div>
       <div id="lineFocusBar" class="line-focus-bar" data-ui-surface="lineFocus" data-window-name="高亮线路" hidden>
         <span aria-live="polite"><strong id="lineFocusName"></strong> <small id="lineFocusNote"></small></span>
         <button id="clearLineFocus" type="button">恢复全图</button>
