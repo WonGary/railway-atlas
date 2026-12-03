@@ -43,6 +43,10 @@ jobs:
           codesign --verify --deep --strict "$app"
           LC_ALL=C find "$app" -print | LC_ALL=C sort | zip -X -q -y assets/Railway-Atlas-0.9.0-build4-iOS.ipa -@
           unzip -tq assets/*.ipa
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.3'
+          cache: false
       - name: Package the web and portable desktop apps
         run: python3 Portable/package.py "$RUNNER_TEMP/assets"
       - name: Upload portable and mobile assets
