@@ -112,6 +112,12 @@
     });
     // Departure station acts as issuing office and the ride fixes digits 6–10, until the user types their own.
     const followRide = () => {
+      const ride = ["postcardFrom","postcardTo","postcardDate","postcardTrain"].map(id => rawField(id)).join("|");
+      if (middle.dataset.rideKey !== ride) {
+        // 手填的出票站和第 6–10 位只对原行程有效
+        if (middle.dataset.rideKey !== undefined) { delete printStation.dataset.manual; delete middle.dataset.manual; }
+        middle.dataset.rideKey = ride;
+      }
       if (!printStation.dataset.manual && printStation.value !== rawField("postcardFrom")) {
         printStation.value = rawField("postcardFrom");
         void applyPrintStation();

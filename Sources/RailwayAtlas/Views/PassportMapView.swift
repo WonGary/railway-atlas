@@ -105,7 +105,9 @@ struct PassportMapView: View {
         }
         .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
         .mapControls {
+            #if os(macOS)
             MapZoomStepper()
+            #endif
             MapCompass()
         }
         .accessibilityLabel("实乘区间地图，共 \(traces.count) 段")

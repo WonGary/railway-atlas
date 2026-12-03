@@ -56,6 +56,11 @@ struct AtlasSettingsView: View {
                     Button("恢复默认绘制参数") { map.renderSettings = RailRenderSettings() }
                   case .layers:
                     LayerControls()
+                    Button("恢复自动图层规则") {
+                        map.forcedCategories = []; map.forcedNetworks = []
+                        map.categories = Set(RailCategory.allCases); map.networks = Set(RailNetwork.allCases)
+                        map.automaticDetail = true
+                    }
                   case .interface:
                     InterfaceSurfaceSettingsView()
                     Divider()

@@ -88,6 +88,21 @@ withBrowser(async({browser,url})=>{
         const [file]=await Promise.all([page.waitForEvent("download"),click("downloadPostcard")]);await file.saveAs(path.join(folder,`web-${train}.png`));
       }
     }
+    // 手填出票站和第 6–10 位只对原行程有效：从护照带入另一程后，两者随新行程
+    await set("paperPrintStation","上海自售");await set("paperMiddleCode","00010");
+    await page.waitForFunction(()=>document.querySelector("#paperStationPrefix").value==="30671");
+    await page.evaluate(()=>fillPostcard({train:"D174",from:"陇南",to:"广元",date:"2026-11-26",departure:"13:22"},null));
+    await page.waitForFunction(()=>document.querySelector("#paperStationPrefix").value==="45231");
+    assert.equal(await page.locator("#paperPrintStation").inputValue(),"陇南");
+    assert.equal(await page.locator("#paperMiddleCode").inputValue(),await page.evaluate(()=>TicketSaleCode.generate("陇南|广元|2026-11-26|D174")));
+    // 载入收藏会保留那张票的出票站和售票码；再从护照带入另一程，仍随新行程
+    await page.evaluate(()=>applyPostcardCollection({fields:{postcardFrom:"上海虹桥",postcardTo:"杭州东",postcardDate:"2026-09-02",postcardTrain:"G7311",
+      paperPrintStation:"上海自售",paperStationPrefix:"30671",paperMiddleCode:"00010"}}));
+    assert.equal(await page.locator("#paperStationPrefix").inputValue(),"30671");
+    assert.equal(await page.locator("#paperMiddleCode").inputValue(),"00010");
+    await page.evaluate(()=>fillPostcard({train:"G337",from:"北京西",to:"南昌西",date:"2026-12-03",departure:"08:05"},null));
+    await page.waitForFunction(()=>document.querySelector("#paperStationPrefix").value==="21152");
+    assert.equal(await page.locator("#paperMiddleCode").inputValue(),await page.evaluate(()=>TicketSaleCode.generate("北京西|南昌西|2026-12-03|G337")));
     assert.deepEqual(failures,[]);console.log("PASS Web: encrypted save, fresh page, wrong key, unlock, replace, disable and delete; masked QR, manual overrides, station codes, printed JM/HZ, four rendered services.");
   }finally{await ctx.close();}
 }).catch(e=>{console.error(e);process.exitCode=1;});

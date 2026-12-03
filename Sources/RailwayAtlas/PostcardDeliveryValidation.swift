@@ -141,6 +141,13 @@ enum PostcardDeliveryValidation {
         guard rideCode == RailwayPostcardTicket.forJourney(journey).middleCode,
               rideCode == TicketSaleCode.generate(seed: TicketSaleCode.seed(origin: journey.from, destination: journey.to, date: journey.date, train: journey.train)),
               RailwayPostcardTicket.forJourney(journey).printStationCode == "45231" else { throw DataError.invalid("同一行程的出票站或售票码不稳定") }
+        var switched = RailwayPostcardTicket.forJourney(journey)
+        switched.setPrintStation("上海自售"); switched.middleCode = "00010"; switched.middleCodeEdited = true
+        let next = RailJourney(date:"2026-12-03", train:"G337", from:"北京西", to:"南昌西", departure:"08:05")
+        let nextSeed = TicketSaleCode.seed(origin: next.from, destination: next.to, date: next.date, train: next.train)
+        switched.beginRide(origin: next.from, seed: nextSeed)
+        guard switched.printStationName == "北京西", switched.printStationCode == "21152",
+              switched.middleCode == TicketSaleCode.generate(seed: nextSeed) else { throw DataError.invalid("换行程后仍沿用上一张票的手填出票站或售票码") }
         ticket.selectClass("硬卧"); ticket.seatNumber = "03下铺"; ticket.coachNumber = "07"
         ticket.passengerName = "样张旅客"; ticket.identityNumber = "RA99123456780027"
         ticket.checkNumber = "7、8"; ticket.marks = ["惠","学"]; ticket.customMark = ""; ticket.fare = "68.50"

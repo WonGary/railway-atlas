@@ -211,6 +211,14 @@ struct RailwayPostcardTicket: Equatable, Sendable {
     var middleCode = "00010"
     /// True once the user edits digits 6–10; generated codes never overwrite it.
     var middleCodeEdited = false
+    /// A different ride starts from the departure station and its own sale code again;
+    /// manual values only belong to the ride they were typed for.
+    mutating func beginRide(origin: String, seed: String) {
+        printStationFollowsOrigin = true
+        middleCodeEdited = false
+        followOrigin(origin)
+        assignSaleCode(seed: seed)
+    }
     /// Sale method and window that stay fixed for one ride (see TicketSaleCode).
     mutating func assignSaleCode(seed: String) {
         guard !middleCodeEdited else { return }
@@ -562,7 +570,7 @@ struct RailwayPostcardView: View {
                 if ticketSeed?.fields != nil && seed.fields == nil {
                     ticket.seatClass = ""; ticket.coachNumber = ""; ticket.seatNumber = ""; ticket.fare = ""; ticket.marks.remove("学")
                 }
-                synchronizeTicket()
+                synchronizeTicket(newRide: ticketSeed?.id != seed.id || ticketSeed?.route != seed.route)
                 shareCode = nil
                 shareURL = nil
                 shareKey = ""
@@ -836,7 +844,7 @@ struct RailwayPostcardView: View {
         )
     }
 
-    private func synchronizeTicket() {
+    private func synchronizeTicket(newRide: Bool = false) {
         // A gate is a property of this draft; a passport trip has no verified gate field.
         ticket.checkNumber = ""
         ticket.applyPassport(journey.ticket)
@@ -845,9 +853,9 @@ struct RailwayPostcardView: View {
         ticket.route = RailwayPostcardTicket.routeText(from: journey.from, to: journey.to)
         ticket.originLatin = TicketText.stationLatin(for: journey.from)
         ticket.destinationLatin = TicketText.stationLatin(for: journey.to)
-        ticket.followOrigin(journey.from)
-        ticket.assignSaleCode(seed: TicketSaleCode.seed(origin: journey.from, destination: journey.to,
-                                                        date: journey.date, train: journey.train))
+        let seed = TicketSaleCode.seed(origin: journey.from, destination: journey.to, date: journey.date, train: journey.train)
+        if newRide { ticket.beginRide(origin: journey.from, seed: seed) }
+        else { ticket.followOrigin(journey.from); ticket.assignSaleCode(seed: seed) }
     }
 
     private var postcardName: String {

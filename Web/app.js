@@ -2913,6 +2913,7 @@ function applyPostcardCollection(item) {
   }
   if (item?.fields?.paperMiddleCode != null) {
     $("paperMiddleCode").dataset.manual = "1";
+    $("paperMiddleCode").dataset.rideKey = ["postcardFrom","postcardTo","postcardDate","postcardTrain"].map(id => ($(id)?.value || "").trim()).join("|");
     if (item.fields.paperPrintStation != null) $("paperPrintStation").dataset.manual = "1";
     RailwayTicketFace.syncNumbers();
   }
