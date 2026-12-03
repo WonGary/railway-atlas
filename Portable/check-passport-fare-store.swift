@@ -16,6 +16,12 @@ import RailwayCore
         var t = PassportTicket(); t.coach = "03"; t.seatClass = "硬卧代硬座"; t.seat = "017a"; t.attribute = "学生票"
         t.basis = "兑换支出绝对值 ÷ 100；历史明细"; t.fare = "88.50"; imported.ticket = t
         try check(store.save(imported) && imported.passengerOwner == .unknown && !imported.isPersonalTravel, "旧式兑换票")
+        let first = try priced.applyingFare("125.5").unwrap("首行票价"), second = try imported.applyingFare("0").unwrap("第二行零元")
+        try check(store.saveLedgerRows([(priced,first),(imported,second)]), "连续编辑事务")
+        let checkRows = try RailwayPassportDatabase.readJourneys(at:store.databaseFile)
+        try check(checkRows.contains(first) && checkRows.contains(second),"重新读取不同票价")
+        try check(!store.saveLedgerRows([(priced,first),(second,imported)]),"过期行拒绝整批")
+        try check(store.saveLedgerRows([(first,priced),(second,imported)]),"复原测试票")
         try check(imported.applyingFare("88.5") == imported, "等值不改来源")
         var unparsed = imported; unparsed.ticket?.fare = "票面不清"
         try check(unparsed.applyingFare("票面不清") == unparsed, "非标准旧票价原样保留")

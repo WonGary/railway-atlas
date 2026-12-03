@@ -92,6 +92,44 @@ final class JourneyStore: ObservableObject {
         return updated == current || save(updated)
     }
 
+    func saveLedgerRows(_ edits: [(before: RailJourney, after: RailJourney)]) -> Bool {
+        guard !readOnly else { return false }
+        var next = journeys
+        let indices = Dictionary(uniqueKeysWithValues: next.indices.map { (next[$0].id, $0) })
+        for (before, after) in edits {
+            guard let i = indices[before.id], next[i] == before, after.id == before.id else {
+                error = "编辑期间行程已变动，请重新打开连续编辑。"; return false
+            }
+            if let reason = after.validationMessage { error = reason; return false }
+            next[i] = after
+        }
+        return edits.isEmpty || commit(next)
+    }
+
+    /// Apply one fare value to a stable selection in one transaction.
+    /// Blank input clears the manually entered fare while preserving the ticket.
+    @discardableResult
+    func saveFare(_ input: String, ids: Set<UUID>) -> Bool {
+        guard !readOnly, !ids.isEmpty else { return false }
+        guard ids.isSubset(of: Set(journeys.map(\.id))) else {
+            error = "所选行程已经变化，请重新选择。"
+            return false
+        }
+        var changed = false
+        var next = journeys
+        for index in next.indices where ids.contains(next[index].id) {
+            guard let updated = next[index].applyingFare(input) else {
+                error = PassportFare.inputHint
+                return false
+            }
+            if updated != next[index] {
+                next[index] = updated
+                changed = true
+            }
+        }
+        return changed ? commit(next) : true
+    }
+
     @discardableResult
     func importReviewed(_ input: [RailJourney]) -> Bool {
         var ids = Set(journeys.map(\.id))
@@ -204,7 +242,7 @@ final class JourneyStore: ObservableObject {
 }
 
 enum ExperienceTab: String, CaseIterable, Identifiable {
-    case guess, passport, postcard, history, simulation
+    case passport, postcard, history, simulation, guess
     case blind = "rail-blind", detective = "rail-detective", puzzle = "rail-puzzle", daily = "rail-daily"
     static let games: [Self] = [.blind, .detective, .puzzle, .daily]
     var id: String { rawValue }
@@ -266,7 +304,7 @@ final class ExperienceStore: ObservableObject {
         let silhouette: RailSilhouette
         let sourceDate: String
     }
-    @Published var tab: ExperienceTab = .guess
+    @Published var tab: ExperienceTab = .passport
     @Published private(set) var cities: [CityShape] = []
     @Published var round: Round?
     @Published var guessed: String?

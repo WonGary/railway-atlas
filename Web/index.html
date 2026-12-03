@@ -19,7 +19,7 @@
 </head>
 <body>
   <header id="mapTopbar" class="topbar" data-ui-surface="topbar" data-window-name="顶部栏">
-    <div class="brand"><h1>铁道漫游</h1><span title="构建 2 · r18 · 车次字体 0.5.1" id="versionBadge">0.9.0</span></div>
+    <div class="brand"><h1>铁道漫游</h1><span title="构建 3 · r19 · 车次字体 0.5.1" id="versionBadge">0.9.0</span></div>
     <div class="top-actions">
       <button id="toggleWorkspace" class="text-button" aria-controls="workspacePanel" title="打开图层与工作区">图层</button>
       <button id="homeMap" class="text-button" title="返回全国视野">全国</button>
@@ -42,8 +42,8 @@
         <button class="workspace-tab selected" data-view="layers">图层</button>
         <button class="workspace-tab" data-view="stations">车站</button>
         <button class="workspace-tab" data-view="favorites">收藏</button>
+        <button class="workspace-tab" data-view="experiences">漫游</button>
         <button class="workspace-tab" data-view="settings">设置</button>
-        <button class="workspace-tab" data-view="experiences">更多</button>
       </nav>
       <div class="workspace-content">
         <section class="workspace-page" data-page="route" hidden>
@@ -105,19 +105,27 @@
           <p class="panel-note">选择铁路车站可在右栏查线路、线路所和本站车次。城市轨道站表按城市加载。</p>
         </section>
         <section class="workspace-page" data-page="favorites" hidden>
-          <div class="section-heading"><div><span class="eyebrow">本机保存</span><h2>我的收藏</h2></div></div>
           <label>搜索收藏<input id="favoriteFilter" type="search" placeholder="名称、城市或标签"></label>
           <div id="favoriteList" class="record-list"></div>
           <p class="panel-note">收藏只保存在当前浏览器；清除网站数据会一并移除。</p>
         </section>
         <section class="workspace-page" data-page="experiences" hidden>
-          <button id="toggleJourney" class="text-button">沿线旅行</button>
-          <div class="experience-tabs" role="tablist" aria-label="铁路漫游">
+          <nav class="experience-directory" aria-label="铁路漫游">
+          <div class="experience-group" role="group" aria-label="旅行记录">
+            <span class="group-caption" aria-hidden="true">旅行记录</span>
             <button class="experience-tab selected" data-experience="passport">护照</button>
             <button class="experience-tab" data-experience="postcard">明信片</button>
+          </div>
+          <div class="experience-group" role="group" aria-label="探索">
+            <span class="group-caption" aria-hidden="true">探索</span>
+            <button id="toggleJourney" class="experience-link">沿线旅行</button>
             <button class="experience-tab" data-experience="history">时光机</button>
+          </div>
+          <div class="experience-group experience-tabs" role="group" aria-label="游戏">
+            <span class="group-caption" aria-hidden="true">游戏</span>
             <button class="experience-tab" data-experience="quiz">猜城市</button>
           </div>
+          </nav>
           <details id="cardContextSettings">
             <summary>区间图地理轮廓</summary>
             <p class="panel-note">海岸线、沿线城市随网页提供。选择本机的 card-contours.json，可在护照和明信片上叠加陆地国界与省界。</p>
@@ -125,6 +133,7 @@
             <p id="cardContourStatus" class="panel-note" role="status">文件只保存在当前浏览器。</p>
           </details>
           <section class="experience-page" data-experience-page="passport">
+            <div id="androidTicketScan" hidden><button id="scanPhoto">拍摄纸票</button> <button id="scanAlbum">从照片还原票面</button></div>
             <form id="journeyForm" class="local-form">
               <h3>记录旅程</h3>
               <label>乘车日期<input name="date" type="date" required></label>
@@ -170,6 +179,24 @@
                 <a href="https://github.com/WonGary/railway-atlas/tree/main/BrowserExtensions/12306-points" target="_blank" rel="noopener noreferrer">安装和使用说明</a></p>
             </details>
             <div id="passportSummary" class="passport-summary"></div>
+            <div class="passport-toolbar">
+              <label>视图<select id="passportViewMode"><option value="compact">简洁</option><option value="detailed">详细</option></select></label>
+              <button id="passportSelectAll" class="text-button" type="button">全选当前记录</button>
+              <button id="passportLedgerOpen" class="text-button" type="button">连续编辑</button>
+              <dialog id="passportLedgerDialog" aria-label="连续编辑行程"><h3>连续编辑</h3>
+                <div id="passportLedgerRows"></div><p id="passportLedgerMessage" role="status"></p>
+                <button id="passportLedgerCancel" type="button">取消</button>
+                <button id="passportLedgerSave" type="button">保存所有修改</button>
+              </dialog>
+              <button id="passportClearSelection" class="text-button" type="button">清空选择</button>
+              <span id="passportSelectionStatus" class="panel-note" role="status"></span>
+            </div>
+            <div id="passportBulkBar" class="passport-bulk-bar" hidden>
+              <label>状态<select id="passportBulkStatus"><option value="">不改状态</option><option value="travelled">已乘坐</option><option value="cancelled">未乘坐</option><option value="needsReview">待核对</option></select></label>
+              <label>乘车人<select id="passportBulkOwner"><option value="">不改乘车人</option><option value="本人">本人</option><option value="非本人">非本人</option><option value="待核对">待核对</option></select></label>
+              <label>票价<input id="passportBulkFare" type="text" inputmode="decimal" placeholder="留空不改"></label>
+              <button id="passportApplyBulk" class="primary-button" type="button">应用到所选</button>
+            </div>
             <details id="footprintPanel">
               <summary>我的足迹与护照章</summary>
               <label>查看记录<select id="footprintKind"><option value="travelled">实际乘坐</option><option value="simulated">模拟旅行</option><option value="browsed">浏览过的区间</option></select></label>
@@ -195,6 +222,12 @@
           </section>
           <section class="experience-page" data-experience-page="postcard" hidden>
             <h3>制作旅程明信片</h3>
+            <div class="record-actions">
+              <button id="savePostcardCollection" class="text-button" type="button">保存到本机合集</button>
+              <button id="exportPostcardCollection" class="text-button" type="button">导出合集</button>
+              <label class="file-button">读取合集<input id="importPostcardCollection" type="file" accept=".json,application/json"></label>
+            </div>
+            <div id="postcardCollection" class="record-list"></div>
             <div class="two-fields">
               <label>出发站<input id="postcardFrom" type="text"></label>
               <label>到达站<input id="postcardTo" type="text"></label>
@@ -378,7 +411,9 @@
           </details>
         </section>
         <section class="workspace-page" data-page="settings" hidden>
+          <h3 class="settings-heading">地图与界面</h3>
           <div id="mapSettings"></div>
+          <h3 class="settings-heading">票面与乘车人</h3>
           <details class="postcard-fields"><summary>报销凭证 · 本机乘车人密码本</summary>
             <p>资料用口令加密，只存在这个浏览器，不进入行程备份。刷新或关闭页面会锁定，忘记口令只能删除重建。导出的实名票面和文字二维码含姓名及脱敏证件号。</p>
             <fieldset id="paperVaultFields"><legend>本地乘车人</legend>
@@ -403,8 +438,10 @@
             <button type="button" id="ticketDigitReset" class="text-button">恢复这个数字</button>
           </details>
           <p id="offlineReady" class="panel-note" role="status" hidden></p>
-          <button class="text-button" id="exportMapSettings">导出地图设置</button>
-          <label class="file-button">导入地图设置 JSON<input type="file" id="importMapSettings" accept=".json,application/json"></label>
+          <details class="settings-backup"><summary>地图设置备份</summary>
+            <button class="text-button" id="exportMapSettings">导出地图设置</button>
+            <label class="file-button">导入地图设置 JSON<input type="file" id="importMapSettings" accept=".json,application/json"></label>
+          </details>
           <footer id="mapCredits" aria-labelledby="creditsHeading">
             <h3 id="creditsHeading">地图来源与版权</h3>
             <div>当前图层 <div id="activeMapCredits"></div></div>

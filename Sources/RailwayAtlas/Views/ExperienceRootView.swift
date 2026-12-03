@@ -1,6 +1,18 @@
 import RailwayCore
 import SwiftUI
 
+private enum ExperienceGroup: String, CaseIterable {
+    case journal = "旅行记录", explore = "探索", games = "游戏"
+
+    var tabs: [ExperienceTab] {
+        switch self {
+        case .journal: [.passport, .postcard]
+        case .explore: [.simulation, .history]
+        case .games: [.guess] + ExperienceTab.games
+        }
+    }
+}
+
 struct ExperienceRootView: View {
     @StateObject private var model: ExperienceStore
     @StateObject private var passport: JourneyStore
@@ -25,7 +37,11 @@ struct ExperienceRootView: View {
             NavigationStack {
                 VStack(spacing: 0) {
                     Picker("漫游项目", selection: $model.tab) {
-                        ForEach(ExperienceTab.allCases) { Label($0.title, systemImage: $0.icon).tag($0) }
+                        ForEach(ExperienceGroup.allCases, id: \.self) { group in
+                            Section(group.rawValue) {
+                                ForEach(group.tabs) { Label($0.title, systemImage: $0.icon).tag($0) }
+                            }
+                        }
                     }.pickerStyle(.menu).padding()
                     content
                 }
@@ -49,26 +65,32 @@ struct ExperienceRootView: View {
                 Text("RAILWAY STORIES").font(.system(size: 9, weight: .medium)).tracking(2)
                     .foregroundStyle(.secondary)
             }.padding(.top, 26)
-            VStack(spacing: 6) {
-                ForEach(ExperienceTab.allCases) { item in
-                    Button { model.tab = item } label: {
-                        Label(item.title, systemImage: item.icon)
-                            .font(.system(size: 13, weight: model.tab == item ? .semibold : .regular))
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                            .background(model.tab == item ? Color.railwayAccent.opacity(0.12) : .clear,
-                                        in: RoundedRectangle(cornerRadius: 10))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(ExperienceGroup.allCases, id: \.self) { group in
+                        Text(group.rawValue).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            .padding(.leading, 10).padding(.top, 10).accessibilityAddTraits(.isHeader)
+                        ForEach(group.tabs) { item in
+                            navigationButton(item)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(model.tab == item ? Color.railwayAccent : .primary)
-                    .accessibilityIdentifier("experience-tab-\(item.rawValue)")
                 }
             }
-            Spacer()
-            VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: "sparkle").foregroundStyle(.secondary)
-                Text("地图之外\n也有值得收藏的故事").font(.caption).foregroundStyle(.secondary).lineSpacing(4)
-            }.padding(.bottom, 24)
         }.padding(.horizontal, 18).background(.quaternary.opacity(0.2))
+    }
+
+    private func navigationButton(_ item: ExperienceTab) -> some View {
+        Button { model.tab = item } label: {
+            Label(item.title, systemImage: item.icon)
+                .font(.system(size: 13, weight: model.tab == item ? .semibold : .regular))
+                .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                .background(model.tab == item ? Color.railwayAccent.opacity(0.12) : .clear,
+                            in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(model.tab == item ? Color.railwayAccent : .primary)
+        .accessibilityAddTraits(model.tab == item ? .isSelected : [])
+        .accessibilityIdentifier("experience-tab-\(item.rawValue)")
     }
 
     private var content: some View {

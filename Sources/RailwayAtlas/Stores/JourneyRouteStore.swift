@@ -15,10 +15,11 @@ extension ExperienceStore {
         } catch {
             try Task.checkCancellation()
             if let saved = await routeRepository.savedRoute(timetable) { return saved }
-            if !retryMissing { throw error }
         }
         if !retryMissing {
             if let saved = await routeRepository.savedRoute(timetable) { return saved }
+            if let local = try? await routeRepository.route(timetable, allowNetwork:false) { return local }
+            try Task.checkCancellation()
             throw DataError.invalid("这份时刻表还没有连续轨迹。可用「重新匹配」从地图补查。")
         }
         let result = try await routeRepository.route(timetable, allowNetwork: online)
@@ -274,10 +275,15 @@ extension ExperienceStore {
             try Task.checkCancellation()
             if let section = try? routed.passengerSection(from:journey.from,to:journey.to),
                let saved = await cachedPassengerRoute(section, full: routed) { return saved }
-            if !retryMissing { throw error }
         }
         let section = try routed.passengerSection(from: journey.from, to: journey.to)
         if let saved = await cachedPassengerRoute(section, full: routed) { return saved }
+        // Opening the map may have populated the shared tile cache. Retry the
+        // bounded local matcher before reporting a missing passport route.
+        if (!online || !retryMissing), let cached = try? await routeRepository.route(section, allowNetwork: false) {
+            return cached
+        }
+        try Task.checkCancellation()
         if !retryMissing {
             throw DataError.invalid("该乘车区间还没有连续轨迹。可用「重新匹配乘车路线」补查。")
         }

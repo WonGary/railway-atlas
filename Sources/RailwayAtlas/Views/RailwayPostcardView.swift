@@ -388,6 +388,20 @@ struct RailwayPostcardView: View {
     @State private var route: RailTrackJourney?
     @State private var loadedKey = ""
     @State private var preparing = false
+    @State private var albumOpen = false
+    @State private var albumFiles: [URL] = []
+    @State private var albumMessage = ""
+    private func albumDirectory() throws -> URL {
+        let base = try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
+        let path = base.appendingPathComponent("RailwayAtlas/PostcardAlbum", isDirectory:true)
+        try FileManager.default.createDirectory(at:path,withIntermediateDirectories:true)
+        return path
+    }
+    private func readAlbum() {
+        do { albumFiles = try FileManager.default.contentsOfDirectory(at:albumDirectory(),includingPropertiesForKeys:nil)
+            .filter { $0.pathExtension == "png" }.sorted { $0.lastPathComponent > $1.lastPathComponent } }
+        catch { albumMessage = error.localizedDescription }
+    }
     @State private var retry = 0
     @State private var ticket = RailwayPostcardTicket()
     @AppStorage(TicketPassengerVault.defaultKey) private var useLocalPassenger = false
@@ -440,6 +454,11 @@ struct RailwayPostcardView: View {
                 TimetableLibraryPanel(library: model.library) {
                     model.postcardDraft = $0.draftJourney
                 }
+                HStack {
+                    Button("本机明信片合集", systemImage:"photo.on.rectangle") { readAlbum(); albumOpen = true }
+                    Button("收藏当前票面") { export(.png, toAlbum:true) }.disabled(!canExport)
+                }
+                if !albumMessage.isEmpty { Text(albumMessage).font(.caption) }
 
                 actionLayout {
                     Picker("样式", selection: $model.postcardStyle) {
@@ -671,6 +690,27 @@ struct RailwayPostcardView: View {
                 }
             }
         }
+        .sheet(isPresented:$albumOpen) {
+            VStack(alignment:.leading) {
+                HStack { Text("本机明信片合集 · \(albumFiles.count) 张").font(.headline); Spacer(); Button("关闭") { albumOpen = false } }
+                if albumFiles.isEmpty { Text("还没有收藏。请在票面预览上方点「收藏当前票面」。") }
+                ScrollView { LazyVStack {
+                    ForEach(albumFiles,id:\.self) { url in
+                        VStack {
+                            #if os(macOS)
+                            if let image = NSImage(contentsOf:url) { Image(nsImage:image).resizable().scaledToFit() }
+                            #else
+                            if let image = UIImage(contentsOfFile:url.path) { Image(uiImage:image).resizable().scaledToFit() }
+                            #endif
+                            ShareLink(item:url) { Label("导出此张",systemImage:"square.and.arrow.up") }
+                        }.padding(.bottom,6)
+                    }
+                } }
+            }.padding()
+            #if os(macOS)
+            .frame(minWidth:440,minHeight:360)
+            #endif
+        }
         .fileExporter(
             isPresented: $exporting,
             document: output,
@@ -707,7 +747,7 @@ struct RailwayPostcardView: View {
         ticket.destinationLatin = TicketText.stationLatin(for: journey.to)
     }
 
-    private func export(_ selected: PostcardOutput) {
+    private func export(_ selected: PostcardOutput, toAlbum: Bool = false) {
         guard canExport else {
             error = "请先完成实际乘车区间匹配"
             return
@@ -740,7 +780,13 @@ struct RailwayPostcardView: View {
             let w = Int((Double(cgImage.height) * 85.6 / 54).rounded())
             let crop = CGRect(x:(cgImage.width-w)/2,y:0,width:w,height:cgImage.height)
             let image = stock ? (cgImage.cropping(to:crop) ?? cgImage) : cgImage
-            output = PostcardDocument(try selected.encode(image))
+            let data = try selected.encode(image)
+            if toAlbum {
+                let name = "\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString).png"
+                try data.write(to:albumDirectory().appendingPathComponent(name), options:.atomic)
+                albumMessage = "已收藏，可在本机明信片合集中查看。"; return
+            }
+            output = PostcardDocument(data)
             format = selected
             error = nil
             exporting = true

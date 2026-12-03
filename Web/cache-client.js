@@ -38,12 +38,20 @@ const LocalRailCache = (() => {
     finally { input.disabled = false; }
   }
   function setup() {
+    viewed = readStored("railway-atlas-viewed-track-cache",false);
     $("railCacheFile").onchange = event => {
       const file = event.target.files[0]; event.target.value="";
       if (file) activate(file);
     };
     activate();
   }
-  return {setup, match:(plan,stops)=>call({type:"match",plan,stops}), read:(coords) => loaded ? call({type:"tile",x:coords.x,y:coords.y,z:coords.z}) : Promise.resolve([]),
+  let viewed = false, full = false;
+  function remember(coords,layer,bytes) {
+    if (full || coords.z<7) return;
+    call({type:"remember",...coords,layer,bytes}).then(()=>{
+      if (!viewed) {viewed=true; writeStored("railway-atlas-viewed-track-cache",true);}
+    }).catch(()=>{full=true;});
+  }
+  return {setup, remember, get canMatch(){return loaded || viewed;}, match:(plan,stops)=>call({type:"match",plan,stops}), read:(coords) => loaded ? call({type:"tile",x:coords.x,y:coords.y,z:coords.z}) : Promise.resolve([]),
     get loaded() { return loaded; }};
 })();

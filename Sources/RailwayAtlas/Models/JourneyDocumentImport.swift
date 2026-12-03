@@ -6,6 +6,33 @@ import RailwayCore
 import Vision
 
 enum JourneyDocumentImport {
+    // Read printed fields only. Do not keep OCR text, passenger IDs or ticket barcodes.
+    static func paperTicket(_ text: String) -> RailJourney? {
+        let s = text.folding(options: .widthInsensitive, locale: nil)
+        func captures(_ pattern: String) -> [[String]] {
+            guard let r = try? NSRegularExpression(pattern: pattern) else { return [] }
+            let n = s as NSString
+            return r.matches(in: s, range: NSRange(location: 0, length: n.length)).map { m in
+                (1..<m.numberOfRanges).map { m.range(at:$0).location == NSNotFound ? "" : n.substring(with:m.range(at:$0)) }
+            }
+        }
+        let date = captures(#"((?:19|20)\d{2})\s*[年./-]\s*(\d{1,2})\s*[月./-]\s*(\d{1,2})"#).first
+        let train = captures(#"(?<![A-Za-z0-9])([GDCZTKYSL]\s*\d{1,4})(?![A-Za-z0-9])"#).first?.first ?? ""
+        let stations = captures(#"([\p{Han}]{1,9})站(?!售|码)"#).compactMap(\.first)
+        let fare = captures(#"[¥￥]\s*(\d+(?:\.\d{1,2})?)"#).first?.first ?? ""
+        guard date != nil, !train.isEmpty || stations.count >= 2, !fare.isEmpty || stations.count >= 2 else { return nil }
+        let d = date!
+        let time = captures(#"(?<!\d)([012]?\d):([0-5]\d)"#).first
+        var ride = RailJourney(date: String(format:"%@-%02d-%02d",d[0],Int(d[1]) ?? 0,Int(d[2]) ?? 0),
+            train: train.replacingOccurrences(of:" ",with:""), from: stations.first ?? "", to: stations.dropFirst().first ?? "",
+            departure: time.map { String(format:"%02d:%@",Int($0[0]) ?? 0,$0[1]) } ?? "", source:"纸票 OCR · 待核对")
+        var t = PassportTicket(); t.fare = fare
+        t.seatClass = captures("(商务座|特等座|一等座|二等座|硬座|软座|硬卧|软卧|无座)").first?.first ?? ""
+        t.coach = captures(#"(\d{1,3})\s*车"#).first?.first ?? ""
+        t.seat = captures(#"\d{1,3}\s*车\s*(\d{1,3}[A-Za-z上中下]?)\s*(?:号|铺)?"#).first?.first ?? ""
+        ride.ticket = t.isEmpty ? nil : t
+        return ride
+    }
     struct Result: Sendable {
         var journeys: [RailJourney] = []
         var notes: [String] = []
@@ -19,6 +46,8 @@ enum JourneyDocumentImport {
                 if let evidence {
                     let extracted = PassportEvidence.extract(text, source: evidence, personalName: personalName)
                     result.journeys += extracted.rides; skipped += extracted.skipped
+                } else if (ordinarySource.contains("图片") || ordinarySource.contains("PDF")), let paper = paperTicket(text) {
+                    result.journeys.append(paper)
                 } else { result.journeys += JourneyImport.text(text, source: ordinarySource) }
             }
             for url in urls.prefix(30) {

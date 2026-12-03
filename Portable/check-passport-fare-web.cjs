@@ -25,6 +25,23 @@ withBrowser(async ({browser, url}) => {
     const edit = async text => record(text).locator(".edit-journey-fare").click();
     const change = async (text, value) => { await edit(text); await fare.fill(value); await save.click(); };
     await open();
+    await page.locator("#passportMissingFare").check();
+    await page.locator("#passportSelectAll").click();
+    assert.equal(await page.locator("#passportSelectionStatus").textContent(),"已选 1 条");
+    await page.locator("#passportLedgerOpen").click();
+    assert.equal(await page.locator("#passportLedgerRows fieldset").count(),1);
+    await page.locator("#passportLedgerCancel").click();
+    await page.locator("#passportClearSelection").click();
+    await page.locator("#passportMissingFare").uncheck();
+    await page.locator("#passportLedgerOpen").click();
+    const prices=page.locator("#passportLedgerRows [data-key=fare]");
+    await prices.nth(0).fill("125.5"); await prices.nth(1).fill("0");
+    await page.locator("#passportLedgerSave").click();
+    assert.deepEqual((await rows()).map(r=>r.ticket.fare),["125.5","0"]);
+    await page.reload({waitUntil:"domcontentloaded"});
+    assert.deepEqual((await rows()).map(r=>r.ticket.fare),["125.5","0"]);
+    await page.evaluate(seed=>localStorage.setItem("railway-atlas-passport",JSON.stringify(seed)),[mine,redemption]);
+    await open();
     const form = page.locator("#journeyForm"), field = name => form.locator(`[name=${name}]`);
     for (const [name,value] of Object.entries({date:"2025-03-03",train:"D321",from:"丙东",to:"丁南",fare:"098.50"}))
       await field(name).fill(value);

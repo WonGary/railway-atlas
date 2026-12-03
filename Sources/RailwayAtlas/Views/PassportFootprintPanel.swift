@@ -85,12 +85,16 @@ struct PassportFootprintPanel: View {
                                             Text(ev.table.stops.map(\.station).joined(separator:" → "))
                                             if let km=ev.kilometres.last {Text("\(ev.corridorDistance ? "经由参考里程" : "区间计价里程")：\(km) 公里。未计入地图轨道里程。")}
                                             else {Text("已查到乘车日站序，来源未提供可核对的区间里程。")}
-                                            if let coverage=item.coverage { PassportPartialRouteView(coverage:coverage) }
+                                            if let coverage=item.coverage { PassportPartialRouteView(coverage:coverage,rideID:item.journey.id) }
+                                            else { PassportMapChoices(rideID:item.journey.id,from:item.journey.from,to:item.journey.to) }
                                             if let issue=item.coverageIssue, issue != item.reason { Text("分段核对：\(issue)") }
                                             Text("\(ev.table.source.title)\n\(ev.table.source.note)\n\(item.reason)").foregroundStyle(.secondary)
                                         }.textSelection(.enabled)
                                     }
-                                } else {Text("\(title)\n\(item.coverageIssue ?? item.reason)").textSelection(.enabled)}
+                                } else {
+                                    Text("\(title)\n\(item.coverageIssue ?? item.reason)").textSelection(.enabled)
+                                    PassportMapChoices(rideID:item.journey.id,from:item.journey.from,to:item.journey.to)
+                                }
                             }
                             Button("重新检查本机径路") { retry += 1 }
                         }.font(.caption).padding(.top, 5)

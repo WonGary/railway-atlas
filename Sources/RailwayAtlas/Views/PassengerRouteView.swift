@@ -23,6 +23,7 @@ struct PassengerRouteView: View {
                 ProgressView("正在按车次匹配乘车区间…").frame(maxWidth: .infinity, minHeight: 220)
             }
             if let error { Text(error).font(.caption).foregroundStyle(.orange) }
+            if !loading { PassportMapChoices(rideID:journey.id,from:journey.from,to:journey.to) }
             HStack {
                 Button("重试") { retry += 1 }.disabled(loading)
                 Button("制成明信片") { model.makePostcard(journey); dismiss() }.disabled(route == nil)

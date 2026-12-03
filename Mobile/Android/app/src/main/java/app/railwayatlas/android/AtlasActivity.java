@@ -18,6 +18,14 @@ import java.io.ByteArrayInputStream;
 import java.io.OutputStream;
 import java.util.Collections;
 import org.json.JSONObject;
+import java.io.File;
+import java.util.regex.*;
+import android.provider.MediaStore;
+import androidx.core.content.FileProvider;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions;
 
 public final class AtlasActivity extends Activity {
     private static final String ORIGIN = "https://appassets.androidplatform.net";
@@ -28,6 +36,49 @@ public final class AtlasActivity extends Activity {
     private WebViewAssetLoader assets;
     private ValueCallback<Uri[]> chooser;
     private byte[] exportBytes;
+    private static final int PHOTO=3, ALBUM=4;
+    private File cameraFile;
+    private void ticketSource(String mode) {
+        try {
+            if ("photo".equals(mode)) {
+                File dir=new File(getCacheDir(),"ticket-camera"); dir.mkdirs();
+                cameraFile=File.createTempFile("scan-", ".jpg",dir);
+                Uri uri=FileProvider.getUriForFile(this,getPackageName()+".ticketcamera",cameraFile);
+                startActivityForResult(new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT,uri)
+                    .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_READ_URI_PERMISSION),PHOTO);
+            } else if ("album".equals(mode)) startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),ALBUM);
+        } catch(Exception e){ if(cameraFile!=null)cameraFile.delete(); cameraFile=null;notice("无法打开相机或照片。"); }
+    }
+    private static String field(String text,String expression) {
+        Matcher m=Pattern.compile(expression).matcher(text);return m.find()?m.group(1):"";
+    }
+    private void recognize(Uri uri, File temporary) {
+        TextRecognizer reader=TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build());
+        try {
+            reader.process(InputImage.fromFilePath(this,uri)).addOnSuccessListener(result->{
+                try {
+                    String s=java.text.Normalizer.normalize(result.getText(),java.text.Normalizer.Form.NFKC);
+                    JSONObject r=new JSONObject(),t=new JSONObject();
+                    Matcher stations=Pattern.compile("([\\p{IsHan}]{1,9})站(?!售|码)").matcher(s);
+                    r.put("from",stations.find()?stations.group(1):"");r.put("to",stations.find()?stations.group(1):"");
+                    r.put("train",field(s,"(?<![A-Za-z0-9])([GDCZTKYSL]\\d{1,4})(?![A-Za-z0-9])"));
+                    Matcher d=Pattern.compile("((?:19|20)\\d{2})\\s*[年./-]\\s*(\\d{1,2})\\s*[月./-]\\s*(\\d{1,2})").matcher(s);
+                    r.put("date",d.find()?String.format(java.util.Locale.ROOT,"%s-%02d-%02d",d.group(1),Integer.parseInt(d.group(2)),Integer.parseInt(d.group(3))):"");
+                    r.put("departure",field(s,"(?<!\\d)([012]?\\d:[0-5]\\d)"));
+                    t.put("fare",field(s,"[¥￥]\\s*(\\d+(?:\\.\\d{1,2})?)"));t.put("coach",field(s,"(\\d{1,3})\\s*车"));
+                    t.put("seat",field(s,"\\d{1,3}\\s*车\\s*(\\d{1,3}[A-Za-z上中下]?)"));
+                    t.put("seatClass",field(s,"(商务座|特等座|一等座|二等座|硬座|软座|硬卧|软卧|无座)"));
+                    r.put("ticket",t);
+                    if (r.optString("date").isEmpty() && r.optString("from").isEmpty() && r.optString("train").isEmpty()) {notice("没有读出纸票，请换一张清晰照片。");return;}
+                    if(!isDestroyed() && main.getUrl()!=null && main.getUrl().startsWith(START))
+                        main.evaluateJavascript("reviewPaperTicket("+r.toString()+")",null);
+                } catch(Exception e){ notice("未能读取票面字段。"); }
+            }).addOnFailureListener(e->notice("无法识别这张照片。")).addOnCompleteListener(task->{
+                reader.close(); if(temporary!=null)temporary.delete();
+            });
+        } catch(Exception e){reader.close();if(temporary!=null)temporary.delete();notice("无法打开票面照片。");}
+    }
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -102,6 +153,8 @@ public final class AtlasActivity extends Activity {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(view, "RailwayFileExport", Collections.singleton(ORIGIN),
                     (v, msg, origin, top, reply) -> { if (top) requestExport(msg.getData()); });
+            WebViewCompat.addWebMessageListener(view,"RailwayTicketScan",Collections.singleton(ORIGIN),
+                    (v,msg,origin,top,reply)->{if(top && v==main) ticketSource(msg.getData());});
         }
         return view;
     }
@@ -127,6 +180,11 @@ public final class AtlasActivity extends Activity {
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request,result,data);
         Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+        if(request==PHOTO && cameraFile!=null) {
+            File temp=cameraFile;cameraFile=null;
+            if(result==RESULT_OK)recognize(Uri.fromFile(temp),temp);else temp.delete();
+        }
+        if(request==ALBUM && uri!=null && "content".equals(uri.getScheme())) recognize(uri,null);
         if (request == IMPORT && chooser != null) {
             chooser.onReceiveValue(uri == null ? null : new Uri[]{uri}); chooser = null;
         }

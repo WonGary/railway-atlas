@@ -266,11 +266,16 @@ const RailMapLayers = (() => {
     }
   }
   let primaryRetryAt=0, primaryReady=false, primaryProbe;
-  async function primaryTile(url,signal) {
+  async function primaryTile(url,signal,coords,layer) {
+    function decode(bytes) {
+      const tile=AtlasVector.decode(bytes);
+      LocalRailCache.remember(coords,layer,bytes);
+      return tile;
+    }
     if (!primaryReady) {
       // One short request tests whether this browser can reach the railway
       // source; a CORS refusal should not stall every tile in the viewport.
-      primaryProbe ??= {url,result:timedResponse(url,null,2000).then(AtlasVector.decode)};
+      primaryProbe ??= {url,result:timedResponse(url,null,2000).then(decode)};
       const probe=primaryProbe;
       try {
         const tile=await probe.result;
@@ -279,16 +284,18 @@ const RailMapLayers = (() => {
       } finally { if (primaryProbe===probe) primaryProbe=null; }
     }
     signal.throwIfAborted();
-    return AtlasVector.decode(await timedResponse(url,signal));
+    return decode(await timedResponse(url,signal));
   }
   async function onlineTile({x,y,z}, signal) {
     if (Date.now()>=primaryRetryAt) {
       const layers="railway_line_high,railway_text_km";
       try {
-        const track=await primaryTile(`https://openrailwaymap.app/${layers}/${z}/${x}/${y}`,signal);
+        const track=await primaryTile(`https://openrailwaymap.app/${layers}/${z}/${x}/${y}`,signal,{x,y,z},layers);
         if (z>=9) {
           try {
-            const stations=AtlasVector.decode(await timedResponse(`https://openrailwaymap.app/standard_railway_text_stations/${z}/${x}/${y}`,signal));
+            const bytes=await timedResponse(`https://openrailwaymap.app/standard_railway_text_stations/${z}/${x}/${y}`,signal);
+            const stations=AtlasVector.decode(bytes);
+            LocalRailCache.remember({x,y,z},"standard_railway_text_stations",bytes);
             return {layers:{...track.layers,...stations.layers}};
           } catch (error) { if(signal.aborted) throw error; }
         }

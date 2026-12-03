@@ -2,7 +2,7 @@ import initSQLite from "./vendor/sqlite/index.mjs";
 import {matchCache} from "./track-match.mjs";
 import {decode} from "./vendor/vector.mjs";
 
-let pool, database;
+let pool, database, browsed;
 async function openPool() {
   if (!pool) {
     const sqlite = await initSQLite({print(){},printErr(){}});
@@ -19,11 +19,29 @@ function openCache(path) {
     return db;
   } catch (error) { db.close(); throw error; }
 }
-async function command({type, file, path, z, x, y, plan, stops}) {
+function browserDB() {
+  if (!browsed) {
+    browsed=new pool.OpfsSAHPoolDb("/viewed-rail","c");
+    browsed.exec(`PRAGMA max_page_count=16384;
+      CREATE TABLE IF NOT EXISTS tiles(source TEXT,layer TEXT,z INTEGER,x INTEGER,y INTEGER,data BLOB,
+      PRIMARY KEY(source,layer,z,x,y)) WITHOUT ROWID;`);
+  }
+  return browsed;
+}
+async function command({type, file, path, z, x, y, plan, stops, layer, bytes}) {
   await openPool();
+  if (type==="remember") {
+    if (bytes?.length && bytes.length<=12000000 && z>=7 && z<=16)
+      browserDB().exec({sql:"INSERT OR REPLACE INTO tiles VALUES(?,?,?,?,?,?)",bind:["https://openrailwaymap.app",layer,z,x,y,bytes]});
+    return true;
+  }
   if (type === "match") {
-    if (!database) throw Error("请先导入铁路 .railcache 瓦片库。");
-    return matchCache(database,decode,plan,stops);
+    const sources=[database,browserDB()].filter(Boolean);
+    const combined={
+      exec:q=>sources.forEach(db=>db.exec(q)),
+      selectValues:(q,args)=>[...new Set(sources.flatMap(db=>db.selectValues(q,args)))]
+    };
+    return matchCache(combined,decode,plan,stops);
   }
   if (type === "import" || type === "restore") {
     const allowed = ["/cache-a","/cache-b"];

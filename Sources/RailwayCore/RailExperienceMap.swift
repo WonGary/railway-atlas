@@ -5,7 +5,7 @@ import CSQLite
 public enum RailExperienceCache {
     public static func read(_ url: URL, bounds: MapBounds? = nil, metroOnly: Bool = true,
                             zoom: Int? = nil, layers: [RailTileLayer]? = nil,
-                            tiles: Set<RailTile>? = nil) throws -> RailTileFeatures {
+                            tiles: Set<RailTile>? = nil, includeChildren: Bool = false) throws -> RailTileFeatures {
         guard FileManager.default.fileExists(atPath: url.path) else { return RailTileFeatures() }
         var db: OpaquePointer?
         guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let db else {
@@ -20,10 +20,11 @@ public enum RailExperienceCache {
         // Constrain the rows before SQLite sorts or materializes any tile BLOBs.
         let layerList = selected.map { "'\($0.rawValue)'" }.joined(separator: ",")
         var predicates = ["layer IN (\(layerList))"]
-        if let zoom { predicates.append("z = \(zoom)") }
+        if let zoom { predicates.append(includeChildren ? "z BETWEEN \(zoom) AND 16" : "z = \(zoom)") }
         if let tiles, let minX = tiles.map(\.x).min(), let maxX = tiles.map(\.x).max(),
            let minY = tiles.map(\.y).min(), let maxY = tiles.map(\.y).max() {
-            predicates += ["x BETWEEN \(minX) AND \(maxX)", "y BETWEEN \(minY) AND \(maxY)"]
+            let shift = includeChildren && zoom != nil ? " >> (z - \(zoom!))" : ""
+            predicates += ["(x\(shift)) BETWEEN \(minX) AND \(maxX)", "(y\(shift)) BETWEEN \(minY) AND \(maxY)"]
         }
         let sql = "SELECT layer,z,x,y,data,fetched FROM tiles WHERE " + predicates.joined(separator: " AND ") + " ORDER BY fetched DESC"
         guard sqlite3_prepare_v2(db, sql, -1, &query, nil) == SQLITE_OK, let query else {
@@ -38,7 +39,9 @@ public enum RailExperienceCache {
             let raw = String(cString: sqlite3_column_text(query, 0))
             let z = Int(sqlite3_column_int(query, 1))
             let tile = RailTile(z: z, x: Int(sqlite3_column_int(query, 2)), y: Int(sqlite3_column_int(query, 3)))
-            if let layer = RailTileLayer(rawValue: raw), tiles?.contains(tile) != false, bounds == nil || tile.bounds.intersects(bounds!),
+            let shift = includeChildren ? max(0,z-(zoom ?? z)) : 0
+            let key = RailTile(z:z-shift,x:tile.x >> shift,y:tile.y >> shift)
+            if let layer = RailTileLayer(rawValue: raw), tiles?.contains(key) != false, bounds == nil || tile.bounds.intersects(bounds!),
                seen.insert("\(raw)/\(tile.path)").inserted {
                 let count = Int(sqlite3_column_bytes(query, 4))
                 bytes += count

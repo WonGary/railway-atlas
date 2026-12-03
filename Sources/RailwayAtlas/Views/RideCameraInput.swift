@@ -1,5 +1,52 @@
 import MapKit
 
+#if os(iOS)
+import SwiftUI
+import UIKit
+
+/// A small camera bridge used by the passport OCR flow.
+struct TicketCameraInput: UIViewControllerRepresentable {
+    let onImage: (Data) -> Void
+    let onCancel: () -> Void
+
+    static var available: Bool {
+        UIImagePickerController.isSourceTypeAvailable(.camera)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.cameraCaptureMode = .photo
+        picker.delegate = context.coordinator
+        picker.allowsEditing = false
+        return picker
+    }
+
+    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let parent: TicketCameraInput
+        init(_ parent: TicketCameraInput) { self.parent = parent }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.onCancel()
+        }
+
+        func imagePickerController(_ picker: UIImagePickerController,
+                                   didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            let image = (info[.originalImage] as? UIImage) ?? (info[.editedImage] as? UIImage)
+            if let data = image?.jpegData(compressionQuality: 0.92) {
+                parent.onImage(data)
+            } else {
+                parent.onCancel()
+            }
+        }
+    }
+}
+#endif
+
 final class RidePlaceAnnotation: MKPointAnnotation {}
 
 extension MKMapView {

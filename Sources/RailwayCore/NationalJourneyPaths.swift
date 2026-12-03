@@ -225,6 +225,31 @@ public actor NationalJourneyPaths {
         if pairPoints.count >= 2400 { pairPoints.removeAll(keepingCapacity:true) }
         pairPoints[ep] = shape; return shape
     }
+    public struct MapAlternative: Identifiable, Sendable {
+        public let id: String, points: [Coordinate], kilometres: Double
+    }
+    /// Display-only alternatives from published runs. These do not identify the passenger's train.
+    public func mapAlternatives(from a:String,to b:String) throws -> [MapAlternative] {
+        try fillPairIndex()
+        var picks = [MapAlternative]()
+        for (key,rev) in [(a+"\u{1f}"+b,false),(b+"\u{1f}"+a,true)] {
+            var lists = (pairIndex?[key] ?? []).sorted().map { [$0] }
+            lists += (throughPairs[key] ?? []).sorted { $0.lexicographicallyPrecedes($1) }.prefix(64).map { $0.map { encodedShapes[$0] } }
+            for legs in lists.prefix(128) {
+                try Task.checkCancellation()
+                let decoded = legs.compactMap(decodedPair)
+                guard decoded.count == legs.count, zip(decoded,decoded.dropFirst()).allSatisfy({ RailTrackJourney.metres($0.last!,$1.first!) <= 120 }) else { continue }
+                let p = decoded.flatMap { $0 }, points = rev ? Array(p.reversed()) : p
+                guard points.count >= 2, zip(points,points.dropFirst()).allSatisfy({ RailTrackJourney.metres($0,$1) < 2000 }) else { continue }
+                if picks.contains(where:{ Self.uniqueCorridor([$0.points,points]) != nil }) { continue }
+                let id = SHA256.hash(data:Data((String(rev)+legs.joined(separator:"\n")).utf8)).prefix(12).map {String(format:"%02x",$0)}.joined()
+                picks.append(.init(id:id, points:points, kilometres:RailTrackJourney.length(points)/1000))
+                if picks.count >= 6 { break }
+            }
+            if picks.count >= 6 { break }
+        }
+        return picks.sorted { ($0.kilometres,$0.id) < ($1.kilometres,$1.id) }
+    }
     private func pairShapes(_ a:String,_ b:String,km:Double)throws->[[Coordinate]] {
         try fillPairIndex()
         var result=[[Coordinate]]()

@@ -230,6 +230,7 @@ public actor RailJourneyRouteRepository {
     private let mapCache: URL
     private let tiles: RailwayTileRepository
     private var stationCache: [RailStation]?
+    private var stationRevision = [Date?]()
     public init(directory: URL, mapCache: URL) {
         self.directory = directory; self.mapCache = mapCache
         self.tiles = RailwayTileRepository(directory: directory.appendingPathComponent("Tiles"))
@@ -266,10 +267,14 @@ public actor RailJourneyRouteRepository {
         let file = cacheFile(timetable)
         if let saved = savedRoute(timetable) { return saved }
         let journeyTiles = directory.appendingPathComponent("Tiles/railways.railcache")
-        if stationCache == nil {
+        let revision = [mapCache, journeyTiles].flatMap { [$0, URL(fileURLWithPath:$0.path+"-wal")] }.map {
+            try? $0.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate
+        }
+        if stationCache == nil || revision != stationRevision {
             var stored: [RailStation] = []
             for cache in [mapCache, journeyTiles] {
                 stored += (try? RailExperienceCache.read(cache, zoom: 10, layers: [.stations]))?.stations ?? []
+                stored += (try? RailExperienceCache.read(cache, zoom: 11, layers: [.stations],includeChildren:true))?.stations ?? []
                 try Task.checkCancellation()
             }
             let file = directory.appendingPathComponent("station-locations.json")
@@ -278,6 +283,7 @@ public actor RailJourneyRouteRepository {
                 stored += stations.filter { $0.coordinate.isValid }
             }
             stationCache = stored
+            stationRevision = revision
         }
         var features = RailTileFeatures()
         features.stations = stationCache ?? []
@@ -319,6 +325,13 @@ public actor RailJourneyRouteRepository {
             return result
         } catch {
             try Task.checkCancellation()
+            for cache in [mapCache, journeyTiles] {
+                features.lines += (try? RailExperienceCache.read(cache, zoom:10, layers:[.tracks],tiles:requested,includeChildren:true))?.lines ?? []
+            }
+            try Task.checkCancellation()
+            if let result = try? RailJourneyMatcher.match(timetable,features:features) {
+                try save(result,timetable:timetable,file:file); return result
+            }
             if !allowNetwork { throw error }
         }
         guard requested.count <= 700 else { throw DataError.invalid("沿线轨道覆盖不足，请先缓存途经地区或选择较短的乘车区间。") }
