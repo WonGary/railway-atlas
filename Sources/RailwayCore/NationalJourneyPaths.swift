@@ -388,13 +388,18 @@ public actor NationalJourneyPaths {
     /// 按车型挑选：比较同类车次走过各条走廊的次数（G、C 看高速，D 看动车、没有再看高速，其余看普速），
     /// 次数按与计价里程的偏差打折：4.5% 以内照计，8% 以内计一半，18% 以内计四分之一。
     /// 这样高铁按并行普速线计价时仍走高铁走廊，普速车也不会因为少量串线记录被拉到高铁上。
-    /// 得分相同取里程更接近的一条（候选已排序）；都没有同类车时用里程最接近的一条。
+    /// 动车得分相同时再比高速车次数（动车多走客运专线）；仍相同取里程更接近的一条（候选已排序）。
+    /// 都没有同类车时用里程最接近的一条。
     public static func preferredCandidate(_ options:[MapAlternative], train:String) -> MapAlternative? {
         let own=lane(train)
         func weight(_ deviation:Double) -> Double { deviation <= 0.045 ? 1 : deviation <= 0.08 ? 0.5 : 0.25 }
         for index in own == 1 ? [1,0] : [own] {
-            let scored=options.enumerated().map { (offset:$0.offset, item:$0.element, score:Double($0.element.counts[index]) * weight($0.element.deviation)) }
-            if let best=scored.max(by: { ($0.score, -$0.offset) < ($1.score, -$1.offset) }), best.score > 0 { return best.item }
+            let scored=options.enumerated().map { item in
+                let w=weight(item.element.deviation)
+                return (offset:item.offset, item:item.element, score:Double(item.element.counts[index]) * w,
+                        tie:own == 1 && index == 1 ? Double(item.element.counts[0]) * w : 0)
+            }
+            if let best=scored.max(by: { ($0.score, $0.tie, -$0.offset) < ($1.score, $1.tie, -$1.offset) }), best.score > 0 { return best.item }
         }
         return options.first
     }

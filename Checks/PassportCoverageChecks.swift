@@ -73,6 +73,10 @@ enum PassportCoverageChecks {
               NationalJourneyPaths.preferredCandidate([conventional,highSpeed],train:"K1")?.id=="conventional",
               NationalJourneyPaths.preferredCandidate([conventional,highSpeed],train:"D2")?.id=="conventional",
               NationalJourneyPaths.preferredCandidate([Option(id:"x",points:line,kilometres:1)],train:"G1")?.id=="x",
+              // 北京西—石家庄：两条走廊的动车次数相同、长度都贴近计价里程时，动车取高速车多的那条。
+              NationalJourneyPaths.preferredCandidate([Option(id:"old", points:line, kilometres:281, counts:SIMD3(8,35,31)),
+                                                       Option(id:"new", points:line, kilometres:280, counts:SIMD3(316,35,23), deviation:0.004)],
+                                                      train:"D901")?.id=="new",
               NationalJourneyPaths.preferredCandidate([],train:"G1")==nil else {
             throw DataError.invalid("自动补全按车次数加权挑走廊不符")
         }

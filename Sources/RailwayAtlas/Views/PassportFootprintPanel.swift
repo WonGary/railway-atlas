@@ -84,6 +84,7 @@ struct PassportFootprintPanel: View {
                                 ForEach(section.inferred) { part in
                                     PassportMapChoices(rideID: ride.id, from: part.from, to: part.to, kilometres: part.kilometres,
                                                        train: ride.train, autoID: part.manual ? "" : part.choice) { retry += 1 }
+                                    Text(part.source).font(.caption2).foregroundStyle(.secondary)
                                 }
                             }
                         }.font(.caption).padding(.top, 5)
