@@ -30,6 +30,7 @@ async function check({browser,devices,url}, phone, folder) {
     await page.locator("#footprintKind").selectOption("simulated");
     assert.match(await page.locator("#footprintStats").textContent(),/0 条记录/);
     await page.locator("#passportList .postcard-from-record").click();
+    await page.evaluate(()=>{document.querySelectorAll('[data-experience-page="postcard"] details.field-group[data-group]').forEach(d=>{d.open=true;});});
     await page.waitForFunction(()=>cardRoute?.geometryAvailable);
     await page.waitForFunction(()=>{
       const f=id=>document.getElementById(id).value, ride=["postcardFrom","postcardTo","postcardDate","postcardTrain"].map(f).join("|");
@@ -150,7 +151,7 @@ async function check({browser,devices,url}, phone, folder) {
       await view.waitForFunction(()=>document.querySelector("#infoTitle").textContent==="陇南");
       if (!phone) {
         // A fresh session also verifies that manual tickets do not depend on a previous ride.
-        await view.evaluate(()=>{setWorkspaceView("experiences");setWorkspaceOpen(true);setExperiencePage("postcard");});
+        await view.evaluate(()=>{setWorkspaceView("experiences");setWorkspaceOpen(true);setExperiencePage("postcard");document.querySelectorAll('[data-experience-page="postcard"] details.field-group[data-group]').forEach(d=>{d.open=true;});});
         await view.locator("#postcardStyle").selectOption("stock-receipt");
         for (const [field,value] of Object.entries({From:"陇南",To:"广元",Date:"2026-11-26",Train:"OLD123"}))
           await view.locator("#postcard"+field).fill(value);

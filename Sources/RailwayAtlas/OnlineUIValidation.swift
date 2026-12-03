@@ -238,6 +238,11 @@ enum OnlineUIValidation {
                 NSApp.terminate(nil)
                 return
             }
+            if arguments.contains(InterfaceScreens.flag) {
+                try await InterfaceScreens.run(store: store, directory: directory)
+                NSApp.terminate(nil)
+                return
+            }
             if arguments.contains("--settings-check") {
                 try await SettingsValidation.run(store: store, directory: directory)
                 NSApp.terminate(nil)

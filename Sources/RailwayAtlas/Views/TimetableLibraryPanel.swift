@@ -5,7 +5,7 @@ struct TimetableLibraryPanel: View {
     @ObservedObject var library: TimetableLibraryStore
     var select: (RailTimetable) -> Void
     @State private var importing = false
-    @State private var expanded = true
+    @State var expanded = true
     @State private var query = ""
     @State private var date = {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.timeZone = TimeZone(identifier: "Asia/Shanghai")

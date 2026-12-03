@@ -2046,6 +2046,13 @@ function setupPanels() {
   $("downloadPostcard").addEventListener("click", downloadPostcard);
   $("postcardDate").value=todayLocal();
   RailwayTicketFace.setupEditor(drawPostcard);
+  $("paperIdentityUnlock").addEventListener("submit", async event => {
+    event.preventDefault();
+    const field = $("paperIdentityPass"), ok = await PaperVault.unlock(field.value);
+    field.value = "";
+    if (!ok) showToast("口令不符，未解锁。");
+    drawPostcard();
+  });
   $("paperIdentityManage").addEventListener("click", () => {
     setWorkspaceView("settings");
     const section = $("paperVaultSection");
@@ -2917,6 +2924,7 @@ function applyPostcardCollection(item) {
 function renderPostcardCollection() {
   const target = $("postcardCollection");
   if (!target) return;
+  if ($("postcardCollectionCount")) $("postcardCollectionCount").textContent = state.postcards.length ? `${state.postcards.length} 张` : "";
   target.innerHTML = state.postcards.map((item, index) => `
     <article class="record-item postcard-saved">
       <div class="record-main">
@@ -3115,6 +3123,31 @@ async function refreshPostcard() {
   if(serial===cardRequest) drawPostcard();
 }
 
+// 折叠字段组的标题行显示当前值：不展开也能看到席位、票价、乘车人和票号。
+function updatePostcardGroups(identity) {
+  const value = id => ($(id)?.value || "").trim();
+  const picked = id => $(id)?.value === "__other" ? value(id + "Other") : value(id);
+  const set = (id, text) => { if ($(id)) $(id).textContent = text; };
+  const seat = [picked("postcardSeatClass"), picked("postcardCar") && picked("postcardSeat") ? `${picked("postcardCar")}车 ${picked("postcardSeat")}` : "",
+    value("postcardPrice") ? "¥" + value("postcardPrice").replace(/^¥\s*/, "") : ""].filter(Boolean);
+  set("groupSeatValue", seat.join(" · "));
+  set("groupPassengerValue", !$("paperNamed")?.checked ? "非实名" : value("postcardPassenger") || (identity?.state === "ready" ? identity.text : "本人信息"));
+  set("groupNumberValue", [value("postcardTicketNo"), value("postcardBottomNo")].filter(Boolean).join(" · "));
+  const usage = $("postcardUsage");
+  const usageText = !$("postcardUsageFields") || $("postcardUsageFields").hidden ? "" :
+    usage?.value === "__other" ? value("postcardUsageOther") : usage?.value === "blank" ? "" : usage?.value || "";
+  set("groupTextValue", usageText || value("postcardNotice") || value("postcardCaption"));
+  // 同名多码的出票站：在折叠区外标出，提醒核对
+  const choices = $("paperStationChoice");
+  const summary = document.querySelector(".serial-parts > summary");
+  if (summary) {
+    let flag = summary.querySelector(".serial-flag");
+    if (!flag) { flag = document.createElement("span"); flag.className = "serial-flag"; summary.append(flag); }
+    flag.textContent = choices && !choices.hidden && choices.options.length > 1 ? `站码 ${choices.options.length} 选 1` : "";
+    const numbers = $("groupNumberValue");
+    if (numbers && flag.textContent) numbers.textContent += " · 站码待核对";
+  }
+}
 function drawPostcard() {
   const canvas = $("postcardPreview");
   if (!canvas) return;
@@ -3128,7 +3161,10 @@ function drawPostcard() {
   if (identity && $("paperIdentitySummary")) {
     $("paperIdentitySummary").textContent = identity.text;
     $("paperIdentityRow").dataset.state = identity.state;
+    $("paperIdentityUnlock").hidden = identity.state !== "locked";
+    $("paperIdentityManage").textContent = identity.state === "empty" ? "保存" : identity.state === "locked" ? "更换" : "管理";
   }
+  updatePostcardGroups(identity);
   $("paperStripeField").hidden=style!=="stock-red" || $("paperSide").value!=="back";
   $("ticketQRNote").hidden = !style.startsWith("stock-") || $("paperSide").value==="back" || $("printRideQR").checked;
   $("downloadPostcard").disabled = !canExportPostcard();
@@ -3377,3 +3413,32 @@ async function start() {
 }
 
 start();
+
+// “?”说明：鼠标悬停有系统提示；点按或回车弹出浮层，触屏也能看。点在 summary 里时不展开分组。
+(() => {
+  let pop;
+  const close = () => { pop?.remove(); pop = undefined; };
+  const open = dot => {
+    close();
+    pop = document.createElement("div");
+    pop.className = "help-pop"; pop.setAttribute("role", "tooltip");
+    pop.textContent = dot.getAttribute("title") || dot.dataset.help || "";
+    document.body.append(pop);
+    const box = dot.getBoundingClientRect(), width = pop.offsetWidth, height = pop.offsetHeight;
+    const left = Math.max(12, Math.min(box.left + box.width / 2 - width / 2, innerWidth - width - 12));
+    const below = box.bottom + 8 + height <= innerHeight - 12;
+    pop.style.left = `${left}px`;
+    pop.style.top = `${below ? box.bottom + 8 : Math.max(12, box.top - height - 8)}px`;
+  };
+  document.addEventListener("click", event => {
+    const dot = event.target.closest?.(".help-dot");
+    if (dot) { event.preventDefault(); event.stopPropagation(); pop ? close() : open(dot); return; }
+    if (pop && !event.target.closest?.(".help-pop")) close();
+  }, true);
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") close();
+    const dot = event.target.closest?.(".help-dot");
+    if (dot && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); open(dot); }
+  });
+  document.addEventListener("scroll", close, true);
+})();

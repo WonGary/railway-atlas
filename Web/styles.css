@@ -713,3 +713,49 @@ body:has(#mapTopbar[data-ui-folded]) { --bar-height:0px; }
 .icon-text { flex:none; border:1px solid var(--line); border-radius:6px; background:transparent; color:var(--muted); padding:3px 8px; font-size:11px; cursor:pointer; }
 .icon-text:hover { color:var(--ink); border-color:var(--faint); }
 @media (pointer: coarse) { .icon-text, .identity-row .text-button { min-height:36px; } .help-dot { width:22px; height:22px; } }
+/* ===== 极简改版：统一字号与间距（claude/minimal-ui） ===== */
+:root { --fs-note:11.5px; --fs-label:12px; --fs-input:13px; --fs-title:15px; --gap-1:4px; --gap-2:8px; --gap-3:12px; --gap-4:16px; }
+label { font-size:var(--fs-label); gap:4px; }
+input, select, textarea { font-size:var(--fs-input); padding:7px 9px; }
+.panel-note { font-size:var(--fs-note); line-height:1.55; }
+.workspace-tab, .experience-tab, .experience-link { font-size:12px; }
+.text-button { font-size:12.5px; }
+.workspace-page > h3, .experience-page > h3, .page-head h3 { font-size:var(--fs-title); font-weight:650; margin:0; }
+@media (max-width:520px) { .text-button { padding:6px 8px; font-size:12px; } }
+@media (pointer:coarse) { .workspace-page input, .workspace-page select, .workspace-page textarea { font-size:16px; } }
+.visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+/* 页头：标题与主要动作同一行 */
+.page-head { display:flex; align-items:center; justify-content:space-between; gap:var(--gap-2); }
+.head-actions { display:flex; align-items:center; gap:6px; }
+.head-actions .primary-button { padding:7px 12px; }
+/* 明信片：预览与样式随滚动停在面板顶部，编辑时始终看得到票面 */
+.postcard-stage { position:sticky; top:0; z-index:4; display:grid; gap:6px; padding:4px 0 10px; background:var(--panel-deep); border-bottom:1px solid var(--line); }
+.postcard-toolbar { display:flex; align-items:center; gap:6px; }
+.postcard-toolbar .inline-field { flex:1; min-width:0; }
+/* 折叠字段组：标题行显示当前值，展开后才出现输入框 */
+.workspace-page details.field-group { padding:0 10px; border:1px solid var(--line); border-radius:var(--radius); background:rgba(255,255,255,.02); }
+.field-group > summary { display:flex; align-items:center; gap:var(--gap-2); min-height:40px; list-style:none; color:var(--ink); font-size:13px; }
+.field-group > summary::-webkit-details-marker { display:none; }
+.field-group > summary::after { content:"›"; color:var(--faint); font-size:16px; transition:transform .15s ease; }
+.field-group[open] > summary::after { transform:rotate(90deg); }
+.field-group[open] { padding-bottom:12px; }
+.field-group[open] > summary { border-bottom:1px solid var(--line); margin-bottom:2px; }
+.group-value { flex:1; min-width:0; color:var(--muted); font-size:12px; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.group-tools { display:flex; flex-wrap:wrap; gap:6px; }
+.serial-flag { color:var(--accent); font-size:11px; }
+.help-pop { position:fixed; z-index:2000; max-width:min(300px,calc(100vw - 24px)); padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--ink); font-size:12px; line-height:1.6; box-shadow:0 8px 24px rgba(0,0,0,.35); }
+.identity-unlock { display:flex; align-items:center; gap:4px; }
+.identity-unlock input { width:7.5em; padding:4px 7px; }
+.identity-row[data-state="locked"] .identity-summary { display:none; }
+/* 漫游导航：小圆角标签，按组留空隔开；组名只给读屏 */
+.experience-directory { display:flex; flex-wrap:wrap; gap:6px 14px; padding-bottom:10px; }
+.experience-group { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+.experience-group .group-caption { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.experience-directory .experience-tab, .experience-directory .experience-link { min-height:28px; padding:4px 11px; border:1px solid var(--line); border-radius:999px; font-size:12px; }
+@media (pointer:coarse) { .experience-directory .experience-tab, .experience-directory .experience-link { min-height:34px; } }
+/* 手机上短字段仍两列 */
+@media (max-width:520px) { .two-fields.pair { grid-template-columns:1fr 1fr; } }
+/* 吸顶预览下方的分组：滚动定位时留出预览高度 */
+.workspace-page .field-group { scroll-margin-top:calc(min(56vw, 300px) + 80px); }
+#cardContextSettings { margin-top:var(--gap-3); }
+.ticket-marks legend { font-size:var(--fs-label); color:var(--muted); }

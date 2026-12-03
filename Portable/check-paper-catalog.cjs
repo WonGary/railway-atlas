@@ -18,7 +18,7 @@ withBrowser(async ({browser,url}) => {
   page.on("pageerror",e=>errors.push(e.message));
   const id=name=>page.locator("#"+name);
   async function editor() {
-    await page.evaluate(()=>{setWorkspaceOpen(true);setWorkspaceView("experiences");setExperiencePage("postcard");});
+    await page.evaluate(()=>{setWorkspaceOpen(true);setWorkspaceView("experiences");setExperiencePage("postcard");document.querySelectorAll('[data-experience-page="postcard"] details.field-group[data-group]').forEach(d=>{d.open=true;});});
     for (const [key,val] of Object.entries({From:"陇南",To:"广元",Train:"D174",Date:"2025-09-17",Price:"77.70"}))
       await id("postcard"+key).fill(val);
     await page.evaluate(()=>{document.querySelector(".serial-parts").open=true;});

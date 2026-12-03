@@ -522,194 +522,26 @@ struct RailwayPostcardView: View {
     private var ticketCode: CGImage? { printShareCode && shareKey == routeKey ? shareCode : nil }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                TimetableLibraryPanel(library: model.library) {
-                    model.postcardDraft = $0.draftJourney
+        GeometryReader { proxy in
+            if proxy.size.width >= 980 {
+                HStack(alignment: .top, spacing: 0) {
+                    ScrollView { previewColumn.padding(AtlasMetrics.xl) }
+                        .frame(maxWidth: .infinity)
+                    Divider()
+                    ScrollView { editorColumn.padding(AtlasMetrics.xl) }
+                        .frame(width: min(460, max(380, proxy.size.width * 0.36)))
                 }
-                HStack {
-                    Button("本机明信片合集", systemImage:"photo.on.rectangle") { readAlbum(); albumOpen = true }
-                    Button("收藏当前票面") { export(.png, toAlbum:true) }.disabled(!canExport)
-                }
-                if !albumMessage.isEmpty { Text(albumMessage).font(.caption) }
-
-                actionLayout {
-                    Picker("样式", selection: $model.postcardStyle) {
-                        ForEach(PostcardStyle.allCases) { item in
-                            Text(item.title).tag(item)
-                        }
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: AtlasMetrics.xl) {
+                        previewColumn
+                        editorColumn
                     }
-                    .pickerStyle(.menu)
-                    .frame(maxWidth: 330)
-
-                    Menu("路线图层", systemImage: "square.3.layers.3d") {
-                        Toggle("省界", isOn: layerBinding(.provinceBoundaries))
-                        Toggle("国界", isOn: layerBinding(.nationalBoundaries))
-                        Toggle("主要城市", isOn: layerBinding(.majorCities))
-                        Toggle("全站点", isOn: layerBinding(.allStations))
-                        Toggle("淡显车次全线", isOn: layerBinding(.trainContext))
-                        Divider()
-                        Button("恢复标准图层") { mapLayers = .standard }
-                        Button("仅显示线路") { mapLayers = [] }
-                    }
-                    .help("当前图层：\(mapLayers.summary)")
-
-                    Text(mapLayers.summary)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-
-                    Spacer(minLength: 12)
-
-                    Button("随机生成样张", systemImage: "dice") {
-                        ticket = .randomSample(for: journey)
-                        ticket.selectKind(style == .stockReceipt ? .receipt : .ride)
-                    }
-                    .buttonStyle(.bordered)
-
-                    Menu("导出", systemImage: "square.and.arrow.up") {
-                        ForEach(PostcardOutput.allCases, id:\.self) { item in
-                            Button(item.title) { export(item) }
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!canExport)
-                }
-
-                GeometryReader { proxy in
-                    TicketPostcardArt(
-                        style: style,
-                        journey: journey,
-                        caption: caption,
-                        legs: currentRoute?.legs,
-                        referenceLegs: currentRoute?.referenceLegs ?? [],
-                        stations: currentRoute?.stations ?? [],
-                        ticket: printedTicket,
-                        mapLayers: mapLayers,
-                        shareCode: ticketCode
-                    )
-                    .frame(width: 760, height: 440)
-                    .scaleEffect(min(proxy.size.width / 760, 1), anchor: .topLeading)
-                }
-                .frame(maxWidth: 900)
-                .aspectRatio(760.0 / 440, contentMode: .fit)
-                .accessibilityIdentifier("postcard-preview")
-
-                actionLayout {
-                    Button("生成区间分享码", systemImage:"qrcode") {
-                        let key = routeKey, draft = journey
-                        Task {
-                            do {
-                                let url = try await PostcardRouteShare.url(draft)
-                                guard key == routeKey else { return }
-                                shareCode = PostcardRouteShare.qr(url)
-                                shareURL = url
-                                shareKey = key
-                                error = nil
-                            } catch { if key == routeKey { self.error = error.localizedDescription } }
-                        }
-                    }.disabled(currentRoute == nil)
-                    if shareKey == routeKey, let shareURL, let shareCode {
-                        Image(decorative:shareCode, scale:1).interpolation(.none).resizable().frame(width:120,height:120)
-                        ShareLink("分享公开车次区间", item:shareURL)
-                        if style.usesTicketStock {
-                            Toggle("用区间链接替换票面文字码", isOn: $printShareCode)
-                        }
-                        Button("保存分享码") {
-                            do { format = .png; output = PostcardDocument(try format.encode(shareCode)); exporting = true }
-                            catch { self.error = error.localizedDescription }
-                        }
-                    }
-                }
-
-                actionLayout {
-                    Menu("使用护照中的旅程") {
-                        ForEach(passport.journeys.prefix(100)) { item in
-                            Button("\(item.date) \(item.from) → \(item.to)") {
-                                model.postcardDraft = item
-                            }
-                        }
-                    }
-                    .disabled(passport.journeys.isEmpty)
-
-                    Button("按乘车记录同步票面") {
-                        synchronizeTicket()
-                    }
-                    .buttonStyle(.borderless)
-
-                    Spacer()
-
-                    Button("重新匹配乘车路线", systemImage: "arrow.clockwise") {
-                        retry += 1
-                    }
-                    .disabled(preparing)
-                }
-
-                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 12) {
-                    GridRow {
-                        Text("出发站")
-                        TextField("出发站", text: $model.postcardDraft.from)
-                        Text("到达站")
-                        TextField("到达站", text: $model.postcardDraft.to)
-                    }
-                    GridRow {
-                        Text("车次")
-                        TextField("车次", text: $model.postcardDraft.train)
-                        Text("乘车日期")
-                        TextField("YYYY-MM-DD", text: $model.postcardDraft.date)
-                    }
-                    GridRow {
-                        Text("发车")
-                        TextField("HH:mm", text: $model.postcardDraft.departure)
-                        Text("寄语")
-                        TextField("写一句旅途寄语", text: $model.postcardCaption)
-                    }
-                }
-                .textFieldStyle(.roundedBorder)
-                .font(.subheadline)
-
-                PostcardTicketEditor(ticket: $ticket, origin: journey.from, showUsage: style.usesTicketStock, redStock: style == .stockRed)
-                PostcardIdentityRow(enabled: $useLocalPassenger, profile: localPassenger, notice: passengerNotice,
-                                    overridden: !ticket.passengerName.isEmpty || !ticket.identityNumber.isEmpty,
-                                    named: ticket.named)
-                if style.usesTicketStock {
-                    DisclosureGroup("关于历史纸票") {
-                        Text("自 2025 年 10 月 1 日起，境内铁路客运普遍使用电子发票。当时，跨境车票、应急纸质车票及通过铁路客票系统以外渠道办理的非实名制车票沿用原报销凭证。这里可按任意乘车日期制作旅程收藏。[铁路公告](https://www.12306.cn/mormhweb/zxdt/202410/t20241023_43048.html)")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-
-                if preparing {
-                    ProgressView("正在匹配并截取乘车区间…")
-                        .font(.caption)
-                }
-
-                if let route = currentRoute {
-                    Text("实际乘车区间 \(journey.from) → \(journey.to) · \(Int(route.distance / 1000)) km 地图轨道 · \(route.stations.count) 个经停站")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else if style.usesTicketStock && canExport {
-                    Text("可按手填行程导出收藏票。路线图和区间分享码需要匹配铁路径路。").font(.caption).foregroundStyle(.secondary)
-                }
-
-                Text("参考票面的二维码含本票文字和项目网址，姓名按票面显示，证件号脱敏。单独分享区间时仅包含公开行程。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text("打印时选择 100% 比例。票据 PDF 为 85.6 × 54 毫米，A4 版将票面放在纸张中央。")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-
-                if let error {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                        .textSelection(.enabled)
+                    .frame(maxWidth: 760, alignment: .leading)
+                    .padding(AtlasMetrics.l)
+                    .frame(maxWidth: .infinity)
                 }
             }
-            .frame(maxWidth: 920, alignment: .leading)
-            .padding(24)
         }
         .onChange(of:"\(canUsePassenger):\(passengerRevision)",initial:true) { _,_ in
             localPassenger = nil; passengerNotice = nil
@@ -788,6 +620,205 @@ struct RailwayPostcardView: View {
         ) { result in
             if case .failure(let error) = result {
                 self.error = error.localizedDescription
+            }
+        }
+    }
+
+    // MARK: 预览栏：样式、图层、收藏与导出都在票面上方一行。
+    private var previewToolbar: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: AtlasMetrics.s) {
+                stylePicker
+                layersMenu
+                Spacer(minLength: AtlasMetrics.s)
+                previewActions
+            }
+            VStack(alignment: .leading, spacing: AtlasMetrics.s) {
+                HStack(spacing: AtlasMetrics.s) { stylePicker; layersMenu }
+                HStack(spacing: AtlasMetrics.s) { previewActions }
+            }
+        }
+    }
+
+    private var stylePicker: some View {
+        Picker("样式", selection: $model.postcardStyle) {
+            ForEach(PostcardStyle.allCases) { item in Text(item.title).tag(item) }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .frame(maxWidth: 300)
+        .help("票面样式")
+    }
+
+    private var layersMenu: some View {
+        Menu("图层", systemImage: "square.3.layers.3d") {
+            Toggle("省界", isOn: layerBinding(.provinceBoundaries))
+            Toggle("国界", isOn: layerBinding(.nationalBoundaries))
+            Toggle("主要城市", isOn: layerBinding(.majorCities))
+            Toggle("全站点", isOn: layerBinding(.allStations))
+            Toggle("淡显车次全线", isOn: layerBinding(.trainContext))
+            Divider()
+            Button("恢复标准图层") { mapLayers = .standard }
+            Button("仅显示线路") { mapLayers = [] }
+        }
+        .help("当前图层：\(mapLayers.summary)")
+        .fixedSize()
+    }
+
+    @ViewBuilder private var previewActions: some View {
+        Button("随机样张", systemImage: "dice") {
+            ticket = .randomSample(for: journey)
+            ticket.selectKind(style == .stockReceipt ? .receipt : .ride)
+        }
+        .labelStyle(.iconOnly)
+        .help("随机生成样张")
+        Button("本机合集", systemImage: "photo.on.rectangle") { readAlbum(); albumOpen = true }
+            .labelStyle(.iconOnly)
+            .help("本机明信片合集")
+        Button("收藏", systemImage: "star") { export(.png, toAlbum:true) }
+            .disabled(!canExport)
+            .help("收藏当前票面到本机合集")
+        Menu("导出", systemImage: "square.and.arrow.up") {
+            ForEach(PostcardOutput.allCases, id:\.self) { item in
+                Button(item.title) { export(item) }
+            }
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(!canExport)
+        .fixedSize()
+        HelpBubble(text: "参考票面的二维码含本票文字和项目网址，姓名按票面显示，证件号脱敏。单独分享区间时只包含车次、日期与上下车站。打印时选择 100% 比例：票据 PDF 为 85.6 × 54 毫米，A4 版把票面放在纸张中央。")
+    }
+
+    private var previewColumn: some View {
+        VStack(alignment: .leading, spacing: AtlasMetrics.m) {
+            previewToolbar
+            GeometryReader { proxy in
+                    TicketPostcardArt(
+                        style: style,
+                        journey: journey,
+                        caption: caption,
+                        legs: currentRoute?.legs,
+                        referenceLegs: currentRoute?.referenceLegs ?? [],
+                        stations: currentRoute?.stations ?? [],
+                        ticket: printedTicket,
+                        mapLayers: mapLayers,
+                        shareCode: ticketCode
+                    )
+                    .frame(width: 760, height: 440)
+                    .scaleEffect(min(proxy.size.width / 760, 1), anchor: .topLeading)
+            }
+            .frame(maxWidth: 760)
+            .aspectRatio(760.0 / 440, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("postcard-preview")
+
+            Group {
+                if preparing {
+                    ProgressView("正在匹配并截取乘车区间…").controlSize(.small)
+                }
+                    if let route = currentRoute {
+                        Text("实际乘车区间 \(journey.from) → \(journey.to) · \(Int(route.distance / 1000)) km 地图轨道 · \(route.stations.count) 个经停站")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if style.usesTicketStock && canExport {
+                        Text("可按手填行程导出收藏票。路线图和区间分享码需要匹配铁路径路。").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let error {
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .textSelection(.enabled)
+                    }
+                if !albumMessage.isEmpty { Text(albumMessage) }
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+
+            actionLayout {
+                    Button("生成区间分享码", systemImage:"qrcode") {
+                        let key = routeKey, draft = journey
+                        Task {
+                            do {
+                                let url = try await PostcardRouteShare.url(draft)
+                                guard key == routeKey else { return }
+                                shareCode = PostcardRouteShare.qr(url)
+                                shareURL = url
+                                shareKey = key
+                                error = nil
+                            } catch { if key == routeKey { self.error = error.localizedDescription } }
+                        }
+                    }.disabled(currentRoute == nil)
+                    if shareKey == routeKey, let shareURL, let shareCode {
+                        Image(decorative:shareCode, scale:1).interpolation(.none).resizable().frame(width:120,height:120)
+                        ShareLink("分享公开车次区间", item:shareURL)
+                        if style.usesTicketStock {
+                            Toggle("用区间链接替换票面文字码", isOn: $printShareCode)
+                        }
+                        Button("保存分享码") {
+                            do { format = .png; output = PostcardDocument(try format.encode(shareCode)); exporting = true }
+                            catch { self.error = error.localizedDescription }
+                        }
+                    }
+                }
+        }
+    }
+
+    // MARK: 编辑栏：行程在上，本人信息一行，其余字段折叠成组。
+    private var editorColumn: some View {
+        VStack(alignment: .leading, spacing: AtlasMetrics.m) {
+            HStack(spacing: AtlasMetrics.s) {
+                Text("行程").font(.headline)
+                Spacer(minLength: AtlasMetrics.s)
+                    Menu("从护照选") {
+                        ForEach(passport.journeys.prefix(100)) { item in
+                            Button("\(item.date) \(item.from) → \(item.to)") {
+                                model.postcardDraft = item
+                            }
+                        }
+                    }
+                    .disabled(passport.journeys.isEmpty)
+                .fixedSize()
+                Button("同步票面", systemImage: "arrow.triangle.2.circlepath") { synchronizeTicket() }
+                    .labelStyle(.iconOnly)
+                    .help("按乘车记录同步票面")
+                Button("重新匹配", systemImage: "arrow.clockwise") { retry += 1 }
+                    .labelStyle(.iconOnly)
+                    .help("重新匹配乘车路线")
+                    .disabled(preparing)
+            }
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 12) {
+                GridRow {
+                    Text("出发站")
+                    TextField("出发站", text: $model.postcardDraft.from)
+                    Text("到达站")
+                    TextField("到达站", text: $model.postcardDraft.to)
+                }
+                GridRow {
+                    Text("车次")
+                    TextField("车次", text: $model.postcardDraft.train)
+                    Text("乘车日期")
+                    TextField("YYYY-MM-DD", text: $model.postcardDraft.date)
+                }
+                GridRow {
+                    Text("发车")
+                    TextField("HH:mm", text: $model.postcardDraft.departure)
+                    Text("寄语")
+                    TextField("写一句旅途寄语", text: $model.postcardCaption)
+                }
+            }
+            .textFieldStyle(.roundedBorder)
+            .font(.subheadline)
+
+            PostcardIdentityRow(enabled: $useLocalPassenger, profile: localPassenger, notice: passengerNotice,
+                                overridden: !ticket.passengerName.isEmpty || !ticket.identityNumber.isEmpty,
+                                named: ticket.named)
+            PostcardTicketEditor(ticket: $ticket, origin: journey.from, showUsage: style.usesTicketStock, redStock: style == .stockRed)
+            TimetableLibraryPanel(library: model.library, select: { model.postcardDraft = $0.draftJourney }, expanded: false)
+            if style.usesTicketStock {
+                DisclosureGroup("关于历史纸票") {
+                    Text("自 2025 年 10 月 1 日起，境内铁路客运普遍使用电子发票。当时，跨境车票、应急纸质车票及通过铁路客票系统以外渠道办理的非实名制车票沿用原报销凭证。这里可按任意乘车日期制作旅程收藏。[铁路公告](https://www.12306.cn/mormhweb/zxdt/202410/t20241023_43048.html)")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -896,120 +927,107 @@ struct PostcardTicketEditor: View {
                     Button(value) { if let apply { apply(value) } else { field.wrappedValue = value } }
                 }
             } label: { Image(systemName: "chevron.down.circle") }
+            .menuStyle(.borderlessButton)
             .fixedSize().accessibilityLabel("选择\(title)")
         }
     }
 
+    /// 两列表单行：标签在左、输入在右；窄屏时 Grid 仍保持对齐。
+    private func row<Content: View>(_ label: String, @ViewBuilder _ content: () -> Content) -> some View {
+        GridRow {
+            Text(label).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+            content()
+        }
+    }
+
+    private var seatSummary: String {
+        [ticket.seatClass,
+         ticket.coachNumber.isEmpty && ticket.seatNumber.isEmpty ? "" : "\(ticket.coachNumber)车 \(ticket.seatLabel)",
+         ticket.fare.isEmpty ? "" : "¥\(ticket.fare)"].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+    private var passengerSummary: String {
+        guard ticket.named else { return "非实名" }
+        let name = ticket.passengerName.trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? "本人信息或留空" : name
+    }
+    private var numberSummary: String {
+        let serial = ticket.serialNumber
+        return [ticket.ticketNumber, serial.isEmpty ? "下票号待补" : serial].joined(separator: " · ")
+            + (ticket.printStationChoices.count > 1 ? " · 站码待核对" : "")
+    }
+    private var textSummary: String {
+        let usage = ticket.usageText
+        return [showUsage ? ticket.kind.rawValue : "", usage, ticket.back ? "背面" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     var body: some View {
-        DisclosureGroup("票面字段") {
-            HStack {
-                Button("随机上下票号") { ticket.randomizeNumbers() }
-                Button("随机乘车人和证件") { ticket.randomizePassenger() }
-            }.buttonStyle(.bordered)
-            if showUsage {
-                Picker("票种",selection:Binding(get:{ticket.kind},set:{ticket.selectKind($0)})) {
-                    ForEach(RailwayPostcardTicket.Kind.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+        VStack(alignment: .leading, spacing: AtlasMetrics.s) {
+            FieldGroup("座位与票价", summary: seatSummary) {
+                Grid(alignment: .leading, horizontalSpacing: AtlasMetrics.m, verticalSpacing: AtlasMetrics.s) {
+                    row("席别") { choices("席别", values: RailwayPostcardTicket.classes, field: $ticket.seatClass) { ticket.selectClass($0) } }
+                    row("车厢") { choices("车厢", values: RailwayPostcardTicket.coaches, field: $ticket.coachNumber) }
+                    row("座位") { choices("座位或铺位", values: RailwayPostcardTicket.seats(for: ticket.seatClass), field: $ticket.seatNumber) }
+                    row("票价") { TextField("699.00", text: $ticket.fare) }
+                    row("检票") { TextField("可留空，如 1A2A", text: $ticket.checkNumber) }
                 }
-                Picker("票面",selection:$ticket.back) { Text("正面").tag(false);Text("背面").tag(true) }
-                if ticket.back {
-                    TextField("背面须知（留空采用预设）",text:$ticket.backText,axis:.vertical)
-                    if redStock { Toggle("背面磁条",isOn:$ticket.stripe) }
-                }
-                Picker("票面用语", selection: Binding(get:{ ticket.usage },set:{ ticket.selectUsage($0) })) {
-                    ForEach(RailwayPostcardTicket.Usage.allCases, id: \.self) { usage in
-                        Text(usage.rawValue).tag(usage)
-                    }
-                }
-                .pickerStyle(.menu)
-                if ticket.usage == .custom {
-                    TextField("自定义用语（可留空）", text: $ticket.customUsage)
-                        .textFieldStyle(.roundedBorder)
-                }
-            }
-            TextField("搜索席别、简称或拼音，如高包、YW",text:$seatSearch)
-            if !seatSearch.trimmingCharacters(in:.whitespaces).isEmpty {
-                let matches = PaperCatalog.matches(seatSearch)
-                if matches.isEmpty {
-                    Button("采用自填席别「\(seatSearch)」") { ticket.selectClass(seatSearch);seatSearch="" }
-                } else {
-                    LazyVGrid(columns:[GridItem(.adaptive(minimum:100))],alignment:.leading) {
-                        ForEach(matches,id:\.[1]) { row in
-                            Button(row[1]) { ticket.selectClass(row[1]);seatSearch="" }
+                TextField("搜索席别、简称或拼音，如高包、YW", text: $seatSearch)
+                if !seatSearch.trimmingCharacters(in: .whitespaces).isEmpty {
+                    let matches = PaperCatalog.matches(seatSearch)
+                    if matches.isEmpty {
+                        Button("采用自填席别「\(seatSearch)」") { ticket.selectClass(seatSearch); seatSearch = "" }
+                    } else {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 100))], alignment: .leading) {
+                            ForEach(matches, id: \.[1]) { row in
+                                Button(row[1]) { ticket.selectClass(row[1]); seatSearch = "" }
+                            }
                         }
                     }
                 }
+                HStack(alignment: .firstTextBaseline, spacing: AtlasMetrics.s) {
+                    Text("标记").foregroundStyle(.secondary)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 38))], alignment: .leading, spacing: 5) {
+                        ForEach(ticket.availableMarks, id: \.self) { mark in
+                            Toggle(mark, isOn: Binding(get: { ticket.marks.contains(mark) }, set: { selected in
+                                if selected { ticket.marks.insert(mark) } else { ticket.marks.remove(mark) }
+                            })).toggleStyle(.button)
+                        }
+                    }
+                }
+                TextField("其他标记（可留空）", text: $ticket.customMark)
             }
-            Toggle("实名票",isOn:$ticket.named)
-            if ticket.named {
-                Picker("证件类型",selection:$ticket.document) {
-                    Text("不印类型").tag("");Text("JM 居民身份证").tag("JM");Text("HZ 护照").tag("HZ");Text("其他证件").tag("other")
-                }
-                if ticket.document == "HZ" { TextField("护照地区码（可留空）",text:$ticket.region) }
-            }
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
-                GridRow {
-                    Text("票号（样张）")
-                    TextField("R000000", text: $ticket.ticketNumber)
-                    Text("乘车人姓名")
-                    TextField("可留空或自行填写", text: $ticket.passengerName).disabled(!ticket.named)
-                }
-                GridRow {
-                    Text("证件号（样张）")
-                    TextField("可留空", text: $ticket.identityNumber).disabled(!ticket.named)
-                    Text("票价")
-                    TextField("699.00", text: $ticket.fare)
-                }
-                GridRow {
-                    Text("席别")
-                    choices("席别", values: RailwayPostcardTicket.classes, field: $ticket.seatClass) { ticket.selectClass($0) }
-                    Text("其他标记")
-                    TextField("可留空", text: $ticket.customMark)
-                }
-                GridRow {
-                    Text("车厢号")
-                    choices("车厢", values: RailwayPostcardTicket.coaches, field: $ticket.coachNumber)
-                    Text("座位或铺位")
-                    choices("座位或铺位", values: RailwayPostcardTicket.seats(for: ticket.seatClass), field: $ticket.seatNumber)
-                }
-                GridRow {
-                    Text("票面日期")
-                    TextField("YYYY-MM-DD", text: $ticket.date)
-                    Text("票面时间")
-                    TextField("HH:mm", text: $ticket.departureTime)
-                }
-                GridRow {
-                    Text("出发站拼音")
-                    TextField("Beijing", text: $ticket.originLatin)
-                    Text("到达站拼音")
-                    TextField("Shanghai", text: $ticket.destinationLatin)
-                }
-                GridRow {
-                    Text("票面径路")
-                    TextField("出发站 → 到达站", text: $ticket.route)
-                    Text("检票信息")
-                    TextField("1A2A", text: $ticket.checkNumber)
-                }
-                GridRow {
-                    Text("下票号")
-                    if ticket.linksNumbers {
-                        Text(ticket.serialNumber.isEmpty ? "请检查下票号组成" : ticket.serialNumber).textSelection(.enabled)
-                    } else { TextField("手填下票号", text: $ticket.manualSerial) }
-                    Text("提示文字")
-                    TextField("第一行说明", text: $ticket.notice)
-                }
-                GridRow {
-                    Text("第二行说明")
-                    TextField("第二行说明", text: $ticket.secondNotice)
-                    Text("票面发售处")
-                    TextField(ticket.printedIssuer.isEmpty ? "默认随出票站，可自填" : ticket.printedIssuer, text: $ticket.issuer)
-                }
-            }
-            .textFieldStyle(.roundedBorder)
-            .font(.subheadline)
 
-            Toggle("下票号末七位跟随上票号", isOn: Binding(get: { ticket.linksNumbers }, set: { ticket.linkNumbers($0) }))
-            if ticket.linksNumbers {
-                Toggle("使用完整上票号作为后缀",isOn:$ticket.fullSuffix)
+            FieldGroup("乘车人", summary: passengerSummary) {
+                Toggle("实名票", isOn: $ticket.named)
+                if ticket.named {
+                    Grid(alignment: .leading, horizontalSpacing: AtlasMetrics.m, verticalSpacing: AtlasMetrics.s) {
+                        row("姓名") { TextField("留空则用本人信息", text: $ticket.passengerName) }
+                        row("证件号") { TextField("可留空，票面自动脱敏", text: $ticket.identityNumber) }
+                        row("证件类型") {
+                            Picker("证件类型", selection: $ticket.document) {
+                                Text("不印类型").tag(""); Text("JM 居民身份证").tag("JM"); Text("HZ 护照").tag("HZ"); Text("其他证件").tag("other")
+                            }.labelsHidden()
+                        }
+                        if ticket.document == "HZ" { row("地区码") { TextField("可留空", text: $ticket.region) } }
+                    }
+                }
+                Button("随机乘车人和证件", systemImage: "dice") { ticket.randomizePassenger() }
+                    .buttonStyle(.borderless)
+            }
+
+            FieldGroup("票号", summary: numberSummary) {
+                Grid(alignment: .leading, horizontalSpacing: AtlasMetrics.m, verticalSpacing: AtlasMetrics.s) {
+                    row("上票号") { TextField("R000000", text: $ticket.ticketNumber) }
+                    row("下票号") {
+                        if ticket.linksNumbers {
+                            Text(ticket.serialNumber.isEmpty ? "请检查下票号组成" : ticket.serialNumber)
+                                .font(.body.monospacedDigit()).textSelection(.enabled)
+                        } else { TextField("手填下票号", text: $ticket.manualSerial) }
+                    }
+                    row("发售处") { TextField(ticket.printedIssuer.isEmpty ? "默认随出票站" : ticket.printedIssuer, text: $ticket.issuer) }
+                }
+                Toggle("下票号末七位跟随上票号", isOn: Binding(get: { ticket.linksNumbers }, set: { ticket.linkNumbers($0) }))
+                if ticket.linksNumbers {
+                    Toggle("使用完整上票号作为后缀", isOn: $ticket.fullSuffix)
                 DisclosureGroup("下票号组成") {
                     Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                         GridRow {
@@ -1072,30 +1090,86 @@ struct PostcardTicketEditor: View {
                     }
                     .font(.caption)
                 }
+                }
+                Button("随机上下票号", systemImage: "dice") { ticket.randomizeNumbers() }
+                    .buttonStyle(.borderless)
             }
-            if showUsage {
-                Menu("选择说明预设") {
-                    ForEach(Array(["经典两行","遗失不补","琼州海峡提示"].enumerated()),id:\.offset) { i,title in
-                        Button(title) { ticket.notice=RailwayPostcardTicket.notices[i][0]; ticket.secondNotice=RailwayPostcardTicket.notices[i][1];ticket.framed = i != 2 }
+
+            FieldGroup("票面文字", summary: textSummary) {
+                Grid(alignment: .leading, horizontalSpacing: AtlasMetrics.m, verticalSpacing: AtlasMetrics.s) {
+                    if showUsage {
+                        row("票种") {
+                            Picker("票种", selection: Binding(get: { ticket.kind }, set: { ticket.selectKind($0) })) {
+                                ForEach(RailwayPostcardTicket.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                            }.labelsHidden()
+                        }
+                        row("票面") {
+                            Picker("票面", selection: $ticket.back) { Text("正面").tag(false); Text("背面").tag(true) }
+                                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                        }
+                        row("用语") {
+                            Picker("票面用语", selection: Binding(get: { ticket.usage }, set: { ticket.selectUsage($0) })) {
+                                ForEach(RailwayPostcardTicket.Usage.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                            }.labelsHidden()
+                        }
+                        if ticket.usage == .custom { row("自定义") { TextField("可留空", text: $ticket.customUsage) } }
+                    }
+                    row("日期") { TextField("YYYY-MM-DD", text: $ticket.date) }
+                    row("时间") { TextField("HH:mm", text: $ticket.departureTime) }
+                    row("出发拼音") { TextField("Beijing", text: $ticket.originLatin) }
+                    row("到达拼音") { TextField("Shanghai", text: $ticket.destinationLatin) }
+                    row("径路") { TextField("出发站 → 到达站", text: $ticket.route) }
+                    row("提示") { TextField("第一行说明", text: $ticket.notice) }
+                    row("") { TextField("第二行说明", text: $ticket.secondNotice) }
+                }
+                if showUsage {
+                    HStack {
+                        Menu("说明预设") {
+                            ForEach(Array(["经典两行", "遗失不补", "琼州海峡提示"].enumerated()), id: \.offset) { i, title in
+                                Button(title) { ticket.notice = RailwayPostcardTicket.notices[i][0]; ticket.secondNotice = RailwayPostcardTicket.notices[i][1]; ticket.framed = i != 2 }
+                            }
+                        }.fixedSize()
+                        Toggle("说明加虚线框", isOn: $ticket.framed)
+                    }
+                    if ticket.back {
+                        TextField("背面须知（留空采用预设）", text: $ticket.backText, axis: .vertical)
+                        if redStock { Toggle("背面磁条", isOn: $ticket.stripe) }
                     }
                 }
-                Toggle("说明加虚线框",isOn:$ticket.framed)
             }
-            LabeledContent("票面标记（可多选）") {
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:38))],alignment:.leading,spacing: 5) {
-                    ForEach(ticket.availableMarks, id: \.self) { mark in
-                        Toggle(mark, isOn: Binding(get: { ticket.marks.contains(mark) }, set: { selected in
-                            if selected { ticket.marks.insert(mark) } else { ticket.marks.remove(mark) }
-                        })).toggleStyle(.button)
-                    }
-                }
-            }
-            Text("票面字段仅用于本机制作。建议直接填写脱敏证件号。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.top, 8)
         }
-        .font(.subheadline)
+        .textFieldStyle(.roundedBorder)
+    }
+}
+
+/// 折叠的字段组：标题行右侧显示当前值，不展开也能核对。
+struct FieldGroup<Content: View>: View {
+    let title: String
+    let summary: String
+    @ViewBuilder var content: () -> Content
+    @State private var expanded = false
+
+    init(_ title: String, summary: String, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title; self.summary = summary; self.content = content
+    }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: AtlasMetrics.s) { content() }
+                .padding(.top, AtlasMetrics.s)
+        } label: {
+            HStack(spacing: AtlasMetrics.s) {
+                Text(title).fontWeight(.medium).foregroundStyle(.primary)
+                Spacer(minLength: AtlasMetrics.s)
+                Text(summary).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            .contentShape(Rectangle())
+            #if os(macOS)
+            .onTapGesture { withAnimation(.snappy(duration: 0.18)) { expanded.toggle() } }
+            #endif
+        }
+        .padding(.horizontal, AtlasMetrics.m).padding(.vertical, AtlasMetrics.s)
+        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 

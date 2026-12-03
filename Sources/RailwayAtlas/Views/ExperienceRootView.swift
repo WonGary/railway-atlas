@@ -28,7 +28,7 @@ struct ExperienceRootView: View {
         Group {
             #if os(macOS)
             HStack(spacing: 0) {
-                navigation.frame(width: 204)
+                navigation.frame(width: 188)
                 Divider()
                 content
             }
@@ -58,13 +58,11 @@ struct ExperienceRootView: View {
     }
 
     private var navigation: some View {
-        VStack(alignment: .leading, spacing: 26) {
-            VStack(alignment: .leading, spacing: 8) {
-                RailwayAtlasMark(size: 36)
-                Text("铁道漫游").font(.system(size: 24, weight: .semibold, design: .serif))
-                Text("RAILWAY STORIES").font(.system(size: 9, weight: .medium)).tracking(2)
-                    .foregroundStyle(.secondary)
-            }.padding(.top, 26)
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 10) {
+                RailwayAtlasMark(size: 28)
+                Text("铁道漫游").font(.system(size: 19, weight: .semibold, design: .serif))
+            }.padding(.top, 20)
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(ExperienceGroup.allCases, id: \.self) { group in
@@ -76,14 +74,14 @@ struct ExperienceRootView: View {
                     }
                 }
             }
-        }.padding(.horizontal, 18).background(.quaternary.opacity(0.2))
+        }.padding(.horizontal, 14).background(.quaternary.opacity(0.2))
     }
 
     private func navigationButton(_ item: ExperienceTab) -> some View {
         Button { model.tab = item } label: {
             Label(item.title, systemImage: item.icon)
                 .font(.system(size: 13, weight: model.tab == item ? .semibold : .regular))
-                .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 6)
                 .background(model.tab == item ? Color.railwayAccent.opacity(0.12) : .clear,
                             in: RoundedRectangle(cornerRadius: 10))
         }
@@ -95,16 +93,17 @@ struct ExperienceRootView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 7) {
-                Text(model.tab.title).font(.system(size: 27, weight: .semibold, design: .serif))
-                Text(model.tab.subtitle).font(.subheadline).foregroundStyle(.secondary)
-            }.padding(.horizontal, 28).padding(.top, 30).padding(.bottom, 22)
+            Text(model.tab.title).font(.system(size: 22, weight: .semibold, design: .serif))
+                .help(model.tab.subtitle)
+                .padding(.horizontal, AtlasMetrics.xl).padding(.top, AtlasMetrics.l).padding(.bottom, AtlasMetrics.s)
             if let error = model.error {
                 Label(error, systemImage: "exclamationmark.triangle").font(.caption)
                     .foregroundStyle(.orange).padding(.horizontal, 28).padding(.bottom, 12)
             }
             if ExperienceTab.games.contains(model.tab) {
                 RailGamesPane(game: model.tab.rawValue, map: map)
+            } else if model.tab == .postcard {
+                RailwayPostcardView()
             } else {
                 ScrollView {
                     Group {
@@ -116,7 +115,7 @@ struct ExperienceRootView: View {
                         case .simulation: RailwaySimulationView()
                         case .blind, .detective, .puzzle, .daily: EmptyView()
                         }
-                    }.padding(.horizontal, 28).padding(.bottom, 28).frame(maxWidth: .infinity, alignment: .topLeading)
+                    }.padding(.horizontal, AtlasMetrics.xl).padding(.bottom, AtlasMetrics.xl).frame(maxWidth: .infinity, alignment: .topLeading)
                 }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

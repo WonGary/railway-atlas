@@ -7,7 +7,7 @@
   const unpack=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
   const valid=p=>p && ["JM","HZ","other"].includes(p.document) &&
     [p.name,p.number].every(s=>typeof s==="string" && s.trim() && s.length<=80 && !/[\u0000-\u001f\u007f]/u.test(s));
-  let unlocked, enabled=false, generation=0, redraw=()=>{};
+  let unlocked, enabled=false, generation=0, redraw=()=>{}, unlockWith=async()=>false;
   async function derive(pass,salt) {
     const base=await crypto.subtle.importKey("raw",bytes.encode(pass),"PBKDF2",false,["deriveKey"]);
     return crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt,iterations:rounds},base,
@@ -63,6 +63,7 @@
       finally { box.disabled=false;redraw(); }
     }
     by("paperVaultSave").onclick=()=>action("save"); by("paperVaultUnlock").onclick=()=>action("unlock");
+    unlockWith=async value=>{ pass.value=value; await action("unlock"); return !!unlocked; };
     by("paperVaultLock").onclick=()=>{clear();lock();tell("已锁定。");};
     toggle.onchange=()=>{
       try {localStorage.setItem(enabledKey,toggle.checked?"on":"off");enabled=toggle.checked;if(!enabled)lock();redraw();}
@@ -97,5 +98,5 @@
     if(!unlocked) return {state:"locked",text:"已锁定，输入口令后使用"};
     return {state:"ready",text:`${unlocked.name}　${PaperTicket.mask(unlocked.number,unlocked.document)}`};
   }
-  globalThis.PaperVault=Object.freeze({setup,forReceipt,summary});
+  globalThis.PaperVault=Object.freeze({setup,forReceipt,summary,unlock:value=>unlockWith(value)});
 })();
