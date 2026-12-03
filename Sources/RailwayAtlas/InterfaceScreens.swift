@@ -44,6 +44,19 @@ enum InterfaceScreens {
             _ = try await OnlineUIValidation.capture(name, directory: directory, window: window)
             window.orderOut(nil)
         }
+        // 年度回顾：合成的四程（2026 年），截面板与导出卡片。
+        let rides = sampleRides()
+        let review = NSHostingView(rootView: PassportYearReview(rides: rides, sections: sections, alignment: .mainlandGCJ)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        let reviewWindow = NSWindow(contentRect: CGRect(x: 60, y: 60, width: 720, height: 820), styleMask: [.titled], backing: .buffered, defer: false)
+        reviewWindow.contentView = review; reviewWindow.makeKeyAndOrderFront(nil)
+        try await Task.sleep(for: .seconds(1))
+        _ = try await OnlineUIValidation.capture("year-review", directory: directory, window: reviewWindow)
+        reviewWindow.orderOut(nil)
+        let card = ImageRenderer(content: PassportYearCard(summary: .init(year: "2026", rides: rides, sections: sections))
+            .environment(\.colorScheme, .light))
+        card.scale = 2
+        if let image = card.cgImage { try PostcardOutput.png.encode(image).write(to: directory.appendingPathComponent("year-card.png")) }
         try Data("PASS\n".utf8).write(to: directory.appendingPathComponent("interface-screens.txt"))
     }
 

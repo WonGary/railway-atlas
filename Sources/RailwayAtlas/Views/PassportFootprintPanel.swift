@@ -13,6 +13,7 @@ struct PassportFootprintPanel: View {
     @State private var syncingHistory=false
     @State private var historyMessage=""
     @State private var mapOpen = false
+    @State private var yearOpen = false
     private struct Input: Equatable {
         let rides: [RailJourney]
         let catalogueCount, trackCount, retry: Int
@@ -24,9 +25,13 @@ struct PassportFootprintPanel: View {
             HStack {
                 Text("实乘足迹").font(.headline)
                 Spacer()
-                if let snapshot, snapshot.confirmed == rides, !snapshot.sections.isEmpty {
-                    Button("在地图上看", systemImage: "map") { mapOpen = true }
-                        .accessibilityIdentifier("passport-open-map")
+                if let snapshot, snapshot.confirmed == rides, !rides.isEmpty {
+                    Button("年度回顾", systemImage: "calendar") { yearOpen = true }
+                        .accessibilityIdentifier("passport-year-review")
+                    if !snapshot.sections.isEmpty {
+                        Button("在地图上看", systemImage: "map") { mapOpen = true }
+                            .accessibilityIdentifier("passport-open-map")
+                    }
                 }
             }
             if rides.isEmpty {
@@ -119,6 +124,11 @@ struct PassportFootprintPanel: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(14)
         .background(Color.railwayAccent.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+        .sheet(isPresented: $yearOpen) {
+            if let snapshot {
+                PassportYearReview(rides: rides, sections: snapshot.sections, alignment: model.map?.alignment ?? .mainlandGCJ)
+            }
+        }
         .sheet(isPresented: $mapOpen) {
             if let snapshot {
                 PassportMapView(sections: snapshot.sections, alignment: model.map?.alignment ?? .mainlandGCJ, focus: focus)
