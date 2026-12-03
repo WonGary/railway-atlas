@@ -83,7 +83,7 @@ def main():
     find(version, (badge.title,) if badge.title else ())
     # r21 起顶栏按钮统一叫“面板”；手机上面板标题并入标签行，改认设置页的分组名。
     tap("打开面板", ("打开图层与工作区",))
-    find("底图与站点")
+    find("底图与站点", ("地图底图",))  # 分组标题会连同当前值一起读出，改认分组里的“地图底图”
     tap("设置")
     find("地图模式", ("地图设置",))
     print("Opened the offline map, layers and settings in the installed APK on Android 15.")
