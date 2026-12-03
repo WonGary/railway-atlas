@@ -9,7 +9,7 @@ const coreFiles = [
   "fonts/AtlasTicketSong.woff2","fonts/AtlasTicketHei.woff2",
   "fonts/RailSpecimenTrain-Regular.ttf","fonts/RailSpecimenBody-Regular.ttf","fonts/RailSpecimenFare-Regular.ttf","data/specimen-editor.js",
   "dated-calendar.js","data/dated-calendar.json","dated-timetable.js","data/timetable-editions.json",
-  "ticket-face.js","paper-ticket.js","sale-code.js","ticket-vault.js","data/ticket-stock.js","data/station-transliterations.js","vendor/qrcode-generator.js","journey-keepsakes.js","line-focus.js","metro-handoff.js","metro-updates.js","metro-source.js","metro-loader.js","card-map.js",
+  "ticket-face.js","paper-ticket.js","sale-code.js","ticket-vault.js","data/ticket-stock.js","data/station-transliterations.js","vendor/qrcode-generator.js","journey-keepsakes.js","year-review.js","line-focus.js","metro-handoff.js","metro-updates.js","metro-source.js","metro-loader.js","card-map.js",
   "station-directory/national.js","station-directory/print-station-codes.json","station-directory/ticket-sale-codes.json","data/journey-aliases.js","station-directory/cnrail.js","station-directory/catalog.js","station-directory/panel.js","station-directory/panel.css","station-directory/paths.js","station-directory/paths/manifest.js",
   "map-preferences.js","map-hit.js","station-labels.js","rail-layers.js","vector-basemap.js","station-board.js","cache-client.js",
   "station-directory/section-router.js","station-directory/sections/index.json",

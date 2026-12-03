@@ -130,12 +130,12 @@ const JourneyKeepsakes = (() => {
   }
 
   // 把已核对的区间画到主地图：可缩放、可悬停看车次；顶部提示栏可返回护照或清除。
-  function showOnMainMap() {
-    if (!drawnRoutes.length || !state.map) return;
+  function showOnMainMap(list = drawnRoutes, kind = drawnKind, title = "") {
+    if (!list?.length || !state.map) return;
     mainFootprint?.remove();
     mainFootprint = L.layerGroup().addTo(state.map);
-    const colour = colours[drawnKind], bounds = L.latLngBounds([]), seen = new Set();
-    for (const item of drawnRoutes) {
+    const colour = colours[kind], bounds = L.latLngBounds([]), seen = new Set();
+    for (const item of list) {
       const halo = L.polyline(item.legs, {color:"#ffffff", weight:7, opacity:.55, interactive:false}).addTo(mainFootprint);
       const line = L.polyline(item.legs, {color:colour, weight:4, opacity:.95, lineCap:"round", lineJoin:"round"}).addTo(mainFootprint);
       const tip = document.createElement("span");
@@ -150,8 +150,8 @@ const JourneyKeepsakes = (() => {
         L.circleMarker(point, {radius:5, color:colour, weight:2, fillColor:"#ffffff", fillOpacity:1}).bindTooltip(label).addTo(mainFootprint);
       }
     }
-    const km = Math.round(drawnRoutes.reduce((sum, item) => sum + item.length, 0) / 1000);
-    $("footprintBarText").textContent = `${stampTitles[drawnKind].replace("章", "")}足迹 · ${drawnRoutes.length} 段 · 约 ${km} km`;
+    const km = Math.round(list.reduce((sum, item) => sum + item.length, 0) / 1000);
+    $("footprintBarText").textContent = `${title || stampTitles[kind].replace("章", "") + "足迹"} · ${list.length} 段 · 约 ${km} km`;
     $("footprintBar").hidden = false;
     const phone = matchMedia("(max-width: 900px)").matches;
     if (phone) setWorkspaceOpen(false);
@@ -378,7 +378,7 @@ const JourneyKeepsakes = (() => {
   function setup() {
     $("footprintPanel").addEventListener("toggle",refreshPassport);
     $("footprintKind").addEventListener("change",refreshPassport);
-    $("footprintOnMap").onclick=showOnMainMap;
+    $("footprintOnMap").onclick=()=>showOnMainMap();
     $("footprintBarClose").onclick=clearMainMap;
     $("footprintBarBack").onclick=()=>{setWorkspaceOpen(true);setWorkspaceView("experiences");setExperiencePage("passport");$("footprintPanel").open=true;};
     $("recordRidden").onclick=saveRide;

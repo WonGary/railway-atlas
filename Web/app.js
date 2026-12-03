@@ -2612,6 +2612,7 @@ function renderPassport() {
     fillPostcard(journey,journey.timetable);
   }));
   JourneyKeepsakes.refreshPassport();
+  YearReview.render();
 }
 
 async function importCardContours(event) {
@@ -3398,6 +3399,7 @@ async function start() {
   setupPassportDefaults();
   setupLibrary();
   JourneyKeepsakes.setup();
+  YearReview.setup();
   function openDatedLookup(){
     if(location.hash!=="#datedTimetable")return;
     setWorkspaceView("experiences");setExperiencePage("passport");setWorkspaceOpen(true);

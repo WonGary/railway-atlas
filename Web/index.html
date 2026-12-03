@@ -129,6 +129,18 @@
           <section class="experience-page" data-experience-page="passport">
             <div id="androidTicketScan" hidden><button id="scanPhoto">拍摄纸票</button> <button id="scanAlbum">从照片还原票面</button></div>
             <div id="passportSummary" class="passport-summary"></div>
+            <details id="yearReview" class="field-group"><summary>年度回顾<span class="group-value" id="yearReviewValue"></span></summary>
+              <div class="year-head">
+                <label class="inline-field"><span class="visually-hidden">年份</span><select id="yearReviewYear"></select></label>
+                <button id="yearReviewMap" class="text-button" type="button" disabled>在地图上看</button>
+                <button id="yearReviewExport" class="text-button" type="button" disabled>导出卡片</button>
+              </div>
+              <div id="yearReviewTiles" class="year-tiles"></div>
+              <p id="yearReviewNote" class="panel-note" role="status"></p>
+              <div id="yearReviewMonths" class="year-months" aria-label="每月乘车"></div>
+              <div id="yearReviewKinds" class="year-kinds"></div>
+              <dl id="yearReviewHighlights" class="year-highlights"></dl>
+            </details>
             <details id="footprintPanel" class="field-group">
               <summary>足迹地图与护照章</summary>
               <label>查看记录<select id="footprintKind"><option value="travelled">实际乘坐</option><option value="simulated">模拟旅行</option><option value="browsed">浏览过的区间</option></select></label>
@@ -726,6 +738,7 @@
   <script src="./run-info.js"></script>
   <script src="./vendor/qrcode-generator.js"></script>
   <script src="./journey-keepsakes.js"></script>
+  <script src="./year-review.js"></script>
   <script src="./app.js"></script>
   <script src="./rail-games.js"></script>
   <script src="./route-inspector.js"></script>
