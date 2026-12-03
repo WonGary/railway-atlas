@@ -1094,8 +1094,9 @@ final class RailwayMapStore: ObservableObject {
             nationalMetroLoading = false
         }
         persist(mode.rawValue, "railway.mode")
-        selection = nil
+        // 先按新模式重建索引，再清空选中：清空会触发重绘，旧索引对不上新模式的线路会越界。
         rebuildIndex()
+        selection = nil
         rebuildVisible()
         if mode == .offline { fitDataset() }
         else {
