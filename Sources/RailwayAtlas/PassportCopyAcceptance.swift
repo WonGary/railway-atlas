@@ -10,6 +10,7 @@ enum PassportCopyAcceptance {
         var preHistoryComplete = 0, unchanged = false, seconds = 0.0, sources = [String:Int]()
         var partialReviewed = 0, partialWithTrack = 0, partialIntervals = 0, verifiedIntervals = 0
         var gapIntervals = 0, brokenJoins = 0, partialIssues = 0, partialBoundaryChecks = 0
+        var assembled = 0, autoCompleted = 0, autoIntervals = 0, autoManual = 0, autoKilometres = 0
         var failures = [String:Int](), error: String?
     }
     static func run(_ model: ExperienceStore, at directory: URL) async {
@@ -23,7 +24,7 @@ enum PassportCopyAcceptance {
                 ((try? FileManager.default.attributesOfItem(atPath:root.path)[.posixPermissions] as? NSNumber)?.intValue == 0o700)
             struct Leg:Encodable {var from:String,to:String,km:Int,reason:String}
             struct Span:Encodable {var from:String,to:String,count:Int}
-            struct Entry:Encodable {var id:UUID,complete:Bool,reason:String?,legs:[Leg];var spans:[Span]=[],joins:[String]=[];var coverageIssue:String?}
+            struct Entry:Encodable {var id:UUID,complete:Bool,reason:String?,legs:[Leg];var spans:[Span]=[],joins:[String]=[];var coverageIssue:String?;var auto:[Leg]=[]}
             var entries=[Entry]()
             let url = directory.appendingPathComponent("passport/railway-atlas-passport.railwaydb")
             let before = try Data(contentsOf: url)
@@ -86,11 +87,29 @@ enum PassportCopyAcceptance {
             let personalIDs=Set(rows.filter(\.isPersonalTravel).map(\.id))
             let personalPartial=Set(actual.missing.filter{$0.timetable != nil}.map(\.id))
             let completeMetres=personalIDs.compactMap {cached[$0]?.distance}.reduce(0,+)
-            guard Set(actual.sections.map(\.id)) == completeIDs.intersection(personalIDs), abs(completeMetres-actual.metres)<0.01,
-                  personalPartial==timetableOnlyIDs.intersection(personalIDs), timetableOnlyIDs.isDisjoint(with:completeIDs),
+            // 逐段拼成的行程（含自动补全）单独计数，不混入整段核实的里程。
+            let whole=actual.sections.filter{!$0.assembled}, joined=actual.sections.filter(\.assembled)
+            let joinedIDs=Set(joined.map(\.id))
+            guard Set(whole.map(\.id)) == completeIDs.intersection(personalIDs),
+                  abs(completeMetres-whole.reduce(0){$0+$1.metres})<0.01,
+                  personalPartial.union(joinedIDs)==timetableOnlyIDs.intersection(personalIDs), personalPartial.isDisjoint(with:joinedIDs),
+                  timetableOnlyIDs.isDisjoint(with:completeIDs),
                   actual.sections.count + actual.missing.count == actual.confirmed.count else {
                 throw DataError.invalid("足迹计数与逐条验收不符")
             }
+            for section in joined {
+                guard section.legs.count >= 1, section.metres > 0, section.inferredMetres <= section.metres + 0.01 else {
+                    throw DataError.invalid("拼成的足迹缺少区段或里程")
+                }
+                if !section.inferred.isEmpty {report.autoCompleted+=1}
+                report.autoIntervals+=section.inferred.count
+                report.autoManual+=section.inferred.filter(\.manual).count
+                if detail, let index=entries.firstIndex(where:{$0.id==section.id}) {
+                    entries[index].auto=section.inferred.map{Leg(from:$0.from,to:$0.to,km:Int($0.kilometres),reason:$0.source)}
+                }
+            }
+            report.assembled=joined.count
+            report.autoKilometres=Int((joined.reduce(0){$0+$1.inferredMetres}/1000).rounded())
             for item in actual.missing {
                 let index = detail ? entries.firstIndex(where:{$0.id==item.id}) : nil
                 if let issue=item.coverageIssue {
@@ -98,7 +117,7 @@ enum PassportCopyAcceptance {
                     if let index { entries[index].coverageIssue=issue }
                 }
                 guard let c=item.coverage else { continue }
-                guard let ev=item.timetable, c.total==ev.table.stops.count-1, c.matched+c.gaps.count==c.total,
+                guard let ev=item.timetable, c.total==ev.table.stops.count-1, c.matched+c.gaps.count+c.inferred.count==c.total,
                       c.runs.allSatisfy({ r in r.from==ev.table.stops[r.id].station && r.to==ev.table.stops[r.id+r.count].station }),
                       c.gaps.allSatisfy({ g in g.from==ev.table.stops[g.id].station && g.to==ev.table.stops[g.id+1].station }) else {
                     throw DataError.invalid("分段地图与实际历史停站不一致")

@@ -38,9 +38,11 @@ struct PassportFootprintPanel: View {
                 Text("归属本人且标为“已乘坐”的记录会出现在这里。给别人兑换的票可以留在账本。")
                     .font(.subheadline).foregroundStyle(.secondary)
             } else if let snapshot, snapshot.confirmed == rides {
+                let auto = snapshot.sections.filter(\.assembled)
                 if !snapshot.sections.isEmpty {
                     Text("累计约 \(km(snapshot.metres)) km").font(.title3.weight(.semibold)).monospacedDigit()
-                    Text("完整匹配 \(snapshot.sections.count) / \(rides.count) 条乘车记录。累计里程只含这些完整记录。")
+                    Text(auto.isEmpty ? "完整匹配 \(snapshot.sections.count) / \(rides.count) 条乘车记录。累计里程只含这些完整记录。"
+                         : "\(snapshot.sections.count) / \(rides.count) 条已上图，其中 \(auto.count) 条按历史停站逐段拼成，含自动补全约 \(km(auto.reduce(0) { $0 + $1.inferredMetres })) km。")
                         .font(.caption).foregroundStyle(.secondary)
                     if snapshot.sections.count > 1 {
                         Picker("地图区间", selection: $focus) {
@@ -70,6 +72,23 @@ struct PassportFootprintPanel: View {
                     Text("\(CardGeography.credit) · 中国铁路 GTFS / © OpenStreetMap contributors").font(.caption2).foregroundStyle(.secondary)
                 } else {
                     Text("实乘里程待匹配").font(.subheadline)
+                }
+                if auto.contains(where: { !$0.inferred.isEmpty }) {
+                    DisclosureGroup("自动补全 · \(auto.filter { !$0.inferred.isEmpty }.count) 条") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("历史停站之间缺少可核实的轨迹时，从现行公开排图中按车型和计价里程选取。不是乘车当日实测，可逐段改选。")
+                                .foregroundStyle(.secondary)
+                            ForEach(auto.filter { !$0.inferred.isEmpty }) { section in
+                                let ride = section.journey
+                                Text("\(ride.date) · \(ride.train) · \(ride.from) → \(ride.to)").fontWeight(.medium)
+                                ForEach(section.inferred) { part in
+                                    PassportMapChoices(rideID: ride.id, from: part.from, to: part.to, kilometres: part.kilometres,
+                                                       train: ride.train, autoID: part.manual ? "" : part.choice) { retry += 1 }
+                                }
+                            }
+                        }.font(.caption).padding(.top, 5)
+                    }
+                    .accessibilityIdentifier("passport-auto-completed")
                 }
                 if !snapshot.missing.isEmpty {
                     Button("按历史时刻批量补径路",systemImage:"clock.arrow.circlepath") {

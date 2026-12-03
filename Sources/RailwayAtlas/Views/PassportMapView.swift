@@ -10,6 +10,8 @@ struct PassportMapView: View {
         let journey: RailJourney
         let metres: Double
         let paths: [[CLLocationCoordinate2D]]
+        /// 与 `paths` 对应：自动补全的区段画虚线。
+        let dashed: [Bool]
         let start: CLLocationCoordinate2D?
         let end: CLLocationCoordinate2D?
         let rect: MKMapRect
@@ -17,20 +19,28 @@ struct PassportMapView: View {
 
     private let traces: [Trace]
     private let total: Double
+    private let inferred: Double
     @State private var focus: UUID?
     @State private var position: MapCameraPosition
     @Environment(\.dismiss) private var dismiss
 
     init(sections: [PassportFootprint.Section], alignment: MapAlignment, focus: UUID? = nil) {
         let traces = sections.map { section -> Trace in
-            let paths = section.legs.flatMap { alignment.displaySegments($0) }
-                .map { $0.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) } }
+            let guessed = Set(section.inferred.map(\.id))
+            var paths = [[CLLocationCoordinate2D]](), dashed = [Bool]()
+            for (index, leg) in section.legs.enumerated() {
+                for part in alignment.displaySegments(leg) {
+                    paths.append(part.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) })
+                    dashed.append(guessed.contains(index))
+                }
+            }
             let flat = paths.flatMap { $0 }
-            return Trace(id: section.id, journey: section.journey, metres: section.metres, paths: paths,
+            return Trace(id: section.id, journey: section.journey, metres: section.metres, paths: paths, dashed: dashed,
                          start: flat.first, end: flat.last, rect: Self.rect(flat))
         }.sorted { $0.journey.date > $1.journey.date }
         self.traces = traces
         total = sections.reduce(0) { $0 + $1.metres }
+        inferred = sections.reduce(0) { $0 + $1.inferredMetres }
         _focus = State(initialValue: focus)
         let target = traces.first { $0.id == focus }?.rect ?? traces.reduce(MKMapRect.null) { $0.union($1.rect) }
         _position = State(initialValue: target.isNull ? .automatic : .rect(Self.padded(target)))
@@ -56,7 +66,8 @@ struct PassportMapView: View {
             HStack(spacing: AtlasMetrics.m) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("我的实乘地图").font(.headline)
-                    Text("\(traces.count) 段 · 约 \(kilometres(total)) km").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                    Text("\(traces.count) 段 · 约 \(kilometres(total)) km\(inferred >= 1000 ? "，含自动补全约 \(kilometres(inferred)) km（虚线）" : "")")
+                        .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                 }
                 Spacer()
                 if focus != nil {
@@ -91,7 +102,8 @@ struct PassportMapView: View {
                 ForEach(trace.paths.indices, id: \.self) { index in
                     MapPolyline(coordinates: trace.paths[index])
                         .stroke(selected ? Color.orange : Color.railwayAccent.opacity(focus == nil ? 0.9 : 0.35),
-                                style: StrokeStyle(lineWidth: selected ? 6 : 3.5, lineCap: .round, lineJoin: .round))
+                                style: StrokeStyle(lineWidth: selected ? 6 : 3.5, lineCap: .round, lineJoin: .round,
+                                                   dash: trace.dashed[index] ? [8, 6] : []))
                 }
             }
             ForEach(stations) { station in
@@ -139,7 +151,8 @@ struct PassportMapView: View {
                 HStack(alignment: .firstTextBaseline, spacing: AtlasMetrics.s) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(trace.journey.from) → \(trace.journey.to)").fontWeight(trace.id == focus ? .semibold : .regular)
-                        Text("\(trace.journey.date) · \(trace.journey.train)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        Text("\(trace.journey.date) · \(trace.journey.train)\(trace.dashed.contains(true) ? " · 含自动补全（虚线）" : "")")
+                            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                     }
                     Spacer(minLength: AtlasMetrics.s)
                     Text("\(kilometres(trace.metres)) km").font(.callout).foregroundStyle(.secondary).monospacedDigit()

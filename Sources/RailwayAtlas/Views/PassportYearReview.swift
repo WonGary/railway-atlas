@@ -49,6 +49,10 @@ struct PassportYearReview: View {
                         if summary.unmatched > 0 {
                             Text("另有 \(summary.unmatched) 程还没匹配到轨迹，未计入里程和地图。").font(.callout).foregroundStyle(.secondary)
                         }
+                        if summary.inferredMetres >= 1000 {
+                            Text("里程中约 \(summary.kilometres(summary.inferredMetres)) km 是自动补全的区段，取现行公开轨迹。")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
                         if !summary.sections.isEmpty {
                             PassportOverviewMap(sections: summary.sections).frame(height: 240)
                                 .contentShape(Rectangle()).onTapGesture { mapOpen = true }
@@ -202,7 +206,8 @@ struct PassportYearCard: View {
                     }.frame(maxWidth: .infinity)
                 }
             }
-            Text("数据只保存在本机 · \(CardGeography.credit)").font(.system(size: 9)).foregroundStyle(ink.city)
+            Text("\(s.inferredMetres >= 1000 ? "里程含自动补全约 \(s.kilometres(s.inferredMetres)) km · " : "")数据只保存在本机 · \(CardGeography.credit)")
+                .font(.system(size: 9)).foregroundStyle(ink.city)
         }
         .padding(28)
         .frame(width: 540, height: 675, alignment: .topLeading)

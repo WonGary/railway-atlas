@@ -24,6 +24,8 @@ struct PassportYearSummary {
     var stations: Int { Set(rides.flatMap { [$0.from, $0.to] }.filter { !$0.isEmpty }).count }
     var trains: Int { Set(rides.map(\.train).filter { !$0.isEmpty }).count }
     var unmatched: Int { rides.count - sections.count }
+    /// 自动补全的区段长度（已含在 `metres` 里）。
+    var inferredMetres: Double { sections.reduce(0) { $0 + $1.inferredMetres } }
 
     /// 1–12 月各几次。
     var months: [Int] {

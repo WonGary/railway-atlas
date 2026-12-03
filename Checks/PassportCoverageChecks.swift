@@ -27,8 +27,56 @@ enum PassportCoverageChecks {
         try check((try? C(stops:["甲",""],intervals:[line(a,b)]))==nil)
         let all=try C(stops:["甲","乙","丙"],intervals:[.unresolved("缺轨迹"),.unresolved("经由冲突")])
         try check(all.runs.isEmpty && all.gaps.count==all.total && all.matched==0)
+        // 自动补全的区段不算核实，但能和核实区段拼成全程；站内相距超过 1.5 km 时不拼。
+        func guess(_ p:Coordinate,_ q:Coordinate)->C.Match { .inferred([p,q],source:"测试候选",manual:false,choice:"x",kilometres:1) }
+        let mixed=try C(stops:["甲","乙","丙","丁"],intervals:[line(a,b),guess(b,c),line(c,d)])
+        try check(mixed.matched==2 && mixed.inferred.map(\.id)==[1] && mixed.gaps.isEmpty && mixed.assembledLegs?.count==3)
+        try check(mixed.runs.map(\.id)==[0,2] && mixed.brokenJoins.isEmpty)
+        let far=try C(stops:["甲","乙","丙"],intervals:[line(a,b),guess(Coordinate(31.03,118),Coordinate(31.04,118))])
+        try check(far.inferred.count==1 && far.assembledLegs==nil)
+        try check(separated.assembledLegs==nil && close.assembledLegs?.count==2)
+        let empty=try C(stops:["甲","乙"],intervals:[.inferred([a,b],source:"",manual:false,choice:"x",kilometres:1)])
+        try check(empty.gaps.map(\.id)==[0] && empty.inferred.isEmpty)
         print("PASS \(n) partial-route interval and station-join checks")
         try checkStationOverlap()
+    }
+
+    /// 自动补全按车型挑走廊：北京西—石家庄同时有京广高铁和京广线，用中间站的位置判断，不靠长度。
+    static func autoMatch() async throws {
+        let paths=NationalJourneyPaths()
+        let options=try await paths.passportCandidates(from:"北京西",to:"石家庄",kilometres:281)
+        guard let fast=NationalJourneyPaths.preferredCandidate(options,train:"G71"),
+              let slow=NationalJourneyPaths.preferredCandidate(options,train:"Z1"),fast.id != slow.id,
+              let east=await paths.stationPin("保定东"),let old=await paths.stationPin("保定") else {
+            throw DataError.invalid("北京西—石家庄应有高速和普速两条候选走廊（实得 \(options.count) 条）")
+        }
+        func gap(_ line:[Coordinate],_ p:Coordinate)->Double { line.map { RailTrackJourney.metres($0,p) }.min() ?? .infinity }
+        guard gap(fast.points,east)<800, gap(fast.points,old)>3000, gap(slow.points,old)<800, gap(slow.points,east)>3000 else {
+            throw DataError.invalid("自动补全没有按车型选对走廊")
+        }
+        guard fast.mainFamilies & 1 != 0, slow.mainFamilies & 4 != 0,
+              try await paths.passportCandidates(from:"北京西",to:"石家庄",kilometres:500).isEmpty,
+              try await paths.passportCandidates(from:"北京西",to:"北京西",kilometres:10).isEmpty else {
+            throw DataError.invalid("自动补全候选的车型或里程过滤不符")
+        }
+        // 郑州东—武汉按京广线运价里程 538 km 计价，高铁轨道只有约 472 km：要放宽到 18% 才找得到。
+        let wide=try await paths.passportCandidates(from:"郑州东",to:"武汉",kilometres:538)
+        guard let hsr=NationalJourneyPaths.preferredCandidate(wide,train:"G79"), hsr.deviation>0.08, hsr.deviation<=0.18,
+              hsr.counts[0]>0 else { throw DataError.invalid("郑州东—武汉没有按高铁走廊补全") }
+        // 计价里程贴近普速线、高铁轨道短一成多时：按偏差分档的旧规则会让 G 车取普速走廊（只要有一趟 G 走过），
+        // 按次数加权后取高铁。普速车仍取普速走廊。
+        typealias Option = NationalJourneyPaths.MapAlternative
+        let line = [Coordinate(34,113),Coordinate(34.01,113)]
+        let conventional = Option(id:"conventional", points:line, kilometres:537, counts:SIMD3(8,35,31), deviation:0.002)
+        let highSpeed = Option(id:"high-speed", points:line, kilometres:472, counts:SIMD3(316,35,23), deviation:0.12)
+        guard NationalJourneyPaths.preferredCandidate([conventional,highSpeed],train:"G79")?.id=="high-speed",
+              NationalJourneyPaths.preferredCandidate([conventional,highSpeed],train:"K1")?.id=="conventional",
+              NationalJourneyPaths.preferredCandidate([conventional,highSpeed],train:"D2")?.id=="conventional",
+              NationalJourneyPaths.preferredCandidate([Option(id:"x",points:line,kilometres:1)],train:"G1")?.id=="x",
+              NationalJourneyPaths.preferredCandidate([],train:"G1")==nil else {
+            throw DataError.invalid("自动补全按车次数加权挑走廊不符")
+        }
+        print("PASS 自动补全：北京西—石家庄 \(options.count) 条候选，G 走保定东、Z 走保定；郑州东—武汉按运价里程放宽后取高铁；按次数加权挑走廊；里程不符的不收")
     }
     private static func checkStationOverlap() throws {
         func p(_ x:Double,_ y:Double=0)->Coordinate { .init(37+y/111195,115+x/(111195*cos(37 * .pi/180))) }

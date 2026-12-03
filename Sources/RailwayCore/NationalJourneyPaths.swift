@@ -64,12 +64,24 @@ public actor NationalJourneyPaths {
     private var ferryBank:PassportRailFerry?
     private var checkedFerry=false
     private var pairPoints:[String:[Coordinate]]=[:]
+    /// 每条已发布轨迹（按编码）被几趟车走过：高速（G/C）、动车（D）、普速。
+    private var shapeCounts=[String:SIMD3<Int32>]()
+    /// 每趟已发布列车的完整站序与逐段轨迹编号（-1 表示缺站名或缺轨迹），用来查任意两站之间的连续轨迹。
+    private var walks=[(stations:[Int32], shapes:[Int32], lane:Int)]()
+    private var walksAt=[Int32:[Int32]]()
+    private var nameIDs=[String:Int32]()
+    private var candidateCache=[String:[MapAlternative]]()
     private func fillPairIndex() throws {
         if pairIndex != nil {return}
         let meta=try loadIndex()
         var pairs=[String:Set<String>]()
         var through = [String: Set<[Int]>](), ids = [String:Int](), shapes = [String]()
         var departing = [String:Set<Int>]()
+        var counts = [String:SIMD3<Int32>]()
+        var walkList = [(stations:[Int32], shapes:[Int32], lane:Int)](), at = [Int32:[Int32]]()
+        // 同名车站可能有多个编号；查站序时按站名归一。
+        var byName=[String:Int32]()
+        for (i,name) in meta.names.enumerated() where byName[name]==nil { byName[name]=Int32(i) }
         for file in Set(meta.groups.values).sorted() {
             try Task.checkCancellation()
             let group=try JSONDecoder().decode(Group.self,from:Data(contentsOf:directory.appendingPathComponent(file)))
@@ -79,8 +91,18 @@ public actor NationalJourneyPaths {
             }
             var done=Set<String>()
             for items in group.byNumber.values {
-                for (_,row) in items where done.insert(row.id).inserted {
+                for (primary,row) in items where done.insert(row.id).inserted {
                     guard row.p.count+1==row.s.count else{continue}
+                    let lane=Self.lane(primary)
+                    for p in Set(row.p) where group.paths.indices.contains(p) { counts[group.paths[p],default:.zero][lane] += 1 }
+                    let stations=row.s.map { call -> Int32 in
+                        guard let id=call.first ?? nil, meta.names.indices.contains(id) else { return -1 }
+                        return byName[meta.names[id]] ?? Int32(id)
+                    }
+                    let legs=row.p.map { group.paths.indices.contains($0) ? Int32(geometryIDs[$0]) : -1 }
+                    let walk=Int32(walkList.count)
+                    walkList.append((stations,legs,lane))
+                    for id in Set(stations) where id >= 0 { at[id,default:[]].append(walk) }
                     for (i,p) in row.p.enumerated() where group.paths.indices.contains(p) {
                         guard let a=row.s[i].first ?? nil,let b=row.s[i+1].first ?? nil,
                               meta.names.indices.contains(a),meta.names.indices.contains(b) else{continue}
@@ -107,7 +129,20 @@ public actor NationalJourneyPaths {
                 }
             }
         }
-        pairIndex=pairs; throughPairs=through; encodedShapes=shapes; departingShapes=departing
+        pairIndex=pairs; throughPairs=through; encodedShapes=shapes; departingShapes=departing; shapeCounts=counts
+        walks=walkList; walksAt=at; nameIDs=byName
+    }
+    /// G/C 归高速（1），D 归动车（2），其余车次归普速（4）。
+    public static func family(_ train:String) -> UInt8 { 1 << UInt8(lane(train)) }
+    private static func lane(_ train:String) -> Int {
+        switch train.uppercased().first {
+        case "G","C": 0
+        case "D": 1
+        default: 2
+        }
+    }
+    private static func mask(_ c:SIMD3<Int32>) -> UInt8 {
+        (c[0] > 0 ? 1 : 0) | (c[1] > 0 ? 2 : 0) | (c[2] > 0 ? 4 : 0)
     }
     private func publishedPins() -> [String:Coordinate] {
         if let stationPins { return stationPins }
@@ -142,8 +177,11 @@ public actor NationalJourneyPaths {
     /// endpoint MUST be a named timetable stop of that geometry. Refuse a loop with two
     /// possible passes by the station, and retain the original geometry up to the projection.
     private func passingShapes(_ a:String,_ b:String,km:Double) -> [[Coordinate]] {
+        passingMatches(a,b,km:km).map(\.points)
+    }
+    private func passingMatches(_ a:String,_ b:String,km:Double) -> [(signed:Int,reverse:Bool,points:[Coordinate])] {
         let pins=publishedPins()
-        var found=[[Coordinate]]()
+        var found=[(signed:Int,reverse:Bool,points:[Coordinate])]()
         for (start,end,reverse) in [(a,b,false),(b,a,true)] {
             guard let target=pins[end],let origin=pins[start] else{continue}
             for signed in (departingShapes[start] ?? []).sorted() {
@@ -171,7 +209,7 @@ public actor NationalJourneyPaths {
                     var leg=Array(shape[..<i])
                     if leg.last != q {leg.append(q)}
                     guard leg.count>=2 else{continue}
-                    found.append(reverse ? Array(leg.reversed()):leg)
+                    found.append((signed,reverse,reverse ? Array(leg.reversed()):leg))
                 }
             }
         }
@@ -227,6 +265,138 @@ public actor NationalJourneyPaths {
     }
     public struct MapAlternative: Identifiable, Sendable {
         public let id: String, points: [Coordinate], kilometres: Double
+        /// Families of the published trains that ran every piece (see `family(_:)`); 0 when unknown.
+        public var families: UInt8 = 0
+        /// How many published shapes were merged into this corridor.
+        public var witnesses = 1
+        /// 走过这条走廊的已收录车次数：高速（G/C）、动车（D）、普速。
+        public var counts: SIMD3<Int32> = .zero
+        /// 与计价里程的相对偏差（自动补全的候选才有）。
+        public var deviation = 0.0
+        /// 有同期经由时：true 表示经过经由的中间站所，false 表示没有候选经过、只能示意；nil 表示没有经由可比。
+        public var fitsPlan: Bool? = nil
+        public init(id:String, points:[Coordinate], kilometres:Double, families:UInt8 = 0, witnesses:Int = 1,
+                    counts:SIMD3<Int32> = .zero, deviation:Double = 0, fitsPlan:Bool? = nil) {
+            self.id = id; self.points = points; self.kilometres = kilometres; self.families = families
+            self.witnesses = witnesses; self.counts = counts; self.deviation = deviation; self.fitsPlan = fitsPlan
+        }
+        /// 车次数占两成以上的车型。
+        public var mainFamilies: UInt8 {
+            let total = max(1, counts[0] + counts[1] + counts[2])
+            return (0..<3).reduce(UInt8(0)) { counts[$1] * 5 >= total ? $0 | (1 << UInt8($1)) : $0 }
+        }
+    }
+    public func stationPin(_ name:String) -> Coordinate? { publishedPins()[name] }
+    public static func familyName(_ mask:UInt8) -> String {
+        var names=[String]()
+        if mask & 1 != 0 { names.append("高速") }
+        if mask & 2 != 0 { names.append("动车") }
+        if mask & 4 != 0 { names.append("普速") }
+        return names.isEmpty ? "车型不明" : names.joined(separator:"、")
+    }
+    /// 自动补全用的候选：同站对已收录的公开轨迹（直达段、同一趟车的连续多段、途经本站的轨迹）。
+    /// 先按计价里程过滤，再把同一走廊合并，合并时保留所有走过它的列车类别；有经由资料时只留
+    /// 经过其中间站所的轨迹。候选按与计价里程的差排序。取自现行公开排图，不代表乘车当日的走向。
+    public func passportCandidates(from a:String, to b:String, kilometres km:Double,
+                                   plan:LuluRoutePlan? = nil, leg:Int = 0) throws -> [MapAlternative] {
+        guard km > 0, !a.isEmpty, !b.isEmpty, a != b else { return [] }
+        let cacheKey=[a,b,String(km),plan.map { "\($0.edition)/\($0.providerID)/\($0.nodes.count)/\(leg)" } ?? ""].joined(separator:"\u{1f}")
+        if let hit=candidateCache[cacheKey] { return hit }
+        try fillPairIndex()
+        struct Raw { let id:String, points:[Coordinate], length:Double, counts:SIMD3<Int32> }
+        var raws=[Raw](), seen=Set<String>()
+        func identifier(_ key:String) -> String {
+            SHA256.hash(data:Data(key.utf8)).prefix(12).map { String(format:"%02x",$0) }.joined()
+        }
+        func consider(_ legs:[String], reverse:Bool, counts known:SIMD3<Int32>? = nil) throws {
+            let key=String(reverse)+legs.joined(separator:"\n")
+            guard seen.insert(key).inserted else { return }
+            if seen.count % 64 == 0 { try Task.checkCancellation() }
+            let decoded=legs.compactMap(decodedPair)
+            guard decoded.count==legs.count,
+                  zip(decoded,decoded.dropFirst()).allSatisfy({ RailTrackJourney.metres($0.last!,$1.first!) <= 120 }) else { return }
+            let joined=decoded.flatMap { $0 }, points=reverse ? Array(joined.reversed()) : joined
+            guard points.count>=2, zip(points,points.dropFirst()).allSatisfy({ RailTrackJourney.metres($0,$1) < 2000 }) else { return }
+            let counts=known ?? legs.map { shapeCounts[$0] ?? .zero }.reduce(SIMD3<Int32>(repeating:.max)) { pointwiseMin($0,$1) }
+            raws.append(.init(id:identifier(key), points:points, length:RailTrackJourney.length(points)/1000, counts:counts))
+        }
+        // 先看同一趟车在两站之间（中间可以有任意多站）实际走过的连续轨迹，并记下有几趟车这样走。
+        var chains=[String:(legs:[String], reverse:Bool, counts:SIMD3<Int32>)]()
+        for (start,end,reverse) in [(a,b,false),(b,a,true)] {
+            guard let sa=nameIDs[start], let sb=nameIDs[end] else { continue }
+            let withEnd=Set(walksAt[sb] ?? [])
+            for w in walksAt[sa] ?? [] where withEnd.contains(w) {
+                let walk=walks[Int(w)]
+                for i in walk.stations.indices where walk.stations[i]==sa {
+                    guard let j=walk.stations.indices.first(where:{ $0>i && walk.stations[$0]==sb }) else { continue }
+                    let ids=walk.shapes[i..<j]
+                    guard !ids.contains(-1) else { continue }
+                    let legs=ids.map { encodedShapes[Int($0)] }
+                    let key=String(reverse)+legs.joined(separator:"\n")
+                    if chains[key]==nil { chains[key]=(legs,reverse,.zero) }
+                    chains[key]!.counts[walk.lane] += 1
+                }
+            }
+        }
+        for chain in chains.values.sorted(by:{ ($0.counts[0]+$0.counts[1]+$0.counts[2]) > ($1.counts[0]+$1.counts[1]+$1.counts[2]) }).prefix(240) {
+            try consider(chain.legs,reverse:chain.reverse,counts:chain.counts)
+        }
+        for (key,reverse) in [(a+"\u{1f}"+b,false),(b+"\u{1f}"+a,true)] {
+            for ep in (pairIndex?[key] ?? []).sorted() { try consider([ep],reverse:reverse) }
+            for sections in (throughPairs[key] ?? []).sorted(by:{ $0.lexicographicallyPrecedes($1) }).prefix(2000) {
+                try consider(sections.map { encodedShapes[$0] },reverse:reverse)
+            }
+        }
+        for match in passingMatches(a,b,km:km) {
+            let encoded=encodedShapes[abs(match.signed)-1]
+            let key="passing/"+String(match.reverse)+"/"+String(match.signed)+"/"+encoded
+            guard seen.insert(key).inserted, zip(match.points,match.points.dropFirst()).allSatisfy({ RailTrackJourney.metres($0,$1) < 2000 })
+            else { continue }
+            raws.append(.init(id:identifier(key), points:match.points, length:RailTrackJourney.length(match.points)/1000,
+                              counts:shapeCounts[encoded] ?? .zero))
+        }
+        // 计价里程不一定等于轨道长度：不少高铁按并行普速线的运价里程计价，实际轨道短一成多。
+        // 先收偏差 18% 以内的走廊，挑选时再按偏差分档（见 preferredCandidate）。
+        var pool=raws.filter { abs($0.length-km) <= max(6,km*0.18) }
+        var fits:Bool?
+        if let plan {
+            let fitting=pool.filter { fitsWaypoints($0.points,plan:plan,leg:leg) }
+            fits = !fitting.isEmpty
+            if !fitting.isEmpty { pool=fitting }
+        }
+        pool.sort { (abs($0.length-km),$0.id) < (abs($1.length-km),$1.id) }
+        let pins=publishedPins(), pinA=pins[a], pinB=pins[b]
+        var corridors=[MapAlternative]()
+        for raw in pool.prefix(160) {
+            try Task.checkCancellation()
+            let same=corridors.firstIndex { c in
+                Self.uniqueCorridor([c.points,raw.points]) != nil ||
+                    (pinA != nil && pinB != nil && Self.stationCorridor([c.points,raw.points],from:pinA!,to:pinB!) != nil)
+            }
+            if let same {
+                corridors[same].counts &+= raw.counts; corridors[same].witnesses += 1
+                corridors[same].families = Self.mask(corridors[same].counts)
+            } else if corridors.count < 12 {
+                corridors.append(.init(id:raw.id, points:raw.points, kilometres:raw.length, families:Self.mask(raw.counts),
+                                       counts:raw.counts, deviation:abs(raw.length-km)/km, fitsPlan:fits))
+            }
+        }
+        if candidateCache.count >= 256 { candidateCache.removeAll(keepingCapacity:true) }
+        candidateCache[cacheKey]=corridors
+        return corridors
+    }
+    /// 按车型挑选：比较同类车次走过各条走廊的次数（G、C 看高速，D 看动车、没有再看高速，其余看普速），
+    /// 次数按与计价里程的偏差打折：4.5% 以内照计，8% 以内计一半，18% 以内计四分之一。
+    /// 这样高铁按并行普速线计价时仍走高铁走廊，普速车也不会因为少量串线记录被拉到高铁上。
+    /// 得分相同取里程更接近的一条（候选已排序）；都没有同类车时用里程最接近的一条。
+    public static func preferredCandidate(_ options:[MapAlternative], train:String) -> MapAlternative? {
+        let own=lane(train)
+        func weight(_ deviation:Double) -> Double { deviation <= 0.045 ? 1 : deviation <= 0.08 ? 0.5 : 0.25 }
+        for index in own == 1 ? [1,0] : [own] {
+            let scored=options.enumerated().map { (offset:$0.offset, item:$0.element, score:Double($0.element.counts[index]) * weight($0.element.deviation)) }
+            if let best=scored.max(by: { ($0.score, -$0.offset) < ($1.score, -$1.offset) }), best.score > 0 { return best.item }
+        }
+        return options.first
     }
     /// Display-only alternatives from published runs. These do not identify the passenger's train.
     public func mapAlternatives(from a:String,to b:String) throws -> [MapAlternative] {
@@ -243,7 +413,8 @@ public actor NationalJourneyPaths {
                 guard points.count >= 2, zip(points,points.dropFirst()).allSatisfy({ RailTrackJourney.metres($0,$1) < 2000 }) else { continue }
                 if picks.contains(where:{ Self.uniqueCorridor([$0.points,points]) != nil }) { continue }
                 let id = SHA256.hash(data:Data((String(rev)+legs.joined(separator:"\n")).utf8)).prefix(12).map {String(format:"%02x",$0)}.joined()
-                picks.append(.init(id:id, points:points, kilometres:RailTrackJourney.length(points)/1000))
+                let families = legs.map { Self.mask(shapeCounts[$0] ?? .zero) }.reduce(7) { $0 & $1 }
+                picks.append(.init(id:id, points:points, kilometres:RailTrackJourney.length(points)/1000, families:families))
                 if picks.count >= 6 { break }
             }
             if picks.count >= 6 { break }

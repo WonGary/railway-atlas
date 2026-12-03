@@ -35,7 +35,20 @@ enum PassportPartialValidation {
         }
         guard shown.missing.first?.coverage?.matched==1, shown.sections.isEmpty, shown.metres==0,
               shown.stamps.map(\.id)==rejected.stamps.map(\.id) else {throw DataError.invalid("部分径路改变了完整里程或印章")}
-        return excluded.count+3
+        // 每段都有轨迹（其余用自动补全）时拼成一条足迹，自动补全的长度单列，不算整段核实。
+        var filled=intervals
+        for i in filled.indices.dropFirst() {
+            let lat=30+Double(i)*0.001
+            filled[i] = .inferred([Coordinate(lat,108),Coordinate(lat+0.001,108)],source:"仅测试",manual:false,choice:"test",kilometres:1)
+        }
+        let whole=try PassportRouteCoverage(stops:stops,intervals:filled)
+        let joined=try await PassportFootprint.load([journey],timetableEvidence:{_ in history},partialRoute:{_,_ in whole}) {
+            _ in throw DataError.invalid("整段未匹配")
+        }
+        guard joined.missing.isEmpty, joined.sections.count==1, joined.sections[0].assembled,
+              joined.sections[0].inferred.count==stops.count-2,
+              stops.count==2 || joined.sections[0].inferredMetres>0 else {throw DataError.invalid("逐段拼成的足迹未按自动补全计入")}
+        return excluded.count+4
     }
 
     #if os(macOS)

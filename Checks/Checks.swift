@@ -17,11 +17,28 @@ struct Checks {
             try await PassportShideChecks.run(paths:URL(fileURLWithPath:arguments[2],isDirectory:true))
             return
         }
+        // 开发用：列出两站之间的自动补全候选，例如 --passport-candidates 郑州东 驻马店西 220 G1
+        if arguments.count >= 5, arguments[1] == "--passport-candidates", let km = Double(arguments[4]) {
+            let paths = NationalJourneyPaths()
+            let options = try await paths.passportCandidates(from: arguments[2], to: arguments[3], kilometres: km)
+            let pick = NationalJourneyPaths.preferredCandidate(options, train: arguments.count > 5 ? arguments[5] : "G")
+            for o in options {
+                print("\(o.id == pick?.id ? "选" : "  ") \(o.id) \(Int(o.kilometres)) km 偏差 \(Int((o.deviation*100).rounded()))% 车次数 高速 \(o.counts[0]) 动车 \(o.counts[1]) 普速 \(o.counts[2]) 合并 \(o.witnesses)")
+            }
+            print("共 \(options.count) 条候选")
+            return
+        }
+        if arguments == [arguments[0], "--passport-coverage"] {
+            try PassportCoverageChecks.run()
+            try await PassportCoverageChecks.autoMatch()
+            return
+        }
         if arguments == [arguments[0], "--passport-evidence"] {
             try PassportEvidenceChecks.run()
             try await HistoricalPassportChecks.run()
             try HistoricalLuluReadChecks.run()
             try PassportCoverageChecks.run()
+            try await PassportCoverageChecks.autoMatch()
             return
         }
         if arguments.count == 3, arguments[1] == "--station-interval-regression" {

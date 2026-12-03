@@ -25,32 +25,52 @@ struct PassportPartialRouteView: View {
 
 struct PassportMapChoices: View {
     let from: String, to: String
+    /// 有计价里程时按自动补全的规则列候选（同类车型、里程相近）；否则列全部已收录走廊。
+    var kilometres: Double?
+    var train = ""
+    /// 足迹里实际采用的自动候选；预览默认显示它。
+    var autoID = ""
+    var onChange: (() -> Void)?
     @AppStorage private var choice: String
     @State private var options: [NationalJourneyPaths.MapAlternative] = []
     @State private var open = false
     @State private var message = ""
-    init(rideID:UUID,from:String,to:String) {
-        self.from=from; self.to=to
-        _choice = AppStorage(wrappedValue:"", "passport-map-option/\(rideID.uuidString)/\(from)/\(to)")
+    static func key(_ rideID: UUID, _ from: String, _ to: String) -> String {
+        "passport-map-option/\(rideID.uuidString)/\(from)/\(to)"
+    }
+    init(rideID:UUID,from:String,to:String,kilometres:Double? = nil,train:String = "",autoID:String = "",onChange:(() -> Void)? = nil) {
+        self.from=from; self.to=to; self.kilometres=kilometres; self.train=train; self.autoID=autoID; self.onChange=onChange
+        _choice = AppStorage(wrappedValue:"", Self.key(rideID, from, to))
+    }
+    private var automatic: NationalJourneyPaths.MapAlternative? {
+        kilometres == nil ? options.first
+            : options.first { $0.id == autoID } ?? NationalJourneyPaths.preferredCandidate(options, train:train)
     }
     var body: some View {
-        DisclosureGroup("参考径路 · \(from) → \(to)",isExpanded:$open) {
-            if let first = options.first {
+        DisclosureGroup("\(kilometres == nil ? "参考径路" : "改选径路") · \(from) → \(to)",isExpanded:$open) {
+            if let auto = automatic {
                 Picker("显示径路",selection:$choice) {
-                    Text("自动 · 最短候选").tag("")
+                    Text(kilometres == nil ? "自动 · 最短候选" : "自动 · 按车型与里程").tag("")
                     ForEach(Array(options.enumerated()),id:\.element.id) { i, option in
-                        Text("方案 \(i+1) · \(Int(option.kilometres.rounded())) km").tag(option.id)
+                        Text("方案 \(i+1) · \(Int(option.kilometres.rounded())) km · \(NationalJourneyPaths.familyName(option.kilometres > 0 && option.counts == .zero ? option.families : option.mainFamilies))").tag(option.id)
                     }
                 }
-                let selected = options.first { $0.id == choice } ?? first
+                let selected = options.first { $0.id == choice } ?? auto
                 JourneyContextMap(legs:[selected.points],from:from,to:to,ink:.railwayAccent,paper:Color.railwayCanvas)
                     .frame(height:180)
-                Text("取自其他列车的公开轨迹，供参考，不计入已核实行程里程。").font(.caption)
+                Text(kilometres == nil ? "取自其他列车的公开轨迹，供参考，不计入已核实行程里程。"
+                     : "取自现行公开排图中其他列车的轨迹，不是乘车当日实测。改选后足迹和里程随之更新。").font(.caption)
             } else { Text(message.isEmpty ? "读取本机轨迹…" : message).font(.caption) }
-        }.task(id:open) {
+        }
+        .onChange(of: choice) { onChange?() }
+        .task(id:open) {
             guard open, options.isEmpty else { return }
             do {
-                options = try await NationalJourneyPaths.shared.mapAlternatives(from:from,to:to)
+                if let kilometres {
+                    options = try await NationalJourneyPaths.shared.passportCandidates(from:from,to:to,kilometres:kilometres)
+                } else {
+                    options = try await NationalJourneyPaths.shared.mapAlternatives(from:from,to:to)
+                }
                 message = "本机图库没有连接这两站的连续径路。"
                 if !choice.isEmpty && !options.contains(where:{$0.id == choice}) { choice="" }
             } catch { if !Task.isCancelled { message=error.localizedDescription } }

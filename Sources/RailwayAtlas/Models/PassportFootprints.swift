@@ -51,6 +51,10 @@ struct PassportFootprint {
         let legs: [[Coordinate]]
         let metres: Double
         var evidence: RailEvidence?
+        /// 由逐段结果拼成（含自动补全或站内未接通的区段），不是整段核实的径路。
+        var assembled = false
+        var inferred: [PassportRouteCoverage.Inferred] = []
+        var inferredMetres: Double { inferred.reduce(0) { $0 + $1.metres } }
         var id: UUID { journey.id }
     }
     struct Missing: Identifiable {
@@ -65,6 +69,8 @@ struct PassportFootprint {
     var sections: [Section] = []
     var missing: [Missing] = []
     var metres: Double { sections.reduce(0) { $0 + $1.metres } }
+    /// 自动补全的区段长度；里程章只按核实部分（`metres - inferredMetres`）发放。
+    var inferredMetres: Double { sections.reduce(0) { $0 + $1.inferredMetres } }
     var stations: [String] { Set(confirmed.flatMap { [$0.from, $0.to] }).sorted() }
 
     @MainActor
@@ -76,7 +82,8 @@ struct PassportFootprint {
         let cached = Dictionary(uniqueKeysWithValues: (previous?.sections ?? []).map { ($0.id, $0) })
         for journey in result.confirmed {
             try Task.checkCancellation()
-            if let section = cached[journey.id], section.journey == journey {
+            // 拼成的区段每次重算，用户改选参考径路后能立即生效。
+            if let section = cached[journey.id], section.journey == journey, !section.assembled {
                 result.sections.append(section)
                 continue
             }
@@ -106,6 +113,19 @@ struct PassportFootprint {
                     issue = error.localizedDescription
                 }
                 try Task.checkCancellation()
+                if let coverage, let evidence, let legs = coverage.assembledLegs {
+                    var source = evidence.table.source
+                    if !coverage.inferred.isEmpty {
+                        source.note += " 其中 \(coverage.inferred.count) 段自动补全：取现行公开轨迹，按车型和计价里程选取，不是乘车当日实测。"
+                    }
+                    let metres = legs.reduce(0) { $0 + RailTrackJourney.length($1) }, note = source, parts = coverage.inferred
+                    let section = await Task.detached(priority: .utility) {
+                        Section(journey: journey, legs: legs.map(Self.displayLeg), metres: metres, evidence: note,
+                                assembled: true, inferred: parts)
+                    }.value
+                    result.sections.append(section)
+                    continue
+                }
                 result.missing.append(.init(journey: journey, reason: routeIssue, timetable:evidence, coverage:coverage, coverageIssue:issue))
             }
         }
@@ -129,7 +149,7 @@ struct PassportFootprint {
     var stamps: [Stamp] {
         guard !confirmed.isEmpty else { return [] }
         var result = [Stamp(id: "first", name: "初次出发", detail: "第一段已确认的乘车记录", icon: "ticket")]
-        for km in [100, 1_000, 10_000] where metres >= Double(km) * 1000 {
+        for km in [100, 1_000, 10_000] where metres - inferredMetres >= Double(km) * 1000 {
             result.append(Stamp(id: "km/\(km)", name: "\(km) 公里", detail: "累计实乘轨道里程", icon: "ruler"))
         }
         for station in stations {
