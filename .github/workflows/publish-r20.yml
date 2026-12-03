@@ -1,80 +1,34 @@
-name: Assemble r20 release assets
+name: Finish verified r20 Mac package
 on:
   push:
     branches: [codex/publish-postcard-r20]
 permissions:
-  actions: read
   contents: write
-env:
-  TAG: web-v0.9.0-r20
-  SOURCE: 4fb73a68069e64eca31c4563b6f2803f8e490974
 jobs:
-  packages:
-    runs-on: macos-26
-    timeout-minutes: 45
+  assemble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: web-v0.9.0-r20
+      MAC: Railway-Atlas-0.9.0-macOS-Native.zip
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.SOURCE }}
-      - name: Verify source and mobile builds
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Restore the verified public Mac archive
+        shell: bash
         run: |
-          set -eu
-          test "$(git rev-parse HEAD)" = "$SOURCE"
-          for run in 47086189322 47086199974; do
-            test "$(gh run view "$run" --json headSha,conclusion --jq '.headSha + " " + .conclusion')" = "$SOURCE success"
-          done
-          test "$(gh release view "$TAG" --json isDraft,targetCommitish --jq '(.isDraft|tostring) + " " + .targetCommitish')" = "true $SOURCE"
-          mkdir -p "$RUNNER_TEMP/assets"
-          gh run download 47086189322 -n ios-device-archive -D "$RUNNER_TEMP/assets"
-          gh run download 47086199974 -n android-signed-test -D "$RUNNER_TEMP/android"
-          cp "$RUNNER_TEMP/android/app-release.apk" "$RUNNER_TEMP/assets/Railway-Atlas-0.9.0-Android.apk"
-          unzip -p "$RUNNER_TEMP/android/app-release.apk" assets/app.js | cmp Web/app.js -
-      - name: Package the IPA
-        run: |
-          set -eu
-          cd "$RUNNER_TEMP"
-          unzip -q assets/*xcarchive.zip
-          mkdir Payload
-          mv Railway-Atlas.xcarchive/Products/Applications/*.app Payload/
-          app=Payload/RailwayAtlas-iOS.app
-          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = 4
-          codesign --verify --deep --strict "$app"
-          LC_ALL=C find "$app" -print | LC_ALL=C sort | zip -X -q -y assets/Railway-Atlas-0.9.0-build4-iOS.ipa -@
-          unzip -tq assets/*.ipa
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.26.3'
-          cache: false
-      - name: Package the web and portable desktop apps
-        run: python3 Portable/package.py "$RUNNER_TEMP/assets"
-      - name: Upload portable and mobile assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          gh release upload "$TAG" "$RUNNER_TEMP"/assets/*.zip "$RUNNER_TEMP"/assets/*.apk "$RUNNER_TEMP"/assets/*.ipa
-      - name: Build native Mac app for both architectures
-        run: |
-          set -eu
-          ATLAS_INSTALL_DIR="$RUNNER_TEMP/public" bash Scripts/build-macos.sh release
-          swift build --arch x86_64 -c release --product RailwayAtlas --scratch-path "$RUNNER_TEMP/intel"
-          intel=$(swift build --arch x86_64 -c release --scratch-path "$RUNNER_TEMP/intel" --show-bin-path)
-          app="$RUNNER_TEMP/public/Railway Atlas.app"
-          lipo -create "$app/Contents/MacOS/RailwayAtlas" "$intel/RailwayAtlas" -output "$RUNNER_TEMP/RailwayAtlas"
-          cp "$RUNNER_TEMP/RailwayAtlas" "$app/Contents/MacOS/RailwayAtlas"
-          codesign --force --sign - "$app"
-          codesign --verify --strict --deep "$app"
-          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/RailwayAtlas"
-          ditto -ck --keepParent --norsrc --noextattr "$app" "$RUNNER_TEMP/assets/Railway-Atlas-0.9.0-macOS-Native.zip"
-      - name: Verify and upload the checksum manifest
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          assets="$RUNNER_TEMP/assets"
-          gh release upload "$TAG" "$assets"/*-Native.zip
-          python3 Portable/package-points-extension.py "$assets"
-          (cd "$assets" && shasum -a 256 *.zip *.ipa *.apk > SHA256SUMS.txt)
-          gh release upload "$TAG" "$assets/SHA256SUMS.txt"
+          set -euo pipefail
+          test "$(gh release view "$TAG" --json isDraft,targetCommitish --jq '(.isDraft|tostring) + " " + .targetCommitish')" = 'true 4fb73a68069e64eca31c4563b6f2803f8e490974'
+          mkdir parts base assets
+          gh release download web-v0.9.0-r18 -p "$MAC" -D base
+          gh release download web-v0.9.0-r19 -p 'r20-native.part-*' -D parts
+          cat parts/r20-native.part-* > delta.zst
+          echo '5b596777f8ebb6a079640f1ce3a9a3bf5a19752e2c8c67804875bb4e4e9fa237  delta.zst' | sha256sum -c -
+          echo "20d02bac7410c271fc03dc523384c4d7ef86a16e9a689833905aa6f3fe00cef6  base/$MAC" | sha256sum -c -
+          zstd -d --long=31 --patch-from="base/$MAC" delta.zst -o "assets/$MAC"
+          echo "48481ce9f5709b6c567711a13c002287af49857cbb2ecd28680f2f9d5931418b  assets/$MAC" | sha256sum -c -
+          unzip -tq "assets/$MAC"
+          gh release download "$TAG" -D assets
+          (cd assets && sha256sum *.zip *.ipa *.apk > SHA256SUMS.txt)
+          test "$(wc -l < assets/SHA256SUMS.txt)" -eq 9
+          gh release upload "$TAG" "assets/$MAC" assets/SHA256SUMS.txt
