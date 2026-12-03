@@ -42,6 +42,7 @@ withBrowser(async ({browser, url}) => {
     assert.deepEqual((await rows()).map(r=>r.ticket.fare),["125.5","0"]);
     await page.evaluate(seed=>localStorage.setItem("railway-atlas-passport",JSON.stringify(seed)),[mine,redemption]);
     await open();
+    await page.locator("#journeyFormGroup > summary").click(); // 手填表单收在“记一程”里
     const form = page.locator("#journeyForm"), field = name => form.locator(`[name=${name}]`);
     for (const [name,value] of Object.entries({date:"2025-03-03",train:"D321",from:"丙东",to:"丁南",fare:"098.50"}))
       await field(name).fill(value);
@@ -79,6 +80,7 @@ withBrowser(async ({browser, url}) => {
       await page.locator(button).click();
       return fs.readFile(await (await downloading).path(),"utf8");
     }
+    await page.locator("#passportDataGroup > summary").click(); // 导出按钮收在“备份与导入”里
     const csvBody = await exported("#exportPassportCSV"), jsonBody = await exported("#exportPassport");
     const csvRows = await page.evaluate(text=>parseCSV(text), csvBody);
     assert.ok(csvRows.some(r=>r.train==="D321" && r["票价（元）"]==="" && r["票价录入方式"]==="手填"));

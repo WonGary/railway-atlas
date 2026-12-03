@@ -8,7 +8,7 @@ import UIKit
 #endif
 
 struct AtlasSettingsView: View {
-    enum Page: String, CaseIterable { case drawing = "绘制", layers = "图层", interface = "界面", gpt = "问答", config = "配置" }
+    enum Page: String, CaseIterable { case interface = "界面", drawing = "绘制", layers = "图层", ticket = "票面", gpt = "问答", config = "配置" }
     var initialPage: Page = .interface
     private var uiScale: Double { map.uiScale }
     @EnvironmentObject private var map: RailwayMapStore
@@ -35,12 +35,13 @@ struct AtlasSettingsView: View {
                 VStack(alignment: .leading, spacing: 18 * uiScale) {
                   switch page {
                   case .drawing:
-                    Text("线路与站点").atlasFont(.headline)
+                    HStack(spacing: 6) {
+                        Text("线路与站点").atlasFont(.headline)
+                        HelpBubble(text: "站点默认半径 = 线宽 × 1.25，随地图比例尺变化；界面缩放只影响文字与控件。只绘制当前窗口与四边缓冲区（默认每边 20%），移动到边缘时补充线路，已下载的数据仍保留。有线路归属时站点用同线路色，换乘站保留多色环，不同等级车站用填充和内环区分。")
+                    }
                     parameter("地铁线宽倍率", value: $map.renderSettings.metroWidthScale, range: 0.5...2, step: 0.05)
                     parameter("铁路线宽倍率", value: $map.renderSettings.railwayWidthScale, range: 0.5...2, step: 0.05)
                     parameter("站点半径 ÷ 线宽", value: $map.renderSettings.stationRadiusMultiplier, range: 0.5...3, step: 0.05)
-                    Text("默认半径 = 线宽 × 1.25，直径 = 线宽 × 2.5。跟随当前地图比例尺，界面缩放只影响文字与控件。")
-                        .atlasFont(.caption).foregroundStyle(.secondary)
                     StationProportionPreview(settings: map.renderSettings).atlasFrame(height: 100)
                         .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
                     FocusColourPicker(hex: $map.renderSettings.focusColor)
@@ -50,12 +51,8 @@ struct AtlasSettingsView: View {
                         Text("视野预绘制边距 \(Int(map.renderSettings.viewportBuffer * 100))%")
                         Slider(value: $map.renderSettings.viewportBuffer, in: 0...0.5, step: 0.05)
                     }
-                    Text("只绘制当前窗口与四边缓冲区。默认每边 20%，移动到边缘时补充线路，已下载的数据仍保留。")
-                        .atlasFont(.caption).foregroundStyle(.secondary)
                     Toggle("地铁使用线路色", isOn: $map.showsMetroColors)
                     Toggle("在线补充百科线路色", isOn: $map.enrichWikiColours)
-                    Text("有线路归属时，站点使用同线路色；换乘站保留多色环。不同等级车站通过填充、内环区分，站点不合并。")
-                        .atlasFont(.caption).foregroundStyle(.secondary)
                     Button("恢复默认绘制参数") { map.renderSettings = RailRenderSettings() }
                   case .layers:
                     LayerControls()
@@ -71,23 +68,23 @@ struct AtlasSettingsView: View {
                     #if os(macOS)
                     PanelSettingsView()
                     #endif
-                    Divider()
-                    TicketPassengerSettings()
-                    PaperTypeSettings()
-                    Toggle("显示地图状态卡", isOn: $map.statusVisible)
-                    Button("重置状态卡位置") { map.statusOffset = .zero; map.statusVisible = true }
-                    Toggle("随比例尺自动隐藏次要线路", isOn: $map.automaticDetail)
-                    Button("恢复自动图层规则") {
-                        map.forcedCategories = []; map.forcedNetworks = []
-                        map.categories = Set(RailCategory.allCases); map.networks = Set(RailNetwork.allCases)
-                        map.automaticDetail = true
+                    HStack {
+                        Toggle("显示地图状态卡", isOn: $map.statusVisible)
+                        Spacer()
+                        Button("重置位置") { map.statusOffset = .zero; map.statusVisible = true }
+                            .buttonStyle(.borderless)
                     }
+                  case .ticket:
+                    TicketPassengerSettings()
+                    Divider()
+                    PaperTypeSettings()
                   case .gpt:
                     assistantSettings
                   case .config:
-                    Text("配置文件").atlasFont(.headline)
-                    Text("设置会自动写入 config.json。也可以直接编辑 JSON，保存后自动应用；省略的字段采用默认值。升级应用会保留这份文件。")
-                        .atlasFont(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        Text("配置文件").atlasFont(.headline)
+                        HelpBubble(text: "设置会自动写入 config.json。也可以直接编辑 JSON，保存后自动应用；省略的字段采用默认值。升级应用会保留这份文件。")
+                    }
                     Text(configuration.url.path).atlasFont(.system(size: 11, design: .monospaced)).textSelection(.enabled)
                     HStack {
                         #if os(macOS)
@@ -105,12 +102,13 @@ struct AtlasSettingsView: View {
                         ForEach(MapMode.allCases) { Text($0.title).tag($0) }
                     }
                     TextField("铁路矢量源 URL 模板", text: $map.sourceDraft)
-                    Button("应用数据源") { map.applySource() }
-                    Text("更换地址后仍按现有规则尝试备用源。API key 不包含在配置文件中；仅本机钥匙串保存。铁路缓存上限 8 GB，Apple 底图和卫星影像不写入铁路缓存。")
-                        .atlasFont(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Button("应用数据源") { map.applySource() }
+                        HelpBubble(text: "更换地址后仍按现有规则尝试备用源。API key 不写入配置文件，只存本机钥匙串。铁路缓存上限 8 GB，Apple 底图和卫星影像不写入铁路缓存。")
+                    }
+                    Divider()
+                    DisclosureGroup("地图来源与版权") { mapCredits.padding(.top, 6) }
                   }
-                  Divider()
-                  mapCredits
                 }.textFieldStyle(.roundedBorder).atlasPadding(4)
             }
             if configuration.hasError && page != .config {
@@ -124,17 +122,14 @@ struct AtlasSettingsView: View {
                     Text("Key 分别存于钥匙串").atlasFont(.caption2).foregroundStyle(.secondary)
                 }
                 if !notice.isEmpty { Text(notice).atlasFont(.caption).textSelection(.enabled) }
-            } else {
-                Text("调整立即生效，自动保存。").atlasFont(.caption2).foregroundStyle(.secondary)
             }
         }.atlasPadding(24)
-        .modifier(AtlasSheetLayout(scale: map.uiScale, width: 620, height: 680))
+        .modifier(AtlasSettingsLayout(scale: map.uiScale))
         .onAppear { draft = assistant.settings; page = initialPage }
     }
 
     private var mapCredits: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text("地图来源与版权").atlasFont(.headline)
             if map.mapMode == .apple {
                 if let url = map.activeBasemapAttributionURL {
                     Link("当前底图 · \(map.activeBasemapAttributionTitle)", destination: url)
@@ -746,5 +741,17 @@ struct AssistantCopyMenu: View {
         .menuStyle(.borderlessButton)
         .atlasFont(.caption)
         .help("纯文本用于普通粘贴；格式化文本保留样式；Markdown 保留源语法。也可用鼠标选取部分正文复制。")
+    }
+}
+
+/// 设置窗口在 Mac 上可随窗口伸缩；不再锁定 620 × 680 的内容区。
+private struct AtlasSettingsLayout: ViewModifier {
+    let scale: Double
+    func body(content: Content) -> some View {
+        AtlasInterface(scale: scale) { content }
+        #if os(macOS)
+            .frame(minWidth: 560 * scale, idealWidth: 680 * scale, maxWidth: .infinity,
+                   minHeight: 520 * scale, idealHeight: 720 * scale, maxHeight: .infinity, alignment: .topLeading)
+        #endif
     }
 }

@@ -33,6 +33,7 @@ const JourneyKeepsakes = (() => {
     setWorkspaceView("experiences");
     setWorkspaceOpen(true);
     setExperiencePage("passport");
+    $("journeyFormGroup").open = true;
     for (const name of ["date","train","from","to","departure"]) form.elements[name].value = entry[name];
     if (form.dataset.routeKey !== idFor(entry)) {
       form.elements.fare.value = ""; form.elements.fare.setCustomValidity("");

@@ -322,8 +322,10 @@ const AtlasPrefs = (() => {
     }
     const label=make("label","自定义 "),picker=make("input");picker.type="color";picker.id="pref-focusColor";picker.value=p.focusColor;
     picker.oninput=()=>change("focusColor",picker.value.toUpperCase(),false);label.append(picker);palette.append(label);render.append(palette);
-    range(render,"railwayWidthScale","铁路线宽",.05);range(render,"metroWidthScale","地铁线宽",.05);range(render,"stationRadiusMultiplier","站点半径",.05);
-    toggle(render,"railwayPattern","铁路轨枕纹理");range(render,"depotBrightness","站场轨道亮度",.05);range(render,"viewportBuffer","视野边缘预绘制比例",.05);
+    // 少用的绘制参数收进子分区，默认折叠；展开状态与其他分区一样记在本机。
+    const fine=section(render,"renderFine","线宽与站点大小",false);
+    range(fine,"railwayWidthScale","铁路线宽",.05);range(fine,"metroWidthScale","地铁线宽",.05);range(fine,"stationRadiusMultiplier","站点半径",.05);
+    toggle(fine,"railwayPattern","铁路轨枕纹理");range(fine,"depotBrightness","站场轨道亮度",.05);range(fine,"viewportBuffer","视野边缘预绘制比例",.05);
     const ui=section(s,"ui","界面与面板",false);range(ui,"uiScale","界面缩放",.05,false);
     toggle(ui,"panelVisible","桌面打开地图时展开工作区",false);
     select(ui,"panelLayout","左栏布局",{floating:"浮窗",docked:"贴边分屏"});select(ui,"panelSize","左侧浮窗高度",{small:"小",medium:"中",large:"大"});

@@ -114,10 +114,15 @@ struct RailwayPassportView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Picker("经历", selection: $activityKind) {
-                Text("真实乘车").tag(Optional<PassportActivityKind>.none)
-                ForEach(PassportActivityKind.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
-            }.pickerStyle(.segmented).accessibilityIdentifier("passport-shelves")
+            HStack(spacing: AtlasMetrics.m) {
+                Picker("经历", selection: $activityKind) {
+                    Text("真实乘车").tag(Optional<PassportActivityKind>.none)
+                    ForEach(PassportActivityKind.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+                }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("passport-shelves")
+                Spacer(minLength: AtlasMetrics.s)
+                Button("按日期查车次", systemImage: "calendar.badge.clock") { lookup = TrainSearchSeed() }
+                    .accessibilityIdentifier("passport-dated-lookup")
+            }
             #if os(iOS)
             if activityKind == nil && TicketCameraInput.available {
                 Button("拍摄纸票", systemImage:"camera") { scanning = true }
@@ -139,8 +144,13 @@ struct RailwayPassportView: View {
                     }
             }
             #endif
-            Button("按日期查车次", systemImage: "calendar.badge.clock") { lookup = TrainSearchSeed() }
-                .buttonStyle(.borderedProminent).accessibilityIdentifier("passport-dated-lookup")
+            if let activityKind {
+                PassportActivityList(store: model.passportActivity, kind: activityKind,
+                    review: { batch = .section($0) }, adjust: { sectionRequest = $0 },
+                    preview: { routeJourney = $0 }, canImport: !passport.readOnly)
+            } else {
+                rideLedger
+            }
             DisclosureGroup("已保存的车次与离线时刻库") {
                 VStack(alignment: .leading, spacing: 12) {
                     if !model.timetables.isEmpty {
@@ -153,13 +163,7 @@ struct RailwayPassportView: View {
                     TimetableLibraryPanel(library: model.library) { sectionRequest = PassportSectionRequest($0) }
                 }.padding(.top, 8)
             }
-            if let activityKind {
-                PassportActivityList(store: model.passportActivity, kind: activityKind,
-                    review: { batch = .section($0) }, adjust: { sectionRequest = $0 },
-                    preview: { routeJourney = $0 }, canImport: !passport.readOnly)
-            } else {
-                rideLedger
-            }
+
         }
         .sheet(item: $lookup) { seed in
             DatedTrainSearchSheet(seed: seed).environmentObject(model).environmentObject(passport)
@@ -218,13 +222,13 @@ struct RailwayPassportView: View {
     }
 
     private var rideLedger: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
                 metric("\(passport.travelled.count)", label: "本人已乘坐")
                 metric("\(passport.visitedStations)", label: "到访车站")
                 metric("\(passport.pendingCount)", label: "待核对")
             }
-            databasePanel
+            PassportFootprintPanel(rides: passport.travelled, activity: model.passportActivity, library: model.library)
             if passport.journeys.contains(where: { $0.passengerOwner == .unknown }) {
                 let n = passport.journeys.filter { $0.passengerOwner == .unknown }.count
                 Button("核对 \(n) 条乘车人不明的记录") {
@@ -233,17 +237,6 @@ struct RailwayPassportView: View {
                 }
                 Text("这些票保留在账本，暂不计入足迹。选中后用「设置乘车人」确认归属。").font(.caption).foregroundStyle(.secondary)
             }
-            PassportEvidencePanel { batch = $0 }.disabled(passport.readOnly)
-            PassportFootprintPanel(rides: passport.travelled, activity: model.passportActivity, library: model.library)
-            DisclosureGroup("用 12306 积分助手导入（桌面 Edge）") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("在电脑 Edge 安装扩展，在 12306 官网上展开自己的积分明细。点「导出护照导入文件」，再用这里的「导入票据」选 CSV。手机也可以接收并导入这份文件。")
-                    Text("座位号、铺位不能自动填写。可对照手机 12306 手填，也可留空。")
-                        .fontWeight(.medium)
-                    Link("下载 Edge 扩展 ZIP", destination: URL(string: "https://github.com/WonGary/railway-atlas/releases/download/web-v0.9.0-r2/railway-passport-points-1.4.1.zip")!)
-                    Link("安装和使用说明", destination: URL(string: "https://github.com/WonGary/railway-atlas/tree/main/BrowserExtensions/12306-points")!)
-                }.font(.callout).padding(.top, 6)
-            }.accessibilityIdentifier("passport-points-helper")
             ViewThatFits {
                 HStack { actions }
                 VStack(alignment: .leading, spacing: 8) { actions }
@@ -253,17 +246,6 @@ struct RailwayPassportView: View {
             if let error = passport.error {
                 Label(error, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange).textSelection(.enabled)
             }
-            DisclosureGroup("粘贴短信或邮件文字") {
-                VStack(alignment: .leading, spacing: 8) {
-                    TextEditor(text: $model.pastedJourneyText).font(.system(.body, design: .monospaced))
-                        .frame(height: 110).overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
-                    Text("保留日期、车次和“出发站→到达站”。只提取候选字段，缺项请在核对页补全。")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Button("提取并核对") {
-                        batch = JourneyImportBatch(journeys: JourneyImport.text(model.pastedJourneyText), notes: [])
-                    }.disabled(model.pastedJourneyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || passport.readOnly)
-                }.padding(.top, 8)
-            }.font(.subheadline)
             if passport.deleted != nil {
                 HStack {
                     Text("已移除一条记录").font(.caption).foregroundStyle(.secondary)
@@ -367,6 +349,33 @@ struct RailwayPassportView: View {
                     }
                 }
             }
+            DisclosureGroup("数据与导入") {
+                VStack(alignment: .leading, spacing: 12) {
+                    databasePanel
+                    PassportEvidencePanel { batch = $0 }.disabled(passport.readOnly)
+                    DisclosureGroup("用 12306 积分助手导入（桌面 Edge）") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("在电脑 Edge 安装扩展，在 12306 官网上展开自己的积分明细。点「导出护照导入文件」，再用这里的「导入票据」选 CSV。手机也可以接收并导入这份文件。")
+                            Text("座位号、铺位不能自动填写。可对照手机 12306 手填，也可留空。")
+                                .fontWeight(.medium)
+                            Link("下载 Edge 扩展 ZIP", destination: URL(string: "https://github.com/WonGary/railway-atlas/releases/download/web-v0.9.0-r2/railway-passport-points-1.4.1.zip")!)
+                            Link("安装和使用说明", destination: URL(string: "https://github.com/WonGary/railway-atlas/tree/main/BrowserExtensions/12306-points")!)
+                        }.font(.callout).padding(.top, 6)
+                    }.accessibilityIdentifier("passport-points-helper")
+                    DisclosureGroup("粘贴短信或邮件文字") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            TextEditor(text: $model.pastedJourneyText).font(.system(.body, design: .monospaced))
+                                .frame(height: 110).overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
+                            Text("保留日期、车次和“出发站→到达站”。只提取候选字段，缺项请在核对页补全。")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Button("提取并核对") {
+                                batch = JourneyImportBatch(journeys: JourneyImport.text(model.pastedJourneyText), notes: [])
+                            }.disabled(model.pastedJourneyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || passport.readOnly)
+                        }.padding(.top, 8)
+                    }.font(.subheadline)
+                }.padding(.top, 8)
+            }
+            .font(.callout)
             VStack(alignment: .leading, spacing: 7) {
                 Label("个人记录保存在本机，可随时导出备份。", systemImage: "internaldrive").font(.caption)
                 Text("12306 网站订单保存 30 日。符合条件的电子发票可在行程结束等情形后 180 天内开具；这不等于能恢复多年前的乘车历史。旧记录可来自已留存的票据、邮箱、报销资料和购票平台。")
@@ -470,10 +479,10 @@ struct RailwayPassportView: View {
         }
     }
     private func metric(_ value: String, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(value).font(.system(size: 30, weight: .medium, design: .rounded))
-            Text(label).font(.caption).foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value).font(.system(size: 22, weight: .semibold, design: .rounded)).monospacedDigit()
+            Text(label).font(.callout).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 10)
             .background(Color.railwayAccent.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
     }
 }

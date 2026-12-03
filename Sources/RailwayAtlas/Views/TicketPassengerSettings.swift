@@ -1,43 +1,21 @@
 import SwiftUI
 
+/// 设置页“票面”里的本人信息：和明信片编辑器里同一行，同一个保存入口。
 struct TicketPassengerSettings: View {
-    @AppStorage(TicketPassengerVault.defaultKey) private var useForReceipts = false
-    @State private var name = ""
-    @State private var number = ""
-    @State private var document = "JM"
-    @State private var notice = ""
-    @State private var confirmDelete = false
+    @AppStorage(TicketPassengerVault.defaultKey) private var enabled = false
+    @AppStorage(TicketPassengerVault.revisionKey) private var revision = 0
+    @State private var profile: TicketPassengerIdentity?
+    @State private var notice: String?
 
     var body: some View {
-        DisclosureGroup("报销凭证 · 本机乘车人密码本") {
-            VStack(alignment:.leading, spacing:8) {
-                Text("自愿保存，仅供本设备的实名报销凭证样式使用。导出图片和票面文字码会显示姓名及脱敏证件号。")
-                    .font(.caption).foregroundStyle(.secondary)
-                TextField("姓名",text:$name).textContentType(.name)
-                Picker("证件类型",selection:$document) {
-                    Text("居民身份证").tag("JM"); Text("护照").tag("HZ"); Text("其他证件").tag("other")
-                }
-                SecureField("证件号",text:$number).privacySensitive().autocorrectionDisabled()
-                Button("存入本机钥匙串并用于报销凭证") {
-                    do {
-                        try TicketPassengerVault.current.saveAndEnable(.init(name:name, number:number, document:document))
-                        name = ""; number = ""
-                        notice = "已保存。需要更换时，填写新资料后再保存。"
-                    } catch { notice = error.localizedDescription }
-                }.disabled(name.isEmpty || number.isEmpty)
-                Toggle("制作报销凭证时使用密码本",isOn:$useForReceipts)
-                Button("从本机钥匙串删除",role:.destructive) { confirmDelete = true }
-                    .confirmationDialog("从本机删除乘车人资料？",isPresented:$confirmDelete) {
-                        Button("删除乘车人资料",role:.destructive) {
-                            do {
-                                try TicketPassengerVault.current.remove()
-                                name = ""; number = ""
-                                notice = "已从本机钥匙串删除。"
-                            } catch { notice = error.localizedDescription }
-                        }
-                    }
-                if !notice.isEmpty { Text(notice).font(.caption) }
-            }.padding(.vertical,4)
-        }.onDisappear { name = ""; number = "" }
+        PostcardIdentityRow(enabled: $enabled, profile: profile, notice: notice, overridden: false, named: true)
+            .onChange(of: "\(enabled):\(revision)", initial: true) { _, _ in
+                profile = nil; notice = nil
+                guard enabled else { return }
+                do {
+                    profile = try TicketPassengerVault.current.readForReceipt()
+                    if profile == nil { notice = "还没有保存本人信息" }
+                } catch { notice = error.localizedDescription }
+            }
     }
 }
