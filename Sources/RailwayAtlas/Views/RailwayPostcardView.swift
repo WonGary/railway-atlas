@@ -211,6 +211,21 @@ struct RailwayPostcardTicket: Equatable, Sendable {
     var middleCode = "00010"
     /// True once the user edits digits 6–10; generated codes never overwrite it.
     var middleCodeEdited = false
+    /// Numbers read from the original ticket are printed as they are; nothing is generated.
+    mutating func applyPrinted(number: String?, serial: String?) {
+        if let number = number.flatMap(PassportTicket.readNumber) { ticketNumber = number }
+        guard let serial = serial.flatMap(PassportTicket.readSerial) else { return }
+        let chars = Array(serial)
+        let station = String(chars[0..<5]), middle = String(chars[5..<10]), date = String(chars[10..<14])
+        if number.flatMap(PassportTicket.readNumber) == nil { ticketNumber = String(chars[14..<21]) }
+        printStationName = PaperCatalog.printStationNames[station] ?? ""
+        printStationCode = station; printStationChoices = []; printStationHint = ""; printStationFollowsOrigin = false
+        middleCode = middle; middleCodeEdited = true
+        dateCode = date
+        fullSuffix = false
+        linksNumbers = true
+        if serialNumber != serial { manualSerial = serial; linksNumbers = false }
+    }
     /// A different ride starts from the departure station and its own sale code again;
     /// manual values only belong to the ride they were typed for.
     mutating func beginRide(origin: String, seed: String) {
@@ -309,10 +324,10 @@ struct RailwayPostcardTicket: Equatable, Sendable {
         value.route = routeText(from: journey.from, to: journey.to)
         value.originLatin = TicketText.stationLatin(for: journey.from)
         value.destinationLatin = TicketText.stationLatin(for: journey.to)
-        value.applyPassport(journey.ticket)
         value.followOrigin(journey.from)
         value.assignSaleCode(seed: TicketSaleCode.seed(origin: journey.from, destination: journey.to,
                                                        date: journey.date, train: journey.train))
+        value.applyPassport(journey.ticket)
         return value
     }
     mutating func applyPassport(_ t: PassportTicket?) {
@@ -322,6 +337,7 @@ struct RailwayPostcardTicket: Equatable, Sendable {
         seatNumber = sourceSeat.wholeMatch(of:#/[0-9]{1,3}[A-Za-z]号?/#) != nil ? sourceSeat : t.place.label
         fare = t.fare
         if t.attribute == "学生票" { marks.insert("学") } else { marks.remove("学") }
+        if t.printedNumber != nil || t.printedSerial != nil { applyPrinted(number: t.printedNumber, serial: t.printedSerial) }
     }
 
     static func randomSample(for journey: RailJourney) -> Self {
@@ -847,7 +863,6 @@ struct RailwayPostcardView: View {
     private func synchronizeTicket(newRide: Bool = false) {
         // A gate is a property of this draft; a passport trip has no verified gate field.
         ticket.checkNumber = ""
-        ticket.applyPassport(journey.ticket)
         ticket.date = journey.date
         ticket.departureTime = journey.departure
         ticket.route = RailwayPostcardTicket.routeText(from: journey.from, to: journey.to)
@@ -856,6 +871,7 @@ struct RailwayPostcardView: View {
         let seed = TicketSaleCode.seed(origin: journey.from, destination: journey.to, date: journey.date, train: journey.train)
         if newRide { ticket.beginRide(origin: journey.from, seed: seed) }
         else { ticket.followOrigin(journey.from); ticket.assignSaleCode(seed: seed) }
+        ticket.applyPassport(journey.ticket)
     }
 
     private var postcardName: String {

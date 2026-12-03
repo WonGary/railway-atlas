@@ -69,6 +69,10 @@ public final class AtlasActivity extends Activity {
                     t.put("fare",field(s,"[¥￥]\\s*(\\d+(?:\\.\\d{1,2})?)"));t.put("coach",field(s,"(\\d{1,3})\\s*车"));
                     t.put("seat",field(s,"\\d{1,3}\\s*车\\s*(\\d{1,3}[A-Za-z上中下]?)"));
                     t.put("seatClass",field(s,"(商务座|特等座|一等座|二等座|硬座|软座|硬卧|软卧|无座)"));
+                    String number=field(s,"(?<![A-Za-z0-9])([A-Z]\\d{6})(?![A-Za-z0-9])");
+                    String serial=field(s,"(?<![0-9])((?:\\d\\s?){14}[A-Z](?:\\s?\\d){6})(?![0-9A-Z])").replaceAll("\\s","");
+                    if(!number.isEmpty())t.put("printedNumber",number);
+                    if(!serial.isEmpty())t.put("printedSerial",serial);
                     r.put("ticket",t);
                     if (r.optString("date").isEmpty() && r.optString("from").isEmpty() && r.optString("train").isEmpty()) {notice("没有读出纸票，请换一张清晰照片。");return;}
                     if(!isDestroyed() && main.getUrl()!=null && main.getUrl().startsWith(START))

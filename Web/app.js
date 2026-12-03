@@ -3080,6 +3080,8 @@ function fillPostcard(journey,timetable) {
     }
   }
   globalThis.dispatchEvent(new Event("railway-ticket-ride"));
+  if (journey.ticket?.printedNumber || journey.ticket?.printedSerial)
+    void RailwayTicketFace.applyPrinted(journey.ticket.printedNumber, journey.ticket.printedSerial);
   RailwayTicketFace.syncNumbers();
   postcardRouteSource="auto";
   $("postcardRoute").value=routeDescription(timetable);

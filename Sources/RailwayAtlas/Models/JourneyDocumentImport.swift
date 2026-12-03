@@ -30,6 +30,10 @@ enum JourneyDocumentImport {
         t.seatClass = captures("(商务座|特等座|一等座|二等座|硬座|软座|硬卧|软卧|无座)").first?.first ?? ""
         t.coach = captures(#"(\d{1,3})\s*车"#).first?.first ?? ""
         t.seat = captures(#"\d{1,3}\s*车\s*(\d{1,3}[A-Za-z上中下]?)\s*(?:号|铺)?"#).first?.first ?? ""
+        // Printed numbers, not identity data: the red upper number and the 21-character lower serial.
+        t.printedNumber = captures(#"(?<![A-Za-z0-9])([A-Z]\d{6})(?![A-Za-z0-9])"#).first?.first
+        t.printedSerial = captures(#"(?<![0-9])((?:\d\s?){14}[A-Z](?:\s?\d){6})(?![0-9A-Z])"#).first?.first
+            .flatMap(PassportTicket.readSerial)
         ride.ticket = t.isEmpty ? nil : t
         return ride
     }

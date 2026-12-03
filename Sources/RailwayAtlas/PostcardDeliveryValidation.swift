@@ -141,6 +141,16 @@ enum PostcardDeliveryValidation {
         guard rideCode == RailwayPostcardTicket.forJourney(journey).middleCode,
               rideCode == TicketSaleCode.generate(seed: TicketSaleCode.seed(origin: journey.from, destination: journey.to, date: journey.date, train: journey.train)),
               RailwayPostcardTicket.forJourney(journey).printStationCode == "45231" else { throw DataError.invalid("同一行程的出票站或售票码不稳定") }
+        guard let scanned = JourneyDocumentImport.paperTicket("Z012345\n北京西站 G337 南昌西站\n2026年12月03日08:05开\n05车12F号\n¥553.0元 二等座\n2115232004 1203Z012345 北京西售"),
+              scanned.ticket?.printedNumber == "Z012345", scanned.ticket?.printedSerial == "21152320041203Z012345"
+        else { throw DataError.invalid("未从纸票文字读出上下票号") }
+        let printed = RailwayPostcardTicket.forJourney(scanned)
+        guard printed.ticketNumber == "Z012345", printed.serialNumber == "21152320041203Z012345",
+              printed.printStationCode == "21152", printed.printStationName == "北京西", printed.middleCode == "32004",
+              printed.middleCodeEdited, !printed.printStationFollowsOrigin else { throw DataError.invalid("原票下票号没有原样沿用") }
+        var odd = RailwayPostcardTicket.forJourney(journey)
+        odd.applyPrinted(number: "A000001", serial: "21152320041203Z012345")
+        guard odd.serialNumber == "21152320041203Z012345", !odd.linksNumbers else { throw DataError.invalid("上下票号末七位不一致时未保留原下票号") }
         var switched = RailwayPostcardTicket.forJourney(journey)
         switched.setPrintStation("上海自售"); switched.middleCode = "00010"; switched.middleCodeEdited = true
         let next = RailJourney(date:"2026-12-03", train:"G337", from:"北京西", to:"南昌西", departure:"08:05")

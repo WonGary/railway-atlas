@@ -26,6 +26,7 @@
     select.replaceChildren(...values.map(value => new Option(value,value)),new Option("其他（手填）","__other"));
     if (values.includes(previous) || previous === "__other") select.value = previous;
   }
+  let applyPrintedImpl = async () => {};
   function updateSaleNote() {
     const note = element("paperSaleNote");
     if (note) note.textContent = globalThis.TicketSaleCode?.describe(rawField("paperMiddleCode")) || "";
@@ -127,6 +128,33 @@
         middle.value = TicketSaleCode.generate(seed, {agency: rawField("postcardIssuer").includes("代售")});
         updateSaleNote(); syncNumbers(); redraw();
       }
+    };
+    // 原票读出的上、下票号原样使用：拆成站码、售票方式与窗口、结账月日和票号，按手填处理。
+    applyPrintedImpl = async (number, serial) => {
+      const top = /^[A-Z]\d{6}$/.test(String(number || "").trim().toUpperCase()) ? String(number).trim().toUpperCase() : "";
+      const code = String(serial || "").toUpperCase().replace(/\s+/g, "");
+      if (top) element("postcardTicketNo").value = top;
+      if (!/^\d{14}[A-Z0-9]{7}$/.test(code)) { syncNumbers(); redraw(); return; }
+      if (!top) element("postcardTicketNo").value = code.slice(14);
+      ++lookupRevision;
+      prefix.value = code.slice(0, 5); middle.value = code.slice(5, 10); element("paperDateCode").value = code.slice(10, 14);
+      printStation.dataset.manual = "1"; middle.dataset.manual = "1";
+      middle.dataset.rideKey = ["postcardFrom","postcardTo","postcardDate","postcardTrain"].map(id => rawField(id)).join("|");
+      stationHint.textContent = ""; showChoices("", []);
+      element("paperSuffix").value = "tail"; element("linkTicketNumbers").checked = true;
+      syncNumbers();
+      const bottom = element("postcardBottomNo");
+      if (bottom.value !== code) { element("linkTicketNumbers").checked = false; bottom.value = code; bottom.dataset.manualValue = code; syncNumbers(); }
+      updateSaleNote(); redraw();
+      try {
+        stationIndex ??= fetch("station-directory/print-station-codes.json").then(r => r.json()).then(d => d.stations);
+        const index = await stationIndex, names = Object.keys(index).filter(name => index[name].includes(code.slice(0, 5)));
+        if (names.length === 1 && middle.dataset.manual) {
+          printStation.value = names[0];
+          element("postcardIssuer").placeholder = officeLabel(names[0]);
+          redraw();
+        }
+      } catch {}
     };
     for (const id of ["postcardFrom","postcardTo","postcardDate","postcardTrain"]) element(id)?.addEventListener("change", followRide);
     element("postcardFrom")?.addEventListener("input", followRide);
@@ -1589,6 +1617,7 @@
     styles: Object.keys(STYLE_ALIASES),
     palettes: PALETTES,
     readData: resolveData,
+    applyPrinted(number, serial) { return applyPrintedImpl(number, serial); },
     randomizeFields({ onlyEmpty = true, group = "all" } = {}) {
       const from = inputValue(["postcardFrom"], "出发");
       const to = inputValue(["postcardTo"], "到达");

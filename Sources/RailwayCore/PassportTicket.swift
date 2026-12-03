@@ -57,7 +57,21 @@ public struct PassportTicket: Codable, Hashable, Sendable {
     public static let manualFareSource = "手填"
     public var passengerOwner: PassportPassenger?
     public var pointsProject: String?
+    /// Numbers printed on a paper ticket and read by OCR: the red upper number (letter + six
+    /// digits) and the 21-character lower serial. Kept so a postcard reuses them verbatim.
+    public var printedNumber: String?
+    public var printedSerial: String?
     public init() {}
+    /// 21-character lower serial: 5-digit station code, 5-digit sale method and window,
+    /// 4-digit settlement month-day, 7-character ticket number.
+    public static func readSerial(_ text: String) -> String? {
+        let compact = text.uppercased().filter { !$0.isWhitespace }
+        return compact.wholeMatch(of: #/[0-9]{14}[A-Z0-9]{7}/#).map { String($0.output) }
+    }
+    public static func readNumber(_ text: String) -> String? {
+        let compact = text.uppercased().filter { !$0.isWhitespace }
+        return compact.wholeMatch(of: #/[A-Z][0-9]{6}/#).map { String($0.output) }
+    }
     public static func fromColumns(points: Bool = false, _ get: ([String]) -> String) -> Self? {
         var t = Self()
         t.seatClass = get(["席别","seatclass"]); t.coach = get(["车厢号","车厢","coach"])
@@ -74,7 +88,7 @@ public struct PassportTicket: Codable, Hashable, Sendable {
         }
         return t.isEmpty ? nil : t
     }
-    public var isEmpty: Bool { [seatClass,coach,seat,attribute,fare,basis].allSatisfy(\.isEmpty) && fareSource == nil && passengerOwner == nil && pointsProject == nil }
+    public var isEmpty: Bool { [seatClass,coach,seat,attribute,fare,basis].allSatisfy(\.isEmpty) && fareSource == nil && passengerOwner == nil && pointsProject == nil && printedNumber == nil && printedSerial == nil }
     public var valid: Bool { [seatClass,coach,seat,attribute,fare,pointsProject ?? ""].allSatisfy { $0.count <= 100 } && basis.count <= 250 }
     public var isRedemption: Bool {
         ["兑换车票","车票兑换","积分兑换车票"].contains(pointsProject ?? "") || basis.hasPrefix("兑换支出绝对值 ÷ 100")
@@ -105,6 +119,8 @@ public struct PassportTicket: Codable, Hashable, Sendable {
         if seatClass.isEmpty { seatClass = other.seatClass }; if coach.isEmpty { coach = other.coach }
         if seat.isEmpty { seat = other.seat }
         if attribute.isEmpty || attribute == "待定" { if !other.attribute.isEmpty { attribute = other.attribute } }
+        if printedNumber == nil { printedNumber = other.printedNumber }
+        if printedSerial == nil { printedSerial = other.printedSerial }
         if fareSource != Self.manualFareSource {
             if fare.isEmpty && !other.fare.isEmpty { fare = other.fare; basis = other.basis; fareSource = other.fareSource }
             if basis.isEmpty && fare == other.fare && other.fareSource != Self.manualFareSource { basis = other.basis }

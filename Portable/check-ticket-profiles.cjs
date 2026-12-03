@@ -103,6 +103,19 @@ withBrowser(async({browser,url})=>{
     await page.evaluate(()=>fillPostcard({train:"G337",from:"北京西",to:"南昌西",date:"2026-12-03",departure:"08:05"},null));
     await page.waitForFunction(()=>document.querySelector("#paperStationPrefix").value==="21152");
     assert.equal(await page.locator("#paperMiddleCode").inputValue(),await page.evaluate(()=>TicketSaleCode.generate("北京西|南昌西|2026-12-03|G337")));
+    // 拍票识别读出原票上、下票号：原样使用，不再随机；换到没有原票号的行程后重新生成
+    await page.evaluate(()=>reviewPaperTicket({train:"G337",from:"北京西",to:"南昌西",date:"2026-12-03",departure:"08:05",
+      ticket:{printedNumber:"Z012345",printedSerial:"21152320041203Z012345"}}));
+    await page.waitForFunction(()=>document.querySelector("#postcardBottomNo").value==="21152320041203Z012345");
+    assert.equal(await page.locator("#postcardTicketNo").inputValue(),"Z012345");
+    assert.equal(await page.locator("#paperMiddleCode").inputValue(),"32004");
+    await page.waitForFunction(()=>document.querySelector("#paperPrintStation").value==="北京西");
+    await page.evaluate(()=>reviewPaperTicket({train:"G337",from:"北京西",to:"南昌西",date:"2026-12-03",departure:"08:05",
+      ticket:{printedNumber:"A000001",printedSerial:"21152320041203Z012345"}}));
+    await page.waitForFunction(()=>document.querySelector("#postcardBottomNo").value==="21152320041203Z012345" && !document.querySelector("#linkTicketNumbers").checked);
+    await page.evaluate(()=>{document.querySelector("#linkTicketNumbers").checked=true;fillPostcard({train:"D174",from:"陇南",to:"广元",date:"2026-11-26",departure:"13:22"},null);});
+    await page.waitForFunction(()=>document.querySelector("#paperStationPrefix").value==="45231");
+    assert.equal(await page.locator("#paperMiddleCode").inputValue(),await page.evaluate(()=>TicketSaleCode.generate("陇南|广元|2026-11-26|D174")));
     assert.deepEqual(failures,[]);console.log("PASS Web: encrypted save, fresh page, wrong key, unlock, replace, disable and delete; masked QR, manual overrides, station codes, printed JM/HZ, four rendered services.");
   }finally{await ctx.close();}
 }).catch(e=>{console.error(e);process.exitCode=1;});

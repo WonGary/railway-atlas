@@ -63,6 +63,12 @@ enum PaperCatalog {
               let index = try? JSONDecoder().decode(Index.self, from: data) else { return [:] }
         return index.stations
     }()
+    /// Code → station name, only where one name owns the code (for the printed “××售”).
+    static let printStationNames: [String: String] = {
+        var names = [String: [String]]()
+        for (name, codes) in printStationCodes { for code in codes { names[code, default: []].append(name) } }
+        return names.compactMapValues { $0.count == 1 ? $0[0] : nil }
+    }()
     static func matches(_ search: String) -> [[String]] {
         let query = search.folding(options: [.caseInsensitive,.widthInsensitive], locale: nil)
             .lowercased().trimmingCharacters(in:.whitespacesAndNewlines)
