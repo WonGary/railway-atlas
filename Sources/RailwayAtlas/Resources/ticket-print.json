@@ -1,7 +1,7 @@
 {
   "tracking": {
     "year": 0, "month": -0.01254, "day": 0.01905, "time": 0.035, "trainCode": 0.038, "docSuffix": 0.11,
-    "coach": -0.02953, "seat": -0.04001, "fare": 0.04283, "fraction": 0, "identity": 0.00095
+    "coach": -0.02953, "seat": -0.04001, "fare": 0.04283, "fraction": 0, "identity": -0.04
   },
   "serialWidth": 0.8105,
   "seatLetterSize": 0.83,

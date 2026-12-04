@@ -47,7 +47,7 @@
     if(field==="trainCode" && /^[0-9DGKZ]$/.test(c)) return "RailSpecimenTrain";
     if(field==="fareSign" && /^[¥￥]$/.test(c)) return "RailSpecimenFare";
     if((field==="time" && /^[0-9:]$/.test(c)) || (field==="seat" && /^[0-9DF]$/.test(c)) ||
-      (["year","month","day","coach","fare","fraction"].includes(field) && /^[0-9]$/.test(c))) return "RailSpecimenBody";
+      (["year","month","day","coach","fare","fraction","identity"].includes(field) && /^[0-9]$/.test(c))) return "RailSpecimenBody";
   }
   function path(ctx, loops) {
     ctx.beginPath();
@@ -105,7 +105,7 @@
         const vectorSlot = digit && ["train","body"].includes(role);
         const slot = field === "time" && c === ":" ? em*.24 :
           (vectorSlot || punctuation) ? em * m.advance[digit ? Number(c) : 0] : ctx.measureText(c).width;
-        const squeeze = digit && field === "trainCode" ? .94 : digit && field === "time" ? .93 : 1;
+        const squeeze = digit && field === "trainCode" ? .94 : digit && ["time","identity"].includes(field) ? .93 : 1;
         const glyphScale = usePath && !vectorSlot ? widthScale*slot/(em*m.advance[Number(c)]) : widthScale*squeeze;
         const offset = punctuation ? (slot - ctx.measureText(c).width)/2 : (1-squeeze)*slot/2;
         glyphs.push({c,font,em,group,m,usePath,glyphScale,x:total + offset*widthScale,y:-rise*size});

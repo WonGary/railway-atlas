@@ -26,7 +26,7 @@ enum PaperCatalog {
         case "trainCode" where "0123456789DGKZ".contains(char): return "RailSpecimenTrain-Regular"
         case "time" where "0123456789:".contains(char): return "RailSpecimenBody-Regular"
         case "seat" where "0123456789DF".contains(char): return "RailSpecimenBody-Regular"
-        case "year","month","day","coach","fare","fraction":
+        case "year","month","day","coach","fare","fraction","identity":
             return "0123456789".contains(char) ? "RailSpecimenBody-Regular" : nil
         case "fareSign" where "¥￥".contains(char): return "RailSpecimenFare-Regular"
         default: return nil
@@ -304,7 +304,7 @@ struct PaperInkText: View {
                                     attributes:[.init(kCTFontAttributeName as String):font]))
                                 slot = CGFloat(CTLineGetTypographicBounds(line,nil,nil,nil))
                             }
-                            let scaleX: CGFloat = span.field == "trainCode" ? 0.94 : span.field == "time" ? 0.93 : 1
+                            let scaleX: CGFloat = span.field == "trainCode" ? 0.94 : ["time","identity"].contains(span.field) ? 0.93 : 1
                             let sx = widthScale * slot/vectorSlot * scaleX
                             glyphs.append((CGPoint(x:width + (1-scaleX)*slot/2 + em*m.origin[digit]*sx, y:y + em*m.baseline),
                                            nil, PaperType.path(loops).cgPath, em*m.scale, sx))

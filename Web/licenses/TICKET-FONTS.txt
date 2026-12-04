@@ -16,9 +16,10 @@ Noto Serif SC Medium: © 2017–2024 Adobe (http://www.adobe.com/).
 Noto Sans SC Regular: © 2014–2021 Adobe (http://www.adobe.com/).
 两款字体均采用下列 SIL Open Font License 1.1。
 
+电子发票（铁路电子客票）复刻样张沿用同一套系统字体和随包思源子集，没有新增字体文件。标题、站名优先系统宋体，编号和日期优先系统等宽或拉丁字体，缺字回退 AtlasTicketSong、AtlasTicketHei。官方票面字库未公开授权，不随包分发。版式依据国家税务总局、财政部、国铁集团公告 2024 年第 8 号附件 1 和 12306 公告。
+
 旧版车次轮廓及拉丁字母候补取自 Liberation Serif。其许可如下。
 https://github.com/liberationfonts/liberation-fonts
-
 Digitized data copyright (c) 2010 Google Corporation
 with Reserved Font Arimo, Tinos and Cousine.
 Copyright (c) 2012 Red Hat, Inc.

@@ -1645,7 +1645,7 @@
     row(stock.fifth,27,230,25,435);row(stock.sixth,27,259,25,435);
     if(data.purpose) row("事由："+data.purpose,27,278,13,230);
     if(data.visa) row("签证："+data.visa,266,278,13,203);
-    row([{text:data.idNoDisplay,field:"identity"},{text:data.passenger,gap:data.idNoDisplay ? .6 : 0}],27,301,25,442);
+    row([{text:data.idNoDisplay,field:"identity"},{text:data.passenger,factor:25/31,gap:data.idNoDisplay ? 15/31 : 0}],27,301,31,442);
     if(element("paperFrame")?.checked){ctx.save();ctx.strokeStyle=tint;ctx.setLineDash([4,3]);ctx.strokeRect(32,307,420,53);ctx.restore();}
     row(stock.notice,242,328,21,401,"center");row(stock.notice2,242,351,21,400,"center");
     const useRide = element("printRideQR")?.checked && !element("rideShareResult")?.hidden;

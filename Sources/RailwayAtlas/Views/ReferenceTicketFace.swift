@@ -207,7 +207,7 @@ struct ReferenceTicketFace: View {
             label(ticket.throughLine2,27,259,435,25)
             if !ticket.purpose.isEmpty { label("事由：" + ticket.purpose,27,278,230,13) }
             if !ticket.visa.isEmpty { label("签证：" + ticket.visa,266,278,203,13) }
-            label([PaperSpan(ticket.maskedID,field:"identity"),PaperSpan(ticket.shownPassenger,gap:ticket.maskedID.isEmpty ? 0 : 0.6)],27,301,442,25)
+            label([PaperSpan(ticket.maskedID,field:"identity"),PaperSpan(ticket.shownPassenger,factor:25.0/31,gap:ticket.maskedID.isEmpty ? 0 : 15.0/31)],27,301,442,31)
             if ticket.framed { Rectangle().stroke(tint,style:.init(lineWidth:1,dash:[4,3])).frame(width:420,height:52).position(x:242,y:333) }
             label(ticket.notice,41.5,328,401,21,.center)
             label(ticket.secondNotice,38,351,408,21,.center)
