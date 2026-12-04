@@ -30,7 +30,7 @@ struct PassportFootprintPanel: View {
                     Button("年度回顾", systemImage: "calendar") { yearOpen = true }
                         .accessibilityIdentifier("passport-year-review")
                     if !snapshot.sections.isEmpty {
-                        Button("在地图上看", systemImage: "map") { mapOpen = true }
+                        Button("在地图上看", systemImage: "map") { showFootprint(snapshot.sections, metres: snapshot.metres) }
                             .accessibilityIdentifier("passport-open-map")
                     }
                 }
@@ -59,7 +59,7 @@ struct PassportFootprintPanel: View {
                                          ink: FootprintInk(scheme).route, paper: FootprintInk(scheme).paper)
                             .background(FootprintInk(scheme).paper, in: RoundedRectangle(cornerRadius: 8))
                             .frame(height: 200).accessibilityIdentifier("passport-section-map")
-                            .contentShape(Rectangle()).onTapGesture { mapOpen = true }
+                            .contentShape(Rectangle()).onTapGesture { showFootprint(sections, metres: sections.reduce(0) { $0 + $1.metres }) }
                         Text("\(s.journey.train) · \(s.journey.from) → \(s.journey.to) · 约 \(km(s.metres)) km")
                             .font(.caption)
                         if let ev=s.evidence,ev.title.contains("历史") {
@@ -67,8 +67,8 @@ struct PassportFootprintPanel: View {
                         }
                     } else {
                         PassportOverviewMap(sections: sections, heat: footprintHeat).frame(height: 225)
-                            .contentShape(Rectangle()).onTapGesture { mapOpen = true }
-                            .help("点按打开可缩放的地图")
+                            .contentShape(Rectangle()).onTapGesture { showFootprint(sections, metres: sections.reduce(0) { $0 + $1.metres }) }
+                            .help("点按在主地图查看")
                     }
                     Toggle("同径路只画一次，按乘车次数加深颜色", isOn: $footprintHeat)
                         .font(.caption)
@@ -150,7 +150,8 @@ struct PassportFootprintPanel: View {
         .background(Color.railwayAccent.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
         .sheet(isPresented: $yearOpen) {
             if let snapshot {
-                PassportYearReview(rides: rides, sections: snapshot.sections, alignment: model.map?.alignment ?? .mainlandGCJ)
+                PassportYearReview(rides: rides, sections: snapshot.sections,
+                                   alignment: model.map?.alignment ?? .mainlandGCJ, map: model.map)
             }
         }
         .sheet(isPresented: $mapOpen) {
@@ -175,6 +176,21 @@ struct PassportFootprintPanel: View {
 
     private func km(_ metres: Double) -> String {
         (metres / 1000).formatted(.number.precision(.fractionLength(1)))
+    }
+
+    private func showFootprint(_ sections: [PassportFootprint.Section], metres: Double) {
+        guard !sections.isEmpty else { return }
+        #if os(macOS)
+        if let map = model.map {
+            map.showFootprint(sections.flatMap(\.legs),
+                              summary: "\(sections.count) 程 · 约 \(km(metres)) km")
+            AtlasWorkspaceMode.show(.map)
+        } else {
+            mapOpen = true
+        }
+        #else
+        mapOpen = true
+        #endif
     }
 
     private func stampCollection(_ snapshot: PassportFootprint) -> some View {

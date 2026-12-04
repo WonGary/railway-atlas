@@ -4,9 +4,6 @@ import SwiftUI
 struct MapExperienceControls: View {
     @ObservedObject var player: RailMapPlayback
     var onCollapse: (() -> Void)?
-    #if os(macOS)
-    @Environment(\.openWindow) private var openWindow
-    #endif
 
     var body: some View {
         if let mode = player.mode {
@@ -20,9 +17,9 @@ struct MapExperienceControls: View {
                         .font(.system(.title3, design: .monospaced).weight(.medium))
                     Spacer()
                     #if os(macOS)
-                    Button("返回漫游") { openWindow(id: "railway-experiences") }
+                    Button("返回漫游") { AtlasWorkspaceMode.show(.experiences) }
                         .buttonStyle(.borderless).atlasFont(.caption)
-                        .help("打开铁道漫游窗口")
+                        .help("切到铁道漫游")
                     #endif
                     if let onCollapse {
                         Button(action: onCollapse) {

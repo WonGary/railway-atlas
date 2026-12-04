@@ -7,6 +7,7 @@ struct PassportYearReview: View {
     let rides: [RailJourney]
     let sections: [PassportFootprint.Section]
     let alignment: MapAlignment
+    let map: RailwayMapStore?
     @State private var year: String
     @State private var mapOpen = false
     @State private var exporting = false
@@ -15,13 +16,27 @@ struct PassportYearReview: View {
     @AppStorage("railway-atlas-footprint-heat") private var footprintHeat = true
     @Environment(\.dismiss) private var dismiss
 
-    init(rides: [RailJourney], sections: [PassportFootprint.Section], alignment: MapAlignment) {
-        self.rides = rides; self.sections = sections; self.alignment = alignment
+    init(rides: [RailJourney], sections: [PassportFootprint.Section], alignment: MapAlignment,
+         map: RailwayMapStore? = nil) {
+        self.rides = rides; self.sections = sections; self.alignment = alignment; self.map = map
         _year = State(initialValue: PassportYearSummary.years(rides).first ?? String(Calendar.current.component(.year, from: .now)))
     }
 
     private var years: [String] { PassportYearSummary.years(rides) }
     private var summary: PassportYearSummary { .init(year: year, rides: rides, sections: sections) }
+
+    private func showOnMainMap() {
+        guard !summary.sections.isEmpty else { return }
+        #if os(macOS)
+        if let map {
+            map.showFootprint(summary.sections.flatMap(\.legs),
+                              summary: "\(summary.sections.count) 程 · 约 \(summary.kilometres(summary.metres)) km")
+            AtlasWorkspaceMode.show(.map)
+            return
+        }
+        #endif
+        mapOpen = true
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -34,7 +49,7 @@ struct PassportYearReview: View {
                     Text(year).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("在地图上看", systemImage: "map") { mapOpen = true }.disabled(summary.sections.isEmpty)
+                Button("在地图上看", systemImage: "map") { showOnMainMap() }.disabled(summary.sections.isEmpty)
                 Button("导出卡片", systemImage: "square.and.arrow.up") { export() }.disabled(summary.rides.isEmpty)
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
@@ -56,7 +71,7 @@ struct PassportYearReview: View {
                         }
                         if !summary.sections.isEmpty {
                             PassportOverviewMap(sections: summary.sections, heat: footprintHeat).frame(height: 240)
-                                .contentShape(Rectangle()).onTapGesture { mapOpen = true }
+                                .contentShape(Rectangle()).onTapGesture { showOnMainMap() }
                             Toggle("同径路只画一次，按乘车次数加深颜色", isOn: $footprintHeat)
                                 .font(.caption)
                         }

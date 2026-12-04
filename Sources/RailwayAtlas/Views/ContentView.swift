@@ -13,6 +13,9 @@ struct ContentView: View {
     @EnvironmentObject private var assistant: AssistantStore
     @EnvironmentObject private var configuration: ConfigurationStore
     @State private var showPanel = false
+    #if os(macOS)
+    @AppStorage(AtlasWorkspaceMode.key) private var workspaceMode = AtlasWorkspaceMode.map
+    #endif
     #if os(iOS)
     @State private var showPanelSettings = false
     #endif
@@ -21,7 +24,28 @@ struct ContentView: View {
         Group {
             #if os(macOS)
             AtlasInterface(scale: store.uiScale) {
-                DesktopMapWorkspace()
+                ZStack {
+                    if workspaceMode == AtlasWorkspaceMode.experiences {
+                        ExperienceRootView(model: store.journeyWorkspace, map: store)
+                    } else {
+                        DesktopMapWorkspace()
+                    }
+                }
+                .overlay(alignment: .top) {
+                    Picker("工作区", selection: Binding(
+                        get: { workspaceMode == AtlasWorkspaceMode.experiences ? 1 : 0 },
+                        set: { workspaceMode = $0 == 1 ? AtlasWorkspaceMode.experiences : AtlasWorkspaceMode.map })) {
+                        Text("地图").tag(0)
+                        Text("漫游").tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 148)
+                    .padding(5)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.top, 8)
+                    .accessibilityIdentifier("workspace-mode-switch")
+                }
             }
             .frame(minWidth: 960, minHeight: 650)
             #else

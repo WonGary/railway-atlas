@@ -93,14 +93,6 @@ struct RailwayAtlasApp: App {
         #else
         WindowGroup("铁道漫游") { mainContent }
         #endif
-        #if os(macOS)
-        Window("铁道漫游", id: "railway-experiences") {
-            AtlasInterface(scale: store.uiScale) {
-                ExperienceRootView(model:store.journeyWorkspace, map: store)
-            }
-        }
-        .defaultSize(width: 1080, height: 830)
-        #endif
     }
 }
 

@@ -74,6 +74,16 @@ cp Sources/RailwayCore/Resources/china-metro-overview.json Sources/RailwayCore/R
 cp Sources/RailwayCore/Resources/national-metro-baseline.json "$ATLAS_APP/Contents/Resources/Resources/"
 cp Sources/RailwayCore/Resources/railway-experience-*.json "$ATLAS_APP/Contents/Resources/Resources/"
 cp Config/default-config.json "$ATLAS_APP/Contents/Resources/Resources/"
+# 本机私有护照、历史区间和车次索引不在源码里；原位替换时从已装 App 带过去。
+if [[ -z "${ATLAS_INSTALL_DIR:-}" && -d "$ATLAS_INSTALLED/Contents/Resources" ]]; then
+    for ATLAS_PRIVATE in passport-mapped-lines.json passport-rail-ferry.json passport-route-keys.sqlite \
+        passport-shide-202501.json passport-track-witnesses.json public-passenger-calendar.sqlite \
+        train-lookup-snapshots.sqlite; do
+        if [[ -f "$ATLAS_INSTALLED/Contents/Resources/$ATLAS_PRIVATE" ]]; then
+            cp -p "$ATLAS_INSTALLED/Contents/Resources/$ATLAS_PRIVATE" "$ATLAS_APP/Contents/Resources/"
+        fi
+    done
+fi
 if [[ -n "${ATLAS_TRAIN_LOOKUP_INDEX:-}" ]]; then
     [[ -f "$ATLAS_TRAIN_LOOKUP_INDEX" && "$(sqlite3 -readonly "$ATLAS_TRAIN_LOOKUP_INDEX" 'pragma application_id; pragma user_version; pragma quick_check;')" == $'1380012881\n1\nok' ]]
     cp "$ATLAS_TRAIN_LOOKUP_INDEX" "$ATLAS_APP/Contents/Resources/train-lookup-snapshots.sqlite"

@@ -272,16 +272,15 @@ private extension ToggleStyle where Self == AdaptiveCheckboxStyle {
 
 #if os(macOS)
 struct ExperienceCommands: Commands {
-    @Environment(\.openWindow) private var openWindow
     let select: (ExperienceTab) -> Void
     var body: some Commands {
         CommandMenu("漫游") {
-            Button("打开铁道漫游") { openWindow(id: "railway-experiences") }
+            Button("打开铁道漫游") { AtlasWorkspaceMode.show(.experiences) }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
-            Button(ExperienceTab.simulation.title) { select(.simulation); openWindow(id: "railway-experiences") }
+            Button(ExperienceTab.simulation.title) { select(.simulation); AtlasWorkspaceMode.show(.experiences) }
             Divider()
             ForEach(ExperienceTab.games) { tab in
-                Button(tab.title) { select(tab); openWindow(id: "railway-experiences") }
+                Button(tab.title) { select(tab); AtlasWorkspaceMode.show(.experiences) }
             }
         }
     }

@@ -13,7 +13,6 @@ struct DiscoveryView: View {
     @State private var favoriteCity: String?
     @State private var groupsFavorites = false
     @State private var editingFavorite: FavoriteEntry?
-    @Environment(\.openWindow) private var openWindow
     @State private var showsExperiences = false
 
     private var columns: [GridItem] {
@@ -25,7 +24,7 @@ struct DiscoveryView: View {
             overview
             Button {
                 #if os(macOS)
-                openWindow(id: "railway-experiences")
+                AtlasWorkspaceMode.show(.experiences)
                 #else
                 showsExperiences = true
                 #endif
