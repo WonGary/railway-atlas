@@ -76,6 +76,10 @@ cp Sources/RailwayCore/Resources/railway-experience-*.json "$ATLAS_APP/Contents/
 cp Config/default-config.json "$ATLAS_APP/Contents/Resources/Resources/"
 # 本机私有护照、历史区间和车次索引不在源码里；原位替换时从已装 App 带过去。
 if [[ -z "${ATLAS_INSTALL_DIR:-}" && -d "$ATLAS_INSTALLED/Contents/Resources" ]]; then
+    ATLAS_CONTOURS="$ATLAS_INSTALLED/Contents/Resources/station-directory/card-contours.json"
+    if [[ -f "$ATLAS_CONTOURS" ]]; then
+        cp -p "$ATLAS_CONTOURS" "$ATLAS_APP/Contents/Resources/station-directory/"
+    fi
     for ATLAS_PRIVATE in passport-mapped-lines.json passport-rail-ferry.json passport-route-keys.sqlite \
         passport-shide-202501.json passport-track-witnesses.json public-passenger-calendar.sqlite \
         train-lookup-snapshots.sqlite; do
