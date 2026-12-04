@@ -140,6 +140,11 @@ struct RailwayPostcardTicket: Equatable, Sendable {
     var passengerName = ""
     var identityNumber = ""
     var fare = ""
+    var printedFare: String {
+        let value = fare.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value.range(of: #"^[0-9]+(?:\.0*)?$"#, options: .regularExpression) != nil else { return value }
+        return String(value.prefix { $0 != "." }) + ".0"
+    }
     var seatClass = "二等座"
     var coachNumber = "01"
     var seatNumber = "01A"
@@ -1155,7 +1160,7 @@ struct PostcardTicketEditor: View {
     private var seatSummary: String {
         [ticket.seatClass,
          ticket.coachNumber.isEmpty && ticket.seatNumber.isEmpty ? "" : "\(ticket.coachNumber)车 \(ticket.seatLabel)",
-         ticket.fare.isEmpty ? "" : "¥\(ticket.fare)"].filter { !$0.isEmpty }.joined(separator: " · ")
+         ticket.fare.isEmpty ? "" : "¥\(ticket.printedFare)"].filter { !$0.isEmpty }.joined(separator: " · ")
     }
     private var passengerSummary: String {
         guard ticket.named else { return "非实名" }
@@ -1561,7 +1566,7 @@ struct TicketPostcardArt: View {
                     Text(TicketText.displayed(ticket.date, placeholder: "日期待填"))
                     Text(TicketText.displayed(ticket.departureTime, placeholder: "时间待填") + " 开")
                     Spacer()
-                    Text(TicketText.displayed(ticket.fare, placeholder: "0.00") + " 元")
+                    Text(TicketText.displayed(ticket.printedFare, placeholder: "0.00") + " 元")
                 }
                 .font(TicketTypography.digits(21))
                 .foregroundStyle(theme.ink)
@@ -1719,13 +1724,13 @@ struct TicketPostcardArt: View {
             .position(x: 320, y: 162)
 
             HStack(spacing: 16) {
-                Text("票价 ¥" + TicketText.displayed(ticket.fare, placeholder: "0.00"))
+                Text("票价 ¥" + TicketText.displayed(ticket.printedFare, placeholder: "0.00"))
                 if let amounts {
                     Text("金额 ¥" + amounts.net)
                     Text("税率 9%")
                     Text("税额 ¥" + amounts.tax)
                 }
-                Text("价税合计 ¥" + TicketText.displayed(ticket.fare, placeholder: "0.00"))
+                Text("价税合计 ¥" + TicketText.displayed(ticket.printedFare, placeholder: "0.00"))
                 Spacer(minLength: 0)
             }
             .font(TicketTypography.digits(12.5))
@@ -1847,7 +1852,7 @@ struct TicketPostcardArt: View {
                 HStack(spacing: 18) {
                     Text(TicketText.displayed(ticket.date, placeholder: "日期待填"))
                     Text(TicketText.displayed(ticket.departureTime, placeholder: "时间待填") + " 开")
-                    Text("¥\(TicketText.displayed(ticket.fare, placeholder: "0.00"))")
+                    Text("¥\(TicketText.displayed(ticket.printedFare, placeholder: "0.00"))")
                     Spacer()
                     Text(TicketText.displayed(ticket.seatClass, placeholder: "二等座"))
                 }
@@ -1927,7 +1932,7 @@ struct TicketPostcardArt: View {
                 HStack(spacing: 18) {
                     Text(TicketText.displayed(ticket.date, placeholder: "日期待填写"))
                     Text(TicketText.displayed(ticket.departureTime, placeholder: "时间待填写") + " 开")
-                    Text("¥\(TicketText.displayed(ticket.fare, placeholder: "0.00"))")
+                    Text("¥\(TicketText.displayed(ticket.printedFare, placeholder: "0.00"))")
                     Spacer()
                     Text(TicketText.displayed(ticket.seatClass, placeholder: "二等座"))
                         .font(TicketTypography.chinese(style, size: 18))

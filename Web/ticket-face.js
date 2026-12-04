@@ -575,7 +575,8 @@
       idNo,
       idNoDisplay: element("paperNamed")?.checked === false ? "" : profile?.masked ?? maskedIdentity(rawField("postcardIdNo",idNo)),
       profileDocument: profile?.document,
-      price: (rawField("postcardStyle").startsWith("stock-") ? rawField("postcardPrice", price) : price).replace(/^¥\s*/, ""),
+      price: (rawField("postcardStyle").startsWith("stock-") ? rawField("postcardPrice", price) : price)
+        .replace(/^¥\s*/, "").trim().replace(/^(\d+)(?:\.0*)?$/, "$1.0"),
       car,
       seat,
       seatClass,

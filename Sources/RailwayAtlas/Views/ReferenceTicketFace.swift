@@ -6,7 +6,7 @@ extension RailwayPostcardTicket {
         let fields = [
             ("车次", journey.train), ("出发站", journey.from), ("到达站", journey.to),
             ("乘车日期", date.isEmpty ? journey.date : date), ("发车时间", departureTime.isEmpty ? journey.departure : departureTime),
-            ("席别", seatClass), ("车厢", coachNumber), ("席位", seatLabel), ("票价", fare),
+            ("席别", seatClass), ("车厢", coachNumber), ("席位", seatLabel), ("票价", printedFare),
             ("标记", ticketMark), ("检票", checkNumber), ("组号", groupNumber), ("上票号", ticketNumber), ("下票号", serialNumber),
             ("乘车人", shownPassenger), ("证件", maskedID), ("证件类型", documentLabel),
             ("发售处", printedIssuer), ("出发站拼音", originLatin), ("到达站拼音", destinationLatin),
@@ -36,7 +36,7 @@ extension RailwayPostcardTicket {
             "车次：\(journey.train) \(journey.from)→\(journey.to)",
             "乘车：\(date) \(time)开",
             "席别：\(seatClass) \(coachNumber)车\(seatLabel)",
-            "票价：\(fare)",
+            "票价：\(printedFare)",
             "乘车人：\(shownPassenger)",
             "身份证件号：\(maskedID)",
             "说明：纪念样张，不能用于报销",
@@ -101,9 +101,9 @@ struct ReferenceTicketFace: View {
         return spans
     }
     private var fare: [PaperSpan] {
-        let integer = ticket.fare.prefix { $0 != "." }
+        let integer = ticket.printedFare.prefix { $0 != "." }
         return [PaperSpan("¥",factor:0.83,rise:0.065,field:"fareSign"), PaperSpan(String(integer),field:"fare",gap:0.15),
-                PaperSpan(String(ticket.fare.dropFirst(integer.count)),field:"fraction"), .unit("元")]
+                PaperSpan(String(ticket.printedFare.dropFirst(integer.count)),field:"fraction"), .unit("元")]
     }
     private var back: some View {
         let guidance = ticket.kind.travel ? "请按票面记载的日期、车次和区间乘车。\n实名制车票请随身携带购票时使用的有效身份证件。" :
