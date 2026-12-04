@@ -58,7 +58,7 @@ struct MapScreen: View {
             .ignoresSafeArea()
             workspace
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    MobileMapLauncher(title: store.selection?.name ?? "探索铁道图鉴", open: openExplorer)
+                    MobileMapLauncher(title: store.selection?.name ?? "探索铁道漫游", open: openExplorer)
                         // Leave MapKit's attribution accessible without shifting its camera center.
                         .padding(.bottom, store.mapMode == .apple ? 18 : 0)
                 }
@@ -167,7 +167,8 @@ struct MapScreen: View {
                         }
                         .background(measureControl("scale"))
                         Spacer(minLength: 8)
-                        VStack(spacing: 8 * uiScale) {
+                        // 模式、缩放、全图合成一条竖向工具条，只留一层玻璃。
+                        VStack(spacing: 0) {
                           if isShowing(.mode) {
                             mapMenu("map", title: "切换地图模式") {
                                 ForEach(MapMode.allCases) { mode in
@@ -190,22 +191,20 @@ struct MapScreen: View {
                             }
                             .atlasMapActionID("map-mode")
                             .help("全国在线 / 缓存 / 本地地图包")
-                            .atlasMapControl(.mode, radius: 12 * uiScale)
                           }
                           if isShowing(.zoom) {
-                            VStack(spacing: 0) {
-                                mapButton("plus", title: "放大") { store.zoom(0.65) }.atlasMapActionID("map-zoom-in")
-                                Divider().atlasFrame(width: 22)
-                                mapButton("minus", title: "缩小") { store.zoom(1.55) }.atlasMapActionID("map-zoom-out")
-                            }
-                            .atlasMapControl(.zoom, radius: 12 * uiScale)
+                            if isShowing(.mode) { Divider().atlasFrame(width: 20) }
+                            mapButton("plus", title: "放大") { store.zoom(0.65) }.atlasMapActionID("map-zoom-in")
+                            Divider().atlasFrame(width: 20)
+                            mapButton("minus", title: "缩小") { store.zoom(1.55) }.atlasMapActionID("map-zoom-out")
                           }
                           if isShowing(.fit) {
+                            if isShowing(.mode) || isShowing(.zoom) { Divider().atlasFrame(width: 20) }
                             mapButton("arrow.up.left.and.arrow.down.right", title: "显示全国 / 整个地图包") { store.fitDataset() }
                                 .atlasMapActionID("map-fit")
-                                .atlasMapControl(.fit, radius: 12 * uiScale)
                           }
                         }
+                        .atlasMapControl(.mode, radius: 12 * uiScale)
                         .background(measureControl("navigation"))
                     }
                 } else {
@@ -225,16 +224,6 @@ struct MapScreen: View {
                             #if os(macOS)
                             if isShowing(.scale) { MapScaleView(width: geometry.size.width, height: geometry.size.height) }
                             #endif
-                          if isShowing(.counter) {
-                            HStack(spacing: 7 * uiScale) {
-                                Image(systemName: store.mapMode.icon)
-                                Text("\(store.visibleLines.count) 区段 · \(store.visibleStations.count) 车站")
-                                    .lineLimit(1).minimumScaleFactor(0.8)
-                            }
-                            .atlasFont(.system(size: 11, weight: .medium))
-                            .atlasPadding(.horizontal, 12).atlasPadding(.vertical, 9)
-                            .atlasMapControl(.counter, radius: 20 * uiScale).allowsHitTesting(false)
-                          }
                         }
                         Spacer()
                         mapButton("chevron.down", title: "收起底部地图控件") {
@@ -242,14 +231,6 @@ struct MapScreen: View {
                         }
                         .atlasMapControl(.footer, radius: 12 * uiScale)
                         .atlasMapActionID("collapse-map-footer")
-                        if store.mapMode != .apple, isShowing(.legend) {
-                            VStack(alignment: .trailing, spacing: 4 * uiScale) {
-                                Text("N ↑").atlasFont(.system(size: 12, weight: .semibold))
-                                Text(store.mapMode == .cached ? "缓存铁路 · 无街道底图" : "本地地图包 · 无街道底图").atlasFont(.system(size: 9))
-                            }
-                            .foregroundStyle(.secondary)
-                            .padding(3).atlasMapControl(.legend, radius: 6 * uiScale).allowsHitTesting(false)
-                        }
                     }
                     .background(measureControl("footer"))
                 } else {
@@ -478,6 +459,15 @@ struct MapScreen: View {
     private var statusDetails: some View {
         VStack(alignment: .leading, spacing: 7 * uiScale) {
             Text(store.mapMode == .offline ? "本地矢量地图" : store.onlineStatus).atlasFont(.caption2).foregroundStyle(.secondary)
+            if isShowing(.counter) {
+                HStack(spacing: 5 * uiScale) {
+                    Image(systemName: store.mapMode.icon)
+                    Text("\(store.visibleLines.count) 区段 · \(store.visibleStations.count) 车站").monospacedDigit()
+                    if store.mapMode != .apple {
+                        Text(store.mapMode == .cached ? "· 缓存铁路" : "· 本地地图包").foregroundStyle(.secondary)
+                    }
+                }.atlasFont(.caption2)
+            }
             if store.mapMode != .offline && store.showsNationalMetroOverview
                 && store.displayZoom < 8 && store.categories.contains(.urban) {
                 Text(store.nationalMetroStatus).atlasFont(.caption2).foregroundStyle(.secondary)

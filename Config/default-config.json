@@ -90,7 +90,7 @@
     "maxOutputTokens": 3000,
     "webSearch": false,
     "provider": "gpt",
-    "presentation": "window",
+    "presentation": "sidebar",
     "claude": {
       "endpoint": "https://api.anthropic.com/v1/messages",
       "model": "claude-opus-5-5",

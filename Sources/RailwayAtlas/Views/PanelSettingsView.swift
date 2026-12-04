@@ -67,40 +67,44 @@ struct InterfaceSurfaceSettingsView: View {
                 .accessibilityIdentifier("opacity-surfaceGroupOpacity")
             Text("向右拖动可让背景变透明，文字和图标保持清晰。")
                 .atlasFont(.caption).foregroundStyle(.secondary)
-            Picker("浮窗表面", selection: $configuration.interfaceSettings.surfaceMode) {
-                ForEach(AtlasSurfaceMode.allCases) { mode in
-                    Text(mode.title).tag(mode)
-                }
-            }
-            .pickerStyle(.segmented)
-            Text(configuration.interfaceSettings.surfaceMode.detail)
-                .atlasFont(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            DisclosureGroup("分别调整部件") {
+            DisclosureGroup("高级") {
               VStack(alignment: .leading, spacing: 10 * scale) {
-                #if os(macOS)
-                MapOpacitySlider(title: "左侧面板", opacity: $map.panelBackgroundOpacity)
-                MapOpacitySlider(title: "右侧面板", opacity: $map.inspectorBackgroundOpacity)
-                #else
-                MapOpacitySlider(title: "探索与要素面板", opacity: $map.panelBackgroundOpacity)
-                MapOpacitySlider(title: "地图助手面板", opacity: $map.inspectorBackgroundOpacity)
-                #endif
-                ForEach(controls) { control in
-                MapOpacitySlider(title: control.title + "背景透明度",
-                                 opacity: $configuration.interfaceSettings[dynamicMember: control.opacity])
-                    .accessibilityIdentifier("opacity-" + control.rawValue)
+                Picker("浮窗表面", selection: $configuration.interfaceSettings.surfaceMode) {
+                    ForEach(AtlasSurfaceMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
                 }
+                .pickerStyle(.segmented)
+                Text(configuration.interfaceSettings.surfaceMode.detail)
+                    .atlasFont(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                DisclosureGroup("逐部件透明度") {
+                  VStack(alignment: .leading, spacing: 10 * scale) {
+                    #if os(macOS)
+                    MapOpacitySlider(title: "左侧面板", opacity: $map.panelBackgroundOpacity)
+                    MapOpacitySlider(title: "右侧面板", opacity: $map.inspectorBackgroundOpacity)
+                    #else
+                    MapOpacitySlider(title: "探索与要素面板", opacity: $map.panelBackgroundOpacity)
+                    MapOpacitySlider(title: "地图助手面板", opacity: $map.inspectorBackgroundOpacity)
+                    #endif
+                    ForEach(controls) { control in
+                    MapOpacitySlider(title: control.title + "背景透明度",
+                                     opacity: $configuration.interfaceSettings[dynamicMember: control.opacity])
+                        .accessibilityIdentifier("opacity-" + control.rawValue)
+                    }
+                  }.padding(.vertical, 6)
+                }
+                Toggle("默认显示顶部地图控件",
+                       isOn: $configuration.interfaceSettings.topControlsVisible)
+                Toggle("默认显示底部地图控件",
+                       isOn: $configuration.interfaceSettings.bottomControlsVisible)
+                Toggle("默认显示播放栏",
+                       isOn: $configuration.interfaceSettings.experienceControlsVisible)
+                Text("地图工具栏的「地图浮窗」可暂时收起或恢复单个控件。播放栏收起后仍会继续播放。")
+                    .atlasFont(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
               }.padding(.vertical, 6)
             }
-            Toggle("默认显示顶部地图控件",
-                   isOn: $configuration.interfaceSettings.topControlsVisible)
-            Toggle("默认显示底部地图控件",
-                   isOn: $configuration.interfaceSettings.bottomControlsVisible)
-            Toggle("默认显示播放栏",
-                   isOn: $configuration.interfaceSettings.experienceControlsVisible)
-            Text("地图工具栏的「地图浮窗」可暂时收起或恢复单个控件。播放栏收起后仍会继续播放。")
-                .atlasFont(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

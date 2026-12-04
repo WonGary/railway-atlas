@@ -135,9 +135,16 @@ const YearReview = (() => {
         pts.forEach(([lat, lon], i) => { const [x, y] = xy(lat, lon); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke();
       }
       c.strokeStyle = ink.route; c.lineWidth = 5; c.lineCap = "round"; c.lineJoin = "round";
-      for (const x of sections) for (const leg of x.legs) {
-        c.beginPath(); leg.forEach(([lat, lon], i) => { const [px, py] = xy(lat, lon); i ? c.lineTo(px, py) : c.moveTo(px, py); }); c.stroke();
+      const routes = JourneyKeepsakes.mergeRoutes(sections.map(x => ({legs:x.legs, length:x.length, from:x.ride.from, to:x.ride.to, train:x.ride.train})));
+      const heat = JourneyKeepsakes.heatEnabled();
+      for (const route of routes) {
+        c.strokeStyle = heat ? JourneyKeepsakes.deepen(ink.route, route.items.length) : ink.route;
+        c.lineWidth = 5 + Math.min(3, route.items.length - 1) * 1.4;
+        for (const leg of route.legs) {
+          c.beginPath(); leg.forEach(([lat, lon], i) => { const [px, py] = xy(lat, lon); i ? c.lineTo(px, py) : c.moveTo(px, py); }); c.stroke();
+        }
       }
+      c.lineWidth = 5; c.strokeStyle = ink.route;
       c.font = `500 24px ${sans}`;
       const named = new Set();
       for (const x of sections) for (const [name, [lat, lon]] of [[x.ride.from, x.legs[0][0]], [x.ride.to, x.legs.at(-1).at(-1)]]) {

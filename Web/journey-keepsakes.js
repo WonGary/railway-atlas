@@ -51,6 +51,36 @@ const JourneyKeepsakes = (() => {
     return metres;
   }
 
+  // 同径路只画一次：按往返坐标归并，次数用于加深颜色；开关只影响配色。
+  const heatKey = "railway-atlas-footprint-heat";
+  const heatEnabled = () => readStored(heatKey, true) !== false;
+  function routeKey(legs) {
+    const text = pts => pts.map(([lat,lon]) => `${lat.toFixed(4)},${lon.toFixed(4)}`).join(";");
+    const forward = legs.map(text).join("|");
+    const backward = legs.map(leg => text([...leg].reverse())).reverse().join("|");
+    return forward < backward ? forward : backward;
+  }
+  function mergeRoutes(list) {
+    const groups = new Map();
+    for (const item of list) {
+      const key = routeKey(item.legs), group = groups.get(key);
+      if (group) { group.items.push(item); group.length = Math.max(group.length, item.length || 0); }
+      else groups.set(key, {legs:item.legs, length:item.length || 0, items:[item]});
+    }
+    return [...groups.values()];
+  }
+  function deepen(hex, count) {
+    if (!/^#[0-9a-f]{6}$/i.test(hex) || count < 2) return hex;
+    const factor = Math.max(.52, 1 - .13 * (count - 1));
+    return "#" + [1,3,5].map(i => Math.round(parseInt(hex.slice(i,i+2),16) * factor).toString(16).padStart(2,"0")).join("");
+  }
+  function groupTip(group) {
+    const items = group.items, first = items[0];
+    if (items.length === 1) return `${first.date} · ${first.train} · ${first.from} → ${first.to} · ${Math.round((first.length || 0) / 1000)} km`;
+    const trains = [...new Set(items.map(item => item.train).filter(Boolean))];
+    return `${items.length} 次 · ${first.from} ⇄ ${first.to}${trains.length ? ` · ${trains.slice(0,6).join("、")}${trains.length > 6 ? " 等" : ""}` : ""}`;
+  }
+
   function initFootprintMap() {
     if (!miniMap) {
       miniMap = L.map($("footprintMap"), {attributionControl:false, scrollWheelZoom:false})
@@ -96,23 +126,28 @@ const JourneyKeepsakes = (() => {
         const length = routeLength(route);
         distance += length;
         if (!longest || length > longest.length) longest = {length, train:entry.train};
-        const line = L.polyline(route.legs, {color:colour,weight:3,opacity:.82}).addTo(routeLayer);
         drawnRoutes.push({legs:route.legs, train:entry.train, date:entry.date, from:entry.from, to:entry.to, length});
-        const tip = document.createElement("span");
-        tip.textContent = `${entry.train} ${entry.from} → ${entry.to}`;
-        line.bindTooltip(tip);
-        bounds.extend(line.getBounds());
         for (const stop of route.stops) stations.add(stop.name);
-        for (const [name, point] of [[entry.from,route.legs[0][0]], [entry.to,route.legs.at(-1).at(-1)]]) {
-          const label = document.createElement("span"); label.textContent = name;
-          L.circleMarker(point,{radius:4,color:colour,fillOpacity:1}).bindTooltip(label).addTo(routeLayer);
-        }
         if (length >= 1e6) stamps.add("千公里旅程");
         if (Math.floor(route.stops[0].departure / 1440) < Math.floor(route.stops.at(-1).arrival / 1440)) stamps.add("跨夜列车");
         for (const edge of route.routing?.edges || []) if (edge.lineName) stamps.add(edge.lineName);
       });
     }
     if (version !== footprintVersion) return;
+    const heat = heatEnabled(), miniSeen = new Set();
+    for (const group of mergeRoutes(drawnRoutes)) {
+      const count = group.items.length, tint = heat ? deepen(colour, count) : colour;
+      const line = L.polyline(group.legs, {color:tint, weight:3 + Math.min(2, count - 1), opacity:.82}).addTo(routeLayer);
+      line.bindTooltip(groupTip(group));
+      bounds.extend(line.getBounds());
+      const first = group.items[0];
+      for (const [name, point] of [[first.from, group.legs[0][0]], [first.to, group.legs.at(-1).at(-1)]]) {
+        if (miniSeen.has(name)) continue;
+        miniSeen.add(name);
+        const label = document.createElement("span"); label.textContent = name;
+        L.circleMarker(point,{radius:4,color:tint,fillOpacity:1}).bindTooltip(label).addTo(routeLayer);
+      }
+    }
     if (bounds.isValid()) miniMap.fitBounds(bounds.pad(.12), {maxZoom:12,animate:false});
     else miniMap.setView([34,106],3,{animate:false});
     const km = Math.round(distance / 1000);
@@ -129,29 +164,31 @@ const JourneyKeepsakes = (() => {
     }
   }
 
-  // 把已核对的区间画到主地图：可缩放、可悬停看车次；顶部提示栏可返回护照或清除。
+  // 把已核对的区间画到主地图：同径路合并为一条，次数越深越显眼；可缩放、可悬停看车次。
   function showOnMainMap(list = drawnRoutes, kind = drawnKind, title = "") {
     if (!list?.length || !state.map) return;
     mainFootprint?.remove();
     mainFootprint = L.layerGroup().addTo(state.map);
     const colour = colours[kind], bounds = L.latLngBounds([]), seen = new Set();
-    for (const item of list) {
-      const halo = L.polyline(item.legs, {color:"#ffffff", weight:7, opacity:.55, interactive:false}).addTo(mainFootprint);
-      const line = L.polyline(item.legs, {color:colour, weight:4, opacity:.95, lineCap:"round", lineJoin:"round"}).addTo(mainFootprint);
-      const tip = document.createElement("span");
-      tip.textContent = `${item.date} · ${item.train} · ${item.from} → ${item.to} · ${Math.round(item.length / 1000)} km`;
-      line.bindTooltip(tip, {sticky:true});
+    const groups = mergeRoutes(list), heat = heatEnabled();
+    for (const group of groups) {
+      const count = group.items.length, tint = heat ? deepen(colour, count) : colour;
+      const halo = L.polyline(group.legs, {color:"#ffffff", weight:7, opacity:.55, interactive:false}).addTo(mainFootprint);
+      const line = L.polyline(group.legs, {color:tint, weight:4 + Math.min(3, count - 1), opacity:.95, lineCap:"round", lineJoin:"round"}).addTo(mainFootprint);
+      line.bindTooltip(groupTip(group), {sticky:true});
       line.on("click", () => state.map.fitBounds(line.getBounds().pad(.15), {maxZoom:12}));
       bounds.extend(halo.getBounds());
-      for (const [name, point] of [[item.from, item.legs[0][0]], [item.to, item.legs.at(-1).at(-1)]]) {
+      const first = group.items[0];
+      for (const [name, point] of [[first.from, group.legs[0][0]], [first.to, group.legs.at(-1).at(-1)]]) {
         if (seen.has(name)) continue;
         seen.add(name);
         const label = document.createElement("span"); label.textContent = name;
-        L.circleMarker(point, {radius:5, color:colour, weight:2, fillColor:"#ffffff", fillOpacity:1}).bindTooltip(label).addTo(mainFootprint);
+        L.circleMarker(point, {radius:5, color:tint, weight:2, fillColor:"#ffffff", fillOpacity:1}).bindTooltip(label).addTo(mainFootprint);
       }
     }
     const km = Math.round(list.reduce((sum, item) => sum + item.length, 0) / 1000);
-    $("footprintBarText").textContent = `${title || stampTitles[kind].replace("章", "") + "足迹"} · ${list.length} 段 · 约 ${km} km`;
+    const count = groups.length < list.length ? `${groups.length} 条径路 · ${list.length} 程` : `${list.length} 段`;
+    $("footprintBarText").textContent = `${title || stampTitles[kind].replace("章", "") + "足迹"} · ${count} · 约 ${km} km`;
     $("footprintBar").hidden = false;
     const phone = matchMedia("(max-width: 900px)").matches;
     if (phone) setWorkspaceOpen(false);
@@ -378,6 +415,9 @@ const JourneyKeepsakes = (() => {
   function setup() {
     $("footprintPanel").addEventListener("toggle",refreshPassport);
     $("footprintKind").addEventListener("change",refreshPassport);
+    const heat = $("footprintHeat");
+    heat.checked = heatEnabled();
+    heat.onchange = () => { writeStored(heatKey, heat.checked); refreshPassport(); if (!$("footprintBar").hidden) showOnMainMap(); };
     $("footprintOnMap").onclick=()=>showOnMainMap();
     $("footprintBarClose").onclick=clearMainMap;
     $("footprintBarBack").onclick=()=>{setWorkspaceOpen(true);setWorkspaceView("experiences");setExperiencePage("passport");$("footprintPanel").open=true;};
@@ -404,5 +444,5 @@ const JourneyKeepsakes = (() => {
     $("saveRideShare").onclick=async() => { if (sharedLink) downloadFile("铁路区间分享码.png",await imageBlob($("rideShareQR"))); };
     window.addEventListener("hashchange",openSharedRide);
   }
-  return {setup,remember,refreshPassport,showOnMainMap,clearMainMap,resetShare,openSharedRide,idFor,rideURL,readRide,pdf,copyPlace,drawQR,printQR,publicLine,stationSequence};
+  return {setup,remember,refreshPassport,showOnMainMap,clearMainMap,resetShare,openSharedRide,idFor,rideURL,readRide,pdf,copyPlace,drawQR,printQR,publicLine,stationSequence,mergeRoutes,deepen,heatEnabled};
 })();

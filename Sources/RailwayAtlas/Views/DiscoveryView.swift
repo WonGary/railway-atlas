@@ -67,7 +67,11 @@ struct DiscoveryView: View {
                 .environmentObject(store)
                 .environment(\.atlasUIScale, uiScale)
         }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $showsExperiences) { ExperienceRootView(model: store.journeyWorkspace, map: store) }
+        #else
         .sheet(isPresented: $showsExperiences) { ExperienceRootView(model: store.journeyWorkspace, map: store) }
+        #endif
         .accessibilityIdentifier("discovery-view")
     }
 

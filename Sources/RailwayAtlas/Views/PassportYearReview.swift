@@ -12,6 +12,7 @@ struct PassportYearReview: View {
     @State private var exporting = false
     @State private var document = PostcardDocument(Data())
     @State private var message = ""
+    @AppStorage("railway-atlas-footprint-heat") private var footprintHeat = true
     @Environment(\.dismiss) private var dismiss
 
     init(rides: [RailJourney], sections: [PassportFootprint.Section], alignment: MapAlignment) {
@@ -54,8 +55,10 @@ struct PassportYearReview: View {
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                         if !summary.sections.isEmpty {
-                            PassportOverviewMap(sections: summary.sections).frame(height: 240)
+                            PassportOverviewMap(sections: summary.sections, heat: footprintHeat).frame(height: 240)
                                 .contentShape(Rectangle()).onTapGesture { mapOpen = true }
+                            Toggle("同径路只画一次，按乘车次数加深颜色", isOn: $footprintHeat)
+                                .font(.caption)
                         }
                         months
                         kinds
@@ -157,7 +160,7 @@ struct PassportYearReview: View {
     }
 
     @MainActor private func export() {
-        let renderer = ImageRenderer(content: PassportYearCard(summary: summary).environment(\.colorScheme, .light))
+        let renderer = ImageRenderer(content: PassportYearCard(summary: summary, heat: footprintHeat).environment(\.colorScheme, .light))
         renderer.scale = 2
         guard let image = renderer.cgImage else { message = "年度卡片生成失败"; return }
         do { document = PostcardDocument(try PostcardOutput.png.encode(image)); exporting = true; message = "" }
@@ -168,6 +171,7 @@ struct PassportYearReview: View {
 /// 导出用的年度卡片：540 × 675 点，按 2 倍渲染为 1080 × 1350 像素。
 struct PassportYearCard: View {
     let summary: PassportYearSummary
+    var heat = true
     var body: some View {
         let ink = FootprintInk(.light), s = summary
         VStack(alignment: .leading, spacing: 16) {
@@ -181,7 +185,7 @@ struct PassportYearCard: View {
                 RoundedRectangle(cornerRadius: 8).fill(ink.paper).frame(height: 300)
                     .overlay(Text("本年行程尚未匹配到轨迹").font(.callout).foregroundStyle(ink.city))
             } else {
-                PassportOverviewMap(sections: s.sections).frame(height: 300)
+                PassportOverviewMap(sections: s.sections, heat: heat).frame(height: 300)
             }
             HStack(spacing: 0) {
                 big("\(s.rides.count)", "次乘车"); big(s.kilometres(s.metres), "公里"); big("\(s.stations)", "座车站")

@@ -38,7 +38,7 @@ withBrowser(async ({browser, url}) => {
   // 画到主地图
   await page.locator("#yearReviewMap").click();
   await page.waitForFunction(() => !document.getElementById("footprintBar").hidden);
-  assert.match(await page.locator("#footprintBarText").textContent(), /^2026 年足迹 · 3 段 · 约 [\d,]+ km$/);
+  assert.match(await page.locator("#footprintBarText").textContent(), /^2026 年足迹 · 2 条径路 · 3 程 · 约 [\d,]+ km$/);
   await page.locator("#footprintBarClose").click();
   // 导出卡片
   const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#yearReviewExport").click()]);

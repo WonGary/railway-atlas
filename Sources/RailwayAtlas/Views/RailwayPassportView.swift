@@ -165,12 +165,22 @@ struct RailwayPassportView: View {
             }
 
         }
+        #if os(iOS)
+        // 查车次和选区间推进到导航栈，不再叠一层弹层。
+        .navigationDestination(isPresented: Binding(get: { lookup != nil }, set: { if !$0 { lookup = nil } })) {
+            if let seed = lookup { DatedTrainSearchSheet(seed: seed).environmentObject(model).environmentObject(passport) }
+        }
+        .navigationDestination(isPresented: Binding(get: { sectionRequest != nil }, set: { if !$0 { sectionRequest = nil } })) {
+            if let request = sectionRequest { PassportSectionPicker(request: request).environmentObject(model).environmentObject(passport) }
+        }
+        #else
         .sheet(item: $lookup) { seed in
             DatedTrainSearchSheet(seed: seed).environmentObject(model).environmentObject(passport)
         }
         .sheet(item: $sectionRequest) { request in
             PassportSectionPicker(request: request).environmentObject(model).environmentObject(passport)
         }
+        #endif
         .sheet(item: $batch) { batch in
             JourneyImportReviewView(batch: batch).environmentObject(passport)
         }

@@ -350,8 +350,10 @@ const AtlasPrefs = (() => {
     select(ui,"inspectorLayout","右栏布局",{floating:"浮窗",docked:"贴边分屏"});range(ui,"inspectorWidth","右栏宽度",1,false);
     toggle(ui,"statusVisible","在图例中显示地图状态",false);
     select(ui,"assistantPresentation","地图问答位置",{sidebar:"右侧面板",floating:"地图浮窗",window:"独立窗口"});
-    // 最少用的部件透明度排在最后，展开状态照旧。
-    s.append(surfaces);
+    // 逐部件透明度占页面大半，收进默认折叠的“高级”；展开状态照旧记在本机。
+    const advanced=section(s,"advanced","高级",false);
+    advanced.append(surfaces);
+    s.append(advanced);
   }
   function openBasemap(){
     setWorkspaceView("layers");

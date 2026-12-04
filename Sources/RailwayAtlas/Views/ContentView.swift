@@ -221,7 +221,7 @@ struct SidebarView: View {
             HStack(spacing: (floating ? 8 : 10) * uiScale) {
                 RailwayAtlasMark(size: (floating ? 26 : 51) * uiScale)
                 VStack(alignment: .leading, spacing: 3 * uiScale) {
-                    Text("铁道图鉴").atlasFont(.system(size: floating ? 15 : 22, weight: .semibold))
+                    Text("铁道漫游").atlasFont(.system(size: floating ? 15 : 22, weight: .semibold))
                     if !floating {
                         Text("RAILWAY ATLAS").tracking(2.5 * uiScale).atlasFont(.system(size: 9, weight: .medium, design: .rounded))
                             .foregroundStyle(.secondary)

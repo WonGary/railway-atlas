@@ -147,6 +147,7 @@
               <summary>足迹地图与护照章</summary>
               <label>查看记录<select id="footprintKind"><option value="travelled">实际乘坐</option><option value="simulated">模拟旅行</option><option value="browsed">浏览过的区间</option></select></label>
               <div class="footprint-head"><p id="footprintStats" class="panel-note" role="status"></p><button id="footprintOnMap" class="text-button" type="button" disabled>在地图上看</button></div>
+              <label class="toggle-row"><input id="footprintHeat" type="checkbox" checked> 同径路只画一次，按乘车次数加深颜色</label>
               <div id="footprintMap" style="height:260px;min-width:0" aria-label="所选记录的实际区间地图"></div>
               <div id="footprintStamps" class="record-actions"></div>
             </details>
@@ -391,8 +392,11 @@
             <details class="field-group" id="postcardCollectionGroup"><summary>本机合集<span class="group-value" id="postcardCollectionCount"></span></summary>
               <div class="record-actions">
                 <button id="exportPostcardCollection" class="text-button" type="button">导出合集</button>
+                <button id="zipPostcardCollection" class="text-button" type="button" disabled>打包下载所选</button>
+                <button id="removePostcards" class="text-button" type="button" disabled>删除所选</button>
                 <label class="file-button">读取合集<input id="importPostcardCollection" type="file" accept=".json,application/json"></label>
               </div>
+              <label class="toggle-row"><input id="postcardSelectAll" type="checkbox"> 全选<span id="postcardSelectionCount" class="group-value"></span></label>
               <div id="postcardCollection" class="record-list"></div>
             </details>
             <details id="paperHistory" class="field-group"><summary>关于历史纸票</summary>

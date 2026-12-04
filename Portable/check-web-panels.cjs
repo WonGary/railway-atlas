@@ -60,6 +60,11 @@ async function exercise({browser,url}, phone, opacityOnly = false) {
     if (await $("#toggleWorkspace").getAttribute("aria-expanded")!=="true") await press("#toggleWorkspace");
     if (view) await press(`[data-view="${view}"]`);
   }
+  // 逐部件透明度收在默认折叠的“高级”里；已经展开就不再点，免得又关上。
+  async function openAdvanced() {
+    if (!(await page.getByRole("slider",{name:"全部地图部件"}).isVisible()))
+      await page.getByText("高级",{exact:true}).click();
+  }
   async function closeWorkspace() {
     if (await $("#toggleWorkspace").getAttribute("aria-expanded")==="true") await press("#closeWorkspace");
   }
@@ -84,6 +89,7 @@ async function exercise({browser,url}, phone, opacityOnly = false) {
       assert.equal(migrated[field],expected,field);
     }
     await workspace("settings");
+    await openAdvanced();
     const master = page.getByRole("slider",{name:"全部地图部件"});
     assert.ok(await master.isVisible());
     // Click/tap the range itself. Both the live CSS and the next page load must reflect it.
@@ -98,6 +104,7 @@ async function exercise({browser,url}, phone, opacityOnly = false) {
     await page.reload({waitUntil:"domcontentloaded"}); await ready();
     assert.ok(Math.abs(await alpha("#mapTopbar") - expected) < .01);
     await workspace("settings");
+    await openAdvanced();
     assert.equal(Number(await master.inputValue()),transparency);
     await snap("opacity");
     await master.press("Home");

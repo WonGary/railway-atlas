@@ -50,7 +50,7 @@ enum OnlineUIValidation {
             let window = NSApp.windows.first { $0.contentView != nil && $0.isVisible }
             window?.setContentSize(NSSize(width: 1240, height: 820))
             window?.center()
-            window?.title = "铁道图鉴 · 本地验证"
+            window?.title = "铁道漫游 · 本地验证"
             if arguments.contains("--journey-guide-check") {
                 try await RideGuideValidation.run(store, directory: directory)
                 NSApp.terminate(nil)

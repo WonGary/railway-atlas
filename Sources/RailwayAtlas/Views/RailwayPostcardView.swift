@@ -460,6 +460,12 @@ enum TicketText {
     }
 }
 
+private struct AlbumArchive: Identifiable {
+    let id = UUID()
+    let url: URL
+    let count: Int
+}
+
 struct RailwayPostcardView: View {
     @EnvironmentObject private var model: ExperienceStore
     @EnvironmentObject private var passport: JourneyStore
@@ -481,6 +487,9 @@ struct RailwayPostcardView: View {
     @State private var preparing = false
     @State private var albumOpen = false
     @State private var albumFiles: [URL] = []
+    @State private var albumSelection = Set<URL>()
+    @State private var albumArchive: AlbumArchive?
+    @State private var confirmingAlbumDelete = false
     @State private var albumMessage = ""
     private func albumDirectory() throws -> URL {
         let base = try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
@@ -498,6 +507,34 @@ struct RailwayPostcardView: View {
             }
         }
         catch { albumMessage = error.localizedDescription }
+    }
+    private func deleteAlbum(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        do {
+            for url in urls { try FileManager.default.removeItem(at: url) }
+            albumSelection.subtract(urls)
+            readAlbum()
+            albumMessage = "已删除 \(urls.count) 张明信片。"
+        } catch { albumMessage = error.localizedDescription }
+    }
+    private func packageAlbumSelection() {
+        let urls = albumFiles.filter { albumSelection.contains($0) }
+        guard !urls.isEmpty else { return }
+        do {
+            var used = Set<String>(), files: [(name: String, data: Data)] = []
+            for url in urls {
+                let stem = url.deletingPathExtension().lastPathComponent
+                var name = stem, copy = 1
+                while used.contains(name) { copy += 1; name = "\(stem)-\(copy)" }
+                used.insert(name)
+                files.append((name + ".png", try Data(contentsOf: url)))
+            }
+            let target = FileManager.default.temporaryDirectory
+                .appendingPathComponent("铁路明信片-\(files.count)张-\(UUID().uuidString).zip")
+            try PostcardZip.archive(files).write(to: target, options: .atomic)
+            albumArchive = AlbumArchive(url: target, count: files.count)
+            albumMessage = ""
+        } catch { albumMessage = error.localizedDescription }
     }
     @State private var retry = 0
     @State private var ticket = RailwayPostcardTicket()
@@ -617,24 +654,63 @@ struct RailwayPostcardView: View {
         }
         .sheet(isPresented:$albumOpen) {
             VStack(alignment:.leading) {
-                HStack { Text("本机明信片合集 · \(albumFiles.count) 张").font(.headline); Spacer(); Button("关闭") { albumOpen = false } }
+                HStack {
+                    Text("本机明信片合集 · \(albumFiles.count) 张").font(.headline)
+                    Spacer()
+                    Button(albumFiles.count == albumSelection.count && !albumFiles.isEmpty ? "取消全选" : "全选") {
+                        albumSelection = albumSelection.count == albumFiles.count ? [] : Set(albumFiles)
+                    }
+                    .disabled(albumFiles.isEmpty)
+                    Button("打包下载所选", systemImage:"archivebox") { packageAlbumSelection() }
+                        .disabled(albumSelection.isEmpty)
+                    Button("删除所选", role:.destructive) { confirmingAlbumDelete = true }
+                        .disabled(albumSelection.isEmpty)
+                    Button("关闭") { albumOpen = false }
+                }
                 if albumFiles.isEmpty { Text("还没有收藏。请在票面预览上方点「收藏当前票面」。") }
+                if !albumMessage.isEmpty { Text(albumMessage).font(.caption).foregroundStyle(.secondary) }
                 ScrollView { LazyVStack {
                     ForEach(albumFiles,id:\.self) { url in
-                        VStack {
-                            #if os(macOS)
-                            if let image = NSImage(contentsOf:url) { Image(nsImage:image).resizable().scaledToFit() }
-                            #else
-                            if let image = UIImage(contentsOfFile:url.path) { Image(uiImage:image).resizable().scaledToFit() }
-                            #endif
-                            ShareLink(item:url) { Label("导出此张",systemImage:"square.and.arrow.up") }
+                        HStack(alignment:.top, spacing:8) {
+                            Button {
+                                if albumSelection.contains(url) { albumSelection.remove(url) } else { albumSelection.insert(url) }
+                            } label: {
+                                Image(systemName: albumSelection.contains(url) ? "checkmark.circle.fill" : "circle")
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(albumSelection.contains(url) ? "取消选择" : "选择")
+                            VStack {
+                                #if os(macOS)
+                                if let image = NSImage(contentsOf:url) { Image(nsImage:image).resizable().scaledToFit() }
+                                #else
+                                if let image = UIImage(contentsOfFile:url.path) { Image(uiImage:image).resizable().scaledToFit() }
+                                #endif
+                                HStack {
+                                    ShareLink(item:url) { Label("导出此张",systemImage:"square.and.arrow.up") }
+                                    Button("删除", role:.destructive) { deleteAlbum([url]) }
+                                }
+                            }
                         }.padding(.bottom,6)
                     }
                 } }
             }.padding()
             #if os(macOS)
-            .frame(minWidth:440,minHeight:360)
+            .frame(minWidth:520,minHeight:420)
             #endif
+            .confirmationDialog("删除所选 \(albumSelection.count) 张明信片？", isPresented:$confirmingAlbumDelete) {
+                Button("删除", role:.destructive) { deleteAlbum(Array(albumSelection)) }
+                Button("取消", role:.cancel) {}
+            } message: { Text("只删除本机合集里的图片，不影响票面编辑。") }
+            .sheet(item:$albumArchive) { archive in
+                VStack(spacing:16) {
+                    Text("已打包 \(archive.count) 张明信片").font(.headline)
+                    ShareLink(item:archive.url) { Label("导出 ZIP", systemImage:"square.and.arrow.up") }
+                    Button("完成") { albumArchive = nil }
+                }.padding()
+                #if os(macOS)
+                .frame(minWidth:320,minHeight:180)
+                #endif
+            }
         }
         .fileExporter(
             isPresented: $exporting,

@@ -14,6 +14,7 @@ struct PassportFootprintPanel: View {
     @State private var historyMessage=""
     @State private var mapOpen = false
     @State private var yearOpen = false
+    @AppStorage("railway-atlas-footprint-heat") private var footprintHeat = true
     private struct Input: Equatable {
         let rides: [RailJourney]
         let catalogueCount, trackCount, retry: Int
@@ -65,10 +66,13 @@ struct PassportFootprintPanel: View {
                             Text(ev.title+" · "+ev.note).font(.caption2).foregroundStyle(.secondary)
                         }
                     } else {
-                        PassportOverviewMap(sections: sections).frame(height: 225)
+                        PassportOverviewMap(sections: sections, heat: footprintHeat).frame(height: 225)
                             .contentShape(Rectangle()).onTapGesture { mapOpen = true }
                             .help("点按打开可缩放的地图")
                     }
+                    Toggle("同径路只画一次，按乘车次数加深颜色", isOn: $footprintHeat)
+                        .font(.caption)
+                        .accessibilityIdentifier("passport-footprint-heat")
                     Text("\(CardGeography.credit) · 中国铁路 GTFS / © OpenStreetMap contributors").font(.caption2).foregroundStyle(.secondary)
                 } else {
                     Text("实乘里程待匹配").font(.subheadline)
@@ -210,8 +214,36 @@ struct FootprintInk {
 struct PassportOverviewMap: View {
     @Environment(\.colorScheme) private var scheme
     let sections: [PassportFootprint.Section]
+    var heat = true
+    private struct Group {
+        let legs: [[Coordinate]]
+        var count: Int
+        let from: String, to: String
+    }
+    private static func key(_ legs: [[Coordinate]]) -> String {
+        func text(_ points: [Coordinate]) -> String {
+            points.map { "\(Int(($0.latitude * 10000).rounded()))/\(Int(($0.longitude * 10000).rounded()))" }
+                .joined(separator: ";")
+        }
+        let forward = legs.map(text).joined(separator: "|")
+        let backward = legs.reversed().map { text(Array($0.reversed())) }.joined(separator: "|")
+        return forward < backward ? forward : backward
+    }
+    // 同径路只画一条；往返方向按同一组处理，次数用于加深颜色。
+    private static func merge(_ sections: [PassportFootprint.Section]) -> [Group] {
+        var order = [String](), groups = [String: Group]()
+        for section in sections {
+            let key = key(section.legs)
+            if var group = groups[key] { group.count += 1; groups[key] = group }
+            else {
+                groups[key] = Group(legs: section.legs, count: 1, from: section.journey.from, to: section.journey.to)
+                order.append(key)
+            }
+        }
+        return order.compactMap { groups[$0] }
+    }
     var body: some View {
-        let ink = FootprintInk(scheme)
+        let ink = FootprintInk(scheme), groups = Self.merge(sections)
         Canvas { context, size in
             let bounds = MapBounds(points: sections.flatMap { $0.legs.flatMap { $0 } })
             let center = bounds.center, cosine = max(0.1, cos(center.latitude * .pi / 180))
@@ -241,16 +273,18 @@ struct PassportOverviewMap: View {
                 context.stroke(contours(geography.coastLines + geography.hainan), with: .color(ink.border), lineWidth: 0.9)
             }
             var labels = [(String, CGPoint)]()
-            for section in sections {
+            for group in groups {
                 let track = Path { p in
-                    for leg in section.legs {
+                    for leg in group.legs {
                         guard let start = leg.first else { continue }
                         p.move(to: point(start.latitude, start.longitude))
                         for c in leg.dropFirst() { p.addLine(to: point(c.latitude, c.longitude)) }
                     }
                 }
-                context.stroke(track, with: .color(ink.route), style: .init(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                for (name, c) in [(section.journey.from, section.legs.first?.first), (section.journey.to, section.legs.last?.last)] {
+                let tint = heat ? ink.route.opacity(min(1, 0.55 + 0.18 * Double(group.count))) : ink.route
+                context.stroke(track, with: .color(tint),
+                               style: .init(lineWidth: 2 + CGFloat(min(2, group.count - 1)), lineCap: .round, lineJoin: .round))
+                for (name, c) in [(group.from, group.legs.first?.first), (group.to, group.legs.last?.last)] {
                     if let c { labels.append((name, point(c.latitude, c.longitude))) }
                 }
             }

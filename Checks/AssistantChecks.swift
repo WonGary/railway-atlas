@@ -387,12 +387,12 @@ enum AssistantChecks {
             "claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1"], "six requested model IDs preserved exactly")
         let legacy = try AtlasConfiguration.decode(Data(#"{"assistant":{"model":"old-custom","endpoint":"https://gateway.test/v1","webSearch":true}}"#.utf8))
         try check(legacy.assistant.model == "old-custom" && legacy.assistant.webSearch
-            && legacy.assistant.provider == .gpt && legacy.assistant.presentation == .window
+            && legacy.assistant.provider == .gpt && legacy.assistant.presentation == .sidebar
             && legacy.assistant.models.count >= 6
             && Set(legacy.assistant.models.map(\.name)).isSuperset(of: Set([
                 "gpt-6-astra", "gpt-5.6-sol", "gpt-6.1-sol",
                 "claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1"
-            ])), "old GPT config keeps endpoint, custom model, search and independent-window default")
+            ])), "old GPT config keeps endpoint, custom model and search; presentation defaults to the right inspector")
         for provider in [AssistantProvider.deepseek, .doubao, .custom] {
             var profile = legacy.assistant.selecting(provider)
             if provider == .custom { profile.compatibleProfile.endpoint = "https://api.example.test/proxy/v3" }
