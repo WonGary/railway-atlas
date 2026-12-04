@@ -438,6 +438,7 @@ const JourneyKeepsakes = (() => {
     new MutationObserver(currentFocus).observe($("lineFocusName"),{childList:true,subtree:true});
     currentFocus();
     $("printRideQR").onchange=drawPostcard;
+    $("fullTicketQR").onchange=drawPostcard;
     $("createRideShare").onclick=share;
     $("exportCardFormat").onclick=exportFormat;
     $("copyRideShare").onclick=() => sharedLink && copyToClipboard(sharedLink,"已复制路线链接。");

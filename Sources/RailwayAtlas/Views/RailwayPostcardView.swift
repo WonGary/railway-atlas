@@ -165,6 +165,7 @@ struct RailwayPostcardTicket: Equatable, Sendable {
     var passengerName = ""
     var identityNumber = ""
     var fare = ""
+    var fullTicketQR = false
     var printedFare: String {
         let value = fare.trimmingCharacters(in: .whitespacesAndNewlines)
         guard value.range(of: #"^[0-9]+(?:\.0*)?$"#, options: .regularExpression) != nil else { return value }
@@ -900,7 +901,7 @@ struct RailwayPostcardView: View {
         .buttonStyle(.borderedProminent)
         .disabled(!canExport)
         .fixedSize()
-        HelpBubble(text: "参考票面的二维码含本票文字和项目网址，姓名按票面显示，证件号脱敏。单独分享区间时只包含车次、日期与上下车站。打印时选择 100% 比例：票据 PDF 为 85.6 × 54 毫米，A4 版把票面放在纸张中央。")
+        HelpBubble(text: "纸票小码包含日期、车次、起讫站、上票号和项目网址。「完整票面文字码」还包含票面姓名和脱敏证件号。票据 PDF 为 85.6 × 54 毫米，打印时选择 100% 比例。")
     }
 
     private var previewColumn: some View {
@@ -977,6 +978,9 @@ struct RailwayPostcardView: View {
             .foregroundStyle(.secondary)
 
             actionLayout {
+                    if style.usesTicketStock {
+                        Toggle("完整票面文字码", isOn: $ticket.fullTicketQR)
+                    }
                     Button("生成区间分享码", systemImage:"qrcode") {
                         let key = routeKey, draft = journey
                         Task {

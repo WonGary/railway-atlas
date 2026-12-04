@@ -2,6 +2,11 @@ import RailwayCore
 import SwiftUI
 
 extension RailwayPostcardTicket {
+    func compactQRText(for journey: RailJourney) -> String {
+        ["铁路纪念票", "\(date.isEmpty ? journey.date : date) \(journey.train)",
+         "\(journey.from) → \(journey.to)", ticketNumber, "https://wongary.github.io/railway-atlas"]
+            .filter { !$0.isEmpty }.joined(separator: "\n")
+    }
     func qrText(for journey: RailJourney, receipt: Bool) -> String {
         let fields = [
             ("车次", journey.train), ("出发站", journey.from), ("到达站", journey.to),
@@ -156,7 +161,7 @@ struct ReferenceTicketFace: View {
             let stockNumber: [PaperSpan] = ticket.groupNumber.isEmpty
                 ? [PaperSpan(ticket.ticketNumber,role:"station")]
                 : [PaperSpan(ticket.groupNumber,role:"station",factor:0.82,gap:0.18), PaperSpan(ticket.ticketNumber,role:"station")]
-            label(stockNumber,25,37,230,ticket.groupNumber.isEmpty ? 24 : 21,.leading,
+            label(stockNumber,25,38,ticket.groupNumber.isEmpty ? 230 : 260,ticket.groupNumber.isEmpty ? 27 : 24,.leading,
                   Color(red:0.86,green:0.06,blue:0.10))
             if !ticket.checkNumber.isEmpty {
                 label(ticket.checkNumber.hasPrefix("检票") ? ticket.checkNumber : "检票：\(ticket.checkNumber)",347,37,268,26,.trailing)
@@ -190,9 +195,10 @@ struct ReferenceTicketFace: View {
             if ticket.framed { Rectangle().stroke(tint,style:.init(lineWidth:1,dash:[4,3])).frame(width:420,height:52).position(x:242,y:333) }
             label(ticket.notice,41.5,328,401,21,.center)
             label(ticket.secondNotice,38,351,408,21,.center)
-            if let code = shareCode ?? PostcardRouteShare.ticketCode(ticket.qrText(for: journey, receipt: receipt)) {
+            let compact = shareCode == nil && !ticket.fullTicketQR
+            if let code = shareCode ?? PostcardRouteShare.ticketCode(compact ? ticket.compactQRText(for: journey) : ticket.qrText(for: journey, receipt: receipt)) {
                 Image(decorative:code,scale:1).interpolation(.none).resizable()
-                    .frame(width:134,height:134).position(x:547.5,y:295)
+                    .frame(width:compact ? 80 : 134,height:compact ? 80 : 134).position(x:547.5,y:295)
             } else {
                 label("文字过长，无法编码",478,304,137,13,.center)
             }

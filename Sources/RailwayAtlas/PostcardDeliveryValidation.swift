@@ -59,6 +59,7 @@ enum PostcardDeliveryValidation {
             let ride=RailJourney(date:"2026-11-26",train:"D174",from:"陇南",to:"广元",departure:"13:22")
             var input=RailwayPostcardTicket.forJourney(ride)
             input.selectKind(.receipt); input.document=""; input.passengerName=""; input.identityNumber=""
+            input.fullTicketQR = true
             let profile=try settings.readForReceipt(), ticket=input.withDefaultPassenger(profile)
             guard profile == synthetic, ticket.shownPassenger == synthetic.name, ticket.maskedID=="TESTVAULT73**" else {
                 throw DataError.invalid("重开后未从测试密码本读取同一份资料")
@@ -218,7 +219,8 @@ enum PostcardDeliveryValidation {
         guard ["席位：03下铺","标记：学惠","下票号：45231000101015A000007","证件：RA991234567800**","票面用语：陇南出发，广元留念"].allSatisfy(text.contains),
               text.hasSuffix("https://wongary.github.io/railway-atlas"), !text.contains(ticket.identityNumber), !text.contains(journey.note)
         else { throw DataError.invalid("票面文字码有误") }
-        try Data(text.utf8).write(to:directory.appendingPathComponent("ticket-text.txt"))
+        let compactText = ticket.compactQRText(for: journey)
+        try Data(compactText.utf8).write(to:directory.appendingPathComponent("ticket-text.txt"))
         try verifyPaperCatalog(journey:journey,directory:directory)
         for style in [PostcardStyle.stockRed, .stockBlue, .stockReceipt, .voucherReplica] {
             let sample = style == .voucherReplica ? invoice : ticket
@@ -230,7 +232,7 @@ enum PostcardDeliveryValidation {
             else { throw DataError.invalid("参考票面渲染失败") }
             #if !targetEnvironment(simulator)
             let scan: (() throws -> Void)? = style == .stockReceipt
-                ? { try checkScan(crop, expected:text, label:"票面文字码") }
+                ? { try checkScan(crop, expected:compactText, label:"简式票面码") }
                 : style == .voucherReplica
                     ? { try checkScan(crop, expected:invoiceText, label:"电子发票文字码") }
                     : nil

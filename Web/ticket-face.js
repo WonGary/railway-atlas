@@ -1596,7 +1596,7 @@
     const topNumber = stock.group
       ? [{text:stock.group,factor:.78,gap:.18},{text:stock.top,role:"station"}]
       : [{text:stock.top,role:"station"}];
-    row(topNumber,25,37,stock.group?260:230,24,"left","#e00000");
+    row(topNumber,25,38,stock.group?24:27,stock.group?260:230,"left","#e00000");
     if(data.gate)row(/^检票/.test(data.gate)?data.gate:`检票：${data.gate}`,615,37,26,268,"right");
     station(data.fromTicket,data.fromLatin==="ORIGIN" ? "" : data.fromLatin,140);
     station(data.toTicket,data.toLatin==="DESTINATION" ? "" : data.toLatin,494);
@@ -1635,9 +1635,13 @@
     if(element("paperFrame")?.checked){ctx.save();ctx.strokeStyle=tint;ctx.setLineDash([4,3]);ctx.strokeRect(32,307,420,53);ctx.restore();}
     row(stock.notice,242,328,21,401,"center");row(stock.notice2,242,351,21,400,"center");
     const useRide = element("printRideQR")?.checked && !element("rideShareResult")?.hidden;
-    const qr = useRide ? element("rideShareQR") : ticketCode(ticketText(data,stock));
+    const compact = !useRide && !element("fullTicketQR")?.checked;
+    const compactText = ["铁路纪念票", `${data.date} ${data.train}`, `${data.from} → ${data.to}`,
+      stock.top, "https://wongary.github.io/railway-atlas"].filter(Boolean).join("\n");
+    const qr = useRide ? element("rideShareQR") : ticketCode(compact ? compactText : ticketText(data,stock));
     if (qr) {
-      JourneyKeepsakes.printQR(ctx,qr,480,228,134);
+      const size = compact ? 80 : 134;
+      JourneyKeepsakes.printQR(ctx,qr,547-size/2,295-size/2,size);
     } else {
       row("文字过长，无法编码",547,302,13,134,"center");
     }
