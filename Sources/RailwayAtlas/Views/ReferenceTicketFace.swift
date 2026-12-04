@@ -139,6 +139,22 @@ struct ReferenceTicketFace: View {
             LinearGradient(colors:[Color(red:rgb.0,green:rgb.1,blue:rgb.2),Color(red:0.95,green:0.94,blue:0.89),Color(red:rgb.0,green:rgb.1,blue:rgb.2)],
                            startPoint:.topLeading,endPoint:.bottomTrailing)
             if ticket.back { back } else {
+            if !blue {
+                Canvas { ctx, size in
+                    var grain = Path()
+                    for x in stride(from: -size.height, through: size.width, by: 3.5) {
+                        grain.move(to: CGPoint(x: x, y: 0))
+                        grain.addLine(to: CGPoint(x: x + size.height, y: size.height))
+                    }
+                    ctx.stroke(grain, with: .color(tint.opacity(0.15)), lineWidth: 0.5)
+                    let mark = Text("中国铁路 · 纪念").font(.system(size: 12, weight: .medium)).foregroundStyle(tint.opacity(0.17))
+                    for row in 0..<7 {
+                        for col in 0..<6 {
+                            ctx.draw(mark, at: CGPoint(x: col * 130 + (row % 2) * 55, y: row * 65 + 14))
+                        }
+                    }
+                }.accessibilityHidden(true)
+            }
             if receipt {
                 Canvas { context, _ in
                     var train = Path()
@@ -202,7 +218,15 @@ struct ReferenceTicketFace: View {
             } else {
                 label("文字过长，无法编码",478,304,137,13,.center)
             }
-            tint.opacity(0.38).frame(width:640,height:34).position(x:320,y:387)
+            if blue {
+                Canvas { ctx, _ in
+                    let cr = Text("CR").font(.system(size: 5.5)).foregroundStyle(tint)
+                    for x in stride(from: 0.0, to: 640.0, by: 7.6) {
+                        ctx.draw(cr, at: CGPoint(x: x, y: 366), anchor: .leading)
+                    }
+                }.accessibilityHidden(true)
+                tint.opacity(0.60).frame(width:640,height:34).position(x:320,y:387)
+            }
             let doc = ticket.printedDocument(blue: blue)
             let bottomInk = type.bottomInk ?? .tall
             label([PaperSpan(ticket.serialNumber,role:"serial",factor:bottomInk.serialSize,field:"serialNumber"),

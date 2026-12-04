@@ -1580,6 +1580,20 @@
       if(!blue && element("paperStripe").checked){ctx.fillStyle="#493e39";ctx.fillRect(0,332,640,21);}
       row("铁路图鉴 · 旅程收藏",320,383,14,560,"center");return;
     }
+    if (!blue) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(162,88,87,.15)"; ctx.lineWidth = .5;
+      ctx.beginPath();
+      for (let x = -404; x <= 640; x += 3.5) {
+        ctx.moveTo(x, 0); ctx.lineTo(x + 404, 404);
+      }
+      ctx.stroke();
+      ctx.fillStyle = "rgba(162,88,87,.17)"; ctx.font = `500 12px ${SANS}`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      for (let r = 0; r < 7; r++) for (let c = 0; c < 6; c++)
+        ctx.fillText("中国铁路 · 纪念", c * 130 + (r % 2) * 55, r * 65 + 14);
+      ctx.restore();
+    }
     if (receipt) {
       // An original train silhouette in the paper tint, behind the printed fields.
       ctx.save();
@@ -1645,7 +1659,11 @@
     } else {
       row("文字过长，无法编码",547,302,13,134,"center");
     }
-    ctx.fillStyle=blue?"#8ac5cb":"#db9d98";ctx.fillRect(0,370,640,34);
+    if (blue) {
+      ctx.save(); ctx.font=`5.5px ${SANS}`; ctx.textAlign="left"; ctx.textBaseline="middle"; ctx.fillStyle=tint;
+      for (let x=0;x<640;x+=7.6) ctx.fillText("CR",x,366);
+      ctx.fillStyle="#8ac5cb";ctx.fillRect(0,370,640,34);ctx.restore();
+    }
     const printedDoc = blue && stock.document === "JM" && stock.issuer.endsWith("售") ? "" : stock.document;
     row([{text:stock.bottom,role:"serial",factor:PaperTicket.serialSize(),field:"serialNumber"},
       {text:printedDoc,role:"serial",factor:.90,gap:.90,field:"docSuffix"}],27,395,26,stock.issuer?320:576);
