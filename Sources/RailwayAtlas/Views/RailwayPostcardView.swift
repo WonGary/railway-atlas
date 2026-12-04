@@ -62,6 +62,31 @@ struct PostcardMapLayers: OptionSet, Hashable, Sendable {
     }
 }
 
+struct PostcardBatchNumbers: Equatable {
+    var top: String
+    var manualBottom: String?
+
+    static func increment(_ value: String) -> String {
+        var bytes = Array(value.utf8)
+        guard let last = bytes.last, (48...57).contains(last) else { return value }
+        var i = bytes.count
+        while i > 0, (48...57).contains(bytes[i - 1]) {
+            i -= 1
+            if bytes[i] < 57 {
+                bytes[i] += 1
+                return String(decoding: bytes, as: UTF8.self)
+            }
+            bytes[i] = 48
+        }
+        bytes.insert(49, at: i)
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    var next: Self {
+        Self(top: Self.increment(top), manualBottom: manualBottom.map(Self.increment))
+    }
+}
+
 struct RailwayPostcardTicket: Equatable, Sendable {
     enum Usage: String, CaseIterable, Sendable {
         case reimbursement = "仅供报销使用"
@@ -886,14 +911,14 @@ struct RailwayPostcardView: View {
                     Text("\(model.postcardBatchIndex + 1) / \(model.postcardBatch.count)")
                         .monospacedDigit()
                     Spacer(minLength: AtlasMetrics.s)
-                    Button("上一张", systemImage: "chevron.left") { model.stepPostcardBatch(-1) }
+                    Button("上一张", systemImage: "chevron.left") { stepBatch(-1) }
                         .disabled(model.postcardBatchIndex == 0)
-                    Button("下一张", systemImage: "chevron.right") { model.stepPostcardBatch(1) }
+                    Button("下一张", systemImage: "chevron.right") { stepBatch(1) }
                         .disabled(model.postcardBatchIndex >= model.postcardBatch.count - 1)
                     Button("收藏并下一张") {
                         guard canExport else { return }
                         export(.png, toAlbum: true)
-                        model.stepPostcardBatch(1)
+                        stepBatch(1)
                     }
                     .disabled(!canExport || model.postcardBatchIndex >= model.postcardBatch.count - 1)
                     Menu {
@@ -1052,6 +1077,26 @@ struct RailwayPostcardView: View {
         )
     }
 
+    private func stepBatch(_ delta: Int) {
+        let current = model.postcardBatchIndex
+        let target = current + delta
+        guard model.postcardBatch.indices.contains(target) else { return }
+        let numbers = PostcardBatchNumbers(top: ticket.ticketNumber,
+                                          manualBottom: ticket.linksNumbers ? nil : ticket.manualSerial)
+        let sourceID = model.postcardBatch[current].id
+        if model.batchNumbers[sourceID] != numbers {
+            for ride in model.postcardBatch.dropFirst(current + 1) {
+                model.batchNumbers.removeValue(forKey: ride.id)
+            }
+        }
+        model.batchNumbers[sourceID] = numbers
+        let targetRide = model.postcardBatch[target]
+        if delta > 0, model.batchNumbers[targetRide.id] == nil {
+            model.batchNumbers[targetRide.id] = numbers.next
+        }
+        model.stepPostcardBatch(delta)
+    }
+
     private func synchronizeTicket(newRide: Bool = false) {
         // A gate is a property of this draft; a passport trip has no verified gate field.
         ticket.checkNumber = ""
@@ -1063,6 +1108,11 @@ struct RailwayPostcardView: View {
         let seed = TicketSaleCode.seed(origin: journey.from, destination: journey.to, date: journey.date, train: journey.train)
         if newRide { ticket.beginRide(origin: journey.from, seed: seed) }
         else { ticket.followOrigin(journey.from); ticket.assignSaleCode(seed: seed) }
+        if let numbers = model.batchNumbers[journey.id] {
+            ticket.ticketNumber = numbers.top
+            ticket.linkNumbers(numbers.manualBottom == nil)
+            ticket.manualSerial = numbers.manualBottom ?? ""
+        }
         ticket.applyPassport(journey.ticket)
     }
 

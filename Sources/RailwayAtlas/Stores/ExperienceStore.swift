@@ -419,10 +419,12 @@ final class ExperienceStore: ObservableObject {
 
     @Published var postcardBatch: [RailJourney] = []
     @Published var postcardBatchIndex = 0
+    var batchNumbers: [UUID: PostcardBatchNumbers] = [:]
 
     /// 从多选行程进入批量明信片；逐张核对、收藏，不一次生成无法检查的图片。
     func makePostcards(_ journeys: [RailJourney]) {
         guard !journeys.isEmpty else { return }
+        batchNumbers.removeAll()
         postcardBatch = journeys
         postcardBatchIndex = 0
         postcardDraft = journeys[0]
@@ -441,6 +443,7 @@ final class ExperienceStore: ObservableObject {
         postcardDraft = postcardBatch[postcardBatchIndex]
     }
     func clearPostcardBatch() {
+        batchNumbers.removeAll()
         postcardBatch = []; postcardBatchIndex = 0
     }
 
