@@ -225,9 +225,18 @@ enum JourneyInspectionValidation {
         let index = menu.indexOfItem(withTitle: ExperienceTab.simulation.title)
         guard index >= 0 else { throw DataError.invalid("漫游入口缺失") }
         menu.performActionForItem(at: index)
-        func window() -> NSWindow? { NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue == "railway-experiences" } }
-        try await until("铁道漫游窗口") { window() != nil }
-        guard let win = window() else { throw DataError.invalid("漫游窗口缺失") }
+        func window() -> NSWindow? {
+            guard let win = mainWindow else { return nil }
+            win.contentView?.layoutSubtreeIfNeeded()
+            return controls(win).contains { node in
+                if let field = node as? NSTextField {
+                    return field.accessibilityIdentifier() == "snapshot-train" || field.placeholderString == "车次"
+                }
+                return attribute("accessibilityIdentifier", node) as? String == "railway-experiences"
+            } ? win : nil
+        }
+        try await until("主窗口漫游内容") { window() != nil }
+        guard let win = window() else { throw DataError.invalid("漫游内容没有出现在主窗口") }
         return win
     }
     private static func attribute(_ key: String, _ node: NSObject) -> Any? {

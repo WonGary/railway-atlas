@@ -68,6 +68,6 @@ struct RailwayAtlasMark: View {
             }
         }
         .frame(width: size, height: size)
-        .accessibilityLabel("铁道图鉴，高铁与线路")
+        .accessibilityLabel("铁道漫游，高铁与线路")
     }
 }

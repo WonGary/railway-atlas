@@ -36,13 +36,24 @@ struct ExperienceRootView: View {
             #else
             NavigationStack {
                 VStack(spacing: 0) {
-                    Picker("漫游项目", selection: $model.tab) {
-                        ForEach(ExperienceGroup.allCases, id: \.self) { group in
-                            Section(group.rawValue) {
-                                ForEach(group.tabs) { Label($0.title, systemImage: $0.icon).tag($0) }
+                    // 项目改横向标签，一行滚动，不再藏进下拉。
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(ExperienceGroup.allCases.flatMap(\.tabs)) { tab in
+                                Button { model.tab = tab } label: {
+                                    Label(tab.title, systemImage: tab.icon)
+                                        .font(.caption.weight(model.tab == tab ? .semibold : .regular))
+                                        .padding(.horizontal, 10).padding(.vertical, 6)
+                                        .background(model.tab == tab ? Color.railwayAccent.opacity(0.15) : Color.secondary.opacity(0.10),
+                                                    in: Capsule())
+                                        .foregroundStyle(model.tab == tab ? Color.railwayAccent : .primary)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("experience-tab-\(tab.rawValue)")
+                                .accessibilityAddTraits(model.tab == tab ? .isSelected : [])
                             }
-                        }
-                    }.pickerStyle(.menu).padding()
+                        }.padding(.horizontal, 12)
+                    }.padding(.vertical, 6)
                     content
                 }
                 .navigationTitle("铁道漫游")
@@ -61,7 +72,7 @@ struct ExperienceRootView: View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 10) {
                 RailwayAtlasMark(size: 28)
-                Text("铁道漫游").font(.system(size: 19, weight: .semibold, design: .serif))
+                Text("铁道漫游").atlasFont(.headline)
             }.padding(.top, 20)
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
@@ -93,7 +104,7 @@ struct ExperienceRootView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(model.tab.title).font(.system(size: 22, weight: .semibold, design: .serif))
+            Text(model.tab.title).atlasFont(.title2.weight(.semibold))
                 .help(model.tab.subtitle)
                 .padding(.horizontal, AtlasMetrics.xl).padding(.top, AtlasMetrics.l).padding(.bottom, AtlasMetrics.s)
             if let error = model.error {
@@ -261,16 +272,15 @@ private extension ToggleStyle where Self == AdaptiveCheckboxStyle {
 
 #if os(macOS)
 struct ExperienceCommands: Commands {
-    @Environment(\.openWindow) private var openWindow
     let select: (ExperienceTab) -> Void
     var body: some Commands {
         CommandMenu("漫游") {
-            Button("打开铁道漫游") { openWindow(id: "railway-experiences") }
+            Button("打开铁道漫游") { AtlasWorkspaceMode.show(.experiences) }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
-            Button(ExperienceTab.simulation.title) { select(.simulation); openWindow(id: "railway-experiences") }
+            Button(ExperienceTab.simulation.title) { select(.simulation); AtlasWorkspaceMode.show(.experiences) }
             Divider()
             ForEach(ExperienceTab.games) { tab in
-                Button(tab.title) { select(tab); openWindow(id: "railway-experiences") }
+                Button(tab.title) { select(tab); AtlasWorkspaceMode.show(.experiences) }
             }
         }
     }

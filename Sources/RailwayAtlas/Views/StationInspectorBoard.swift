@@ -103,7 +103,7 @@ struct StationInspectorBoard: View {
                 draft.timetable = timetable
                 if event.mode=="postcard" {
                     model.postcardDraft=draft; model.tab = .postcard
-                    openWindow(id:"railway-experiences")
+                    AtlasWorkspaceMode.show(.experiences)
                 } else if event.mode=="journey" {
                     let route: RailTrackJourney
                     if let trip = event.trip, event.routing == nil {
@@ -115,6 +115,7 @@ struct StationInspectorBoard: View {
                         route = try await model.passengerRoute(draft)
                     }
                     try map.journeyPlayer.start(section,route:route)
+                    AtlasWorkspaceMode.show(.map)
                     openWindow(id:"main-map")
                 }
                 message=nil

@@ -240,7 +240,12 @@ final class StationBoardUITests: XCTestCase {
         let textOnly = app.segmentedControls.buttons["仅文字"]
         func scaleSlider() -> XCUIElement {
             let slider = app.sliders["opacity-scaleOpacity"]
-            if !slider.exists { tap(app.buttons["分别调整部件"], in: app) }
+            // 逐部件透明度收在“高级”里；只有外层收起时才点“高级”。
+            if !slider.exists {
+                let parts = app.buttons["逐部件透明度"]
+                if parts.exists { tap(parts, in: app) }
+                else { tap(app.buttons["高级"], in: app); tap(parts, in: app) }
+            }
             let scroll = app.scrollViews.containing(.slider, identifier: "opacity-scaleOpacity").firstMatch
             XCTAssertTrue(scroll.waitForExistence(timeout: 10), app.debugDescription)
             for _ in 0..<4 where !slider.isHittable { scroll.swipeUp() }

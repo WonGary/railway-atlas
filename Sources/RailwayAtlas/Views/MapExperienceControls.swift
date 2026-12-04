@@ -16,6 +16,11 @@ struct MapExperienceControls: View {
                     Text(mode == .train ? RailTimetable.clock(player.seconds) : player.date)
                         .font(.system(.title3, design: .monospaced).weight(.medium))
                     Spacer()
+                    #if os(macOS)
+                    Button("返回漫游") { AtlasWorkspaceMode.show(.experiences) }
+                        .buttonStyle(.borderless).atlasFont(.caption)
+                        .help("切到铁道漫游")
+                    #endif
                     if let onCollapse {
                         Button(action: onCollapse) {
                             Image(systemName: "chevron.down")

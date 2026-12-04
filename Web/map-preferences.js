@@ -350,8 +350,10 @@ const AtlasPrefs = (() => {
     select(ui,"inspectorLayout","右栏布局",{floating:"浮窗",docked:"贴边分屏"});range(ui,"inspectorWidth","右栏宽度",1,false);
     toggle(ui,"statusVisible","在图例中显示地图状态",false);
     select(ui,"assistantPresentation","地图问答位置",{sidebar:"右侧面板",floating:"地图浮窗",window:"独立窗口"});
-    // 最少用的部件透明度排在最后，展开状态照旧。
-    s.append(surfaces);
+    // 逐部件透明度占页面大半，收进默认折叠的“高级”；展开状态照旧记在本机。
+    const advanced=section(s,"advanced","高级",false);
+    advanced.append(surfaces);
+    s.append(advanced);
   }
   function openBasemap(){
     setWorkspaceView("layers");
@@ -426,7 +428,7 @@ const MapWindows = (() => {
     if (el instanceof HTMLDialogElement && !el.open) el.showModal();
     buttonFor(el)?.focus({preventScroll:true});
   }
-  function fold(el) {
+  function fold(el, quiet = false) {
     if (folded.has(el)) return;
     const name=el.dataset.windowName, chip=document.createElement("button");
     chip.type="button";chip.textContent=name;
@@ -443,6 +445,8 @@ const MapWindows = (() => {
     // Closing the native top layer releases its backdrop and focus trap; form values stay in the DOM.
     if (el instanceof HTMLDialogElement) el.close();
     updateShelf();
+    // 启动时收起默认项不抢焦点，避免打开页面就滚动到恢复架。
+    if (quiet) return;
     if ($("uiShelfItems").hidden) $("toggleShelf").focus({preventScroll:true});
     else {
       chip.focus({preventScroll:true});
@@ -515,6 +519,8 @@ const MapWindows = (() => {
       readout.className="map-coordinate-value";
       readout.append(lon," ",lat);el.append(readout);
       addFoldButton(el,"mapCoordinates","中心经纬度","coordinates");
+      // Fable P1：中心经纬度默认收起到恢复架，用时再点开。
+      fold(el, true);
       L.DomEvent.disableClickPropagation(el);
       map.whenReady(update);
       map.on("move",update);

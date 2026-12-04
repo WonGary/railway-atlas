@@ -1,4 +1,4 @@
-Railway Atlas / 铁道图鉴 0.2.0 (testing build)
+Railway Atlas / 铁道漫游 0.2.0 (testing build)
 © OpenStreetMap contributors. Open Database License (ODbL) 1.0.
 https://www.openstreetmap.org/copyright
 

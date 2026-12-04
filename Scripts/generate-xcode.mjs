@@ -66,7 +66,7 @@ for (const platform of ["macOS", "iOS"]) {
       SWIFT_STRICT_CONCURRENCY: "complete",
       GENERATE_INFOPLIST_FILE: "YES",
       INFOPLIST_FILE: "Config/XcodeInfo.plist",
-      INFOPLIST_KEY_CFBundleDisplayName: "铁道图鉴",
+      INFOPLIST_KEY_CFBundleDisplayName: "铁道漫游",
       MARKETING_VERSION: releaseVersion,
       CURRENT_PROJECT_VERSION: buildNumber,
       ASSETCATALOG_COMPILER_APPICON_NAME: "AppIcon",

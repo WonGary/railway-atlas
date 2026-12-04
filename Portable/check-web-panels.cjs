@@ -37,6 +37,12 @@ async function exercise({browser,url}, phone, opacityOnly = false) {
   const chip = id=>`#uiShelfItems button[aria-controls="${id}"]`;
   const folded = new Set();
   async function fold(id) {
+    // 中心经纬度默认收起：已折叠的再加一次不再点按钮。
+    if (await $(`#${id} [data-fold]`).getAttribute("aria-expanded") === "false") {
+      assert.equal(await chipCount(id),1,id);
+      folded.add(id);
+      return;
+    }
     await press(`#${id} [data-fold]`);
     await $(`#${id}[data-ui-folded]`).waitFor({state:"attached"});
     assert.equal(await chipCount(id),1,id);
@@ -44,6 +50,7 @@ async function exercise({browser,url}, phone, opacityOnly = false) {
   }
   const chipCount = id=>$(chip(id)).count();
   async function restore(id) {
+    if (!(await chipCount(id))) return;
     await press(chip(id));
     await $(`#${id}`).waitFor();
     assert.equal(await chipCount(id),0,id);
@@ -52,6 +59,11 @@ async function exercise({browser,url}, phone, opacityOnly = false) {
   async function workspace(view) {
     if (await $("#toggleWorkspace").getAttribute("aria-expanded")!=="true") await press("#toggleWorkspace");
     if (view) await press(`[data-view="${view}"]`);
+  }
+  // 逐部件透明度收在默认折叠的“高级”里；已经展开就不再点，免得又关上。
+  async function openAdvanced() {
+    if (!(await page.getByRole("slider",{name:"全部地图部件"}).isVisible()))
+      await page.getByText("高级",{exact:true}).click();
   }
   async function closeWorkspace() {
     if (await $("#toggleWorkspace").getAttribute("aria-expanded")==="true") await press("#closeWorkspace");
@@ -68,6 +80,8 @@ async function exercise({browser,url}, phone, opacityOnly = false) {
   },pseudo);
   try {
     await page.goto(url,{waitUntil:"domcontentloaded"}); await ready();
+    assert.equal(await $("#mapCoordinates [data-fold]").getAttribute("aria-expanded"),"false","中心经纬度默认收起");
+    await restore("mapCoordinates");
     const migrated = await prefs();
     for (const [field,expected] of Object.entries({zoomOpacity:.37,scaleOpacity:.58,coordinatesOpacity:.58,
       creditsOpacity:.58,mapErrorOpacity:.62,toastOpacity:.62,lineFocusOpacity:.73,historyOpacity:.73,
@@ -75,6 +89,7 @@ async function exercise({browser,url}, phone, opacityOnly = false) {
       assert.equal(migrated[field],expected,field);
     }
     await workspace("settings");
+    await openAdvanced();
     const master = page.getByRole("slider",{name:"全部地图部件"});
     assert.ok(await master.isVisible());
     // Click/tap the range itself. Both the live CSS and the next page load must reflect it.
@@ -89,6 +104,7 @@ async function exercise({browser,url}, phone, opacityOnly = false) {
     await page.reload({waitUntil:"domcontentloaded"}); await ready();
     assert.ok(Math.abs(await alpha("#mapTopbar") - expected) < .01);
     await workspace("settings");
+    await openAdvanced();
     assert.equal(Number(await master.inputValue()),transparency);
     await snap("opacity");
     await master.press("Home");
@@ -288,7 +304,11 @@ async function offline({browser,url}) {
     for (const file of files) assert.equal(hashes.hashes[file],createHash("sha256").update(fs.readFileSync(path.join(__dirname,"../Web",file))).digest("hex"));
     await context.setOffline(true); await page.reload({waitUntil:"domcontentloaded"});
     await page.waitForFunction(()=>typeof state!=="undefined" && state.routes.length && document.querySelector(".map-coordinate-value")?.textContent);
-    await page.locator("#mapCoordinates [data-fold]").click(); await page.locator('#uiShelfItems [aria-controls="mapCoordinates"]').click();
+    // 中心经纬度默认收起：离线下先从恢复架展开，再收起、再展开。
+    assert.equal(await page.locator("#mapCoordinates [data-fold]").getAttribute("aria-expanded"),"false");
+    await page.locator('#uiShelfItems [aria-controls="mapCoordinates"]').click();
+    await page.locator("#mapCoordinates [data-fold]").click();
+    await page.locator('#uiShelfItems [aria-controls="mapCoordinates"]').click();
     assert.equal(await page.locator("#mapCoordinates").isVisible(),true);
     console.log(`Service Worker: r12 cache retired, detail retained, ${files.length} installed file hashes match checkout; offline document, trains and coordinate fold/restore passed`);
   } finally { await context.close(); }

@@ -220,6 +220,21 @@ final class RailwayMapStore: ObservableObject {
         rebuildVisible()
     }
 
+    /// 护照足迹直接画到主地图，沿用主地图的相机适配和“恢复全图”退出方式。
+    func showFootprint(_ paths: [[Coordinate]], summary: String? = nil) {
+        guard !paths.isEmpty else { return }
+        if journeyPlayer.mode == .history { journeyPlayer.stop() }
+        if journeyPlayer.mode == .train && journeyPlayer.follow { journeyPlayer.browse() }
+        if selection != nil { selection = nil }
+        clearLineFocus()
+        lineFocus = MapLineFocus(title: "实乘足迹", inspectionOwner: "passport-footprint",
+                                 inspectionLayers: [InspectionLayer(ink: .first, parts: paths)],
+                                 inspectionSummary: summary)
+        fitLine(paths.flatMap { $0 })
+        labelRevision += 1
+        rebuildVisible()
+    }
+
     private func prepareInspectionFocus() {
         if journeyPlayer.mode == .history { journeyPlayer.stop() }
         if journeyPlayer.mode == .train && journeyPlayer.follow { journeyPlayer.browse() }

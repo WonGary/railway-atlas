@@ -38,7 +38,7 @@ struct RailwayAtlasApp: App {
     var body: some Scene {
         #if os(macOS)
         let _ = delegate.configureMainWindow { openWindow(id: "main-map") }
-        Window("铁道图鉴", id: "main-map") { mainContent }
+        Window("铁道漫游", id: "main-map") { mainContent }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1240, height: 820)
         .commands {
@@ -91,13 +91,7 @@ struct RailwayAtlasApp: App {
         Window("GPT 地图助手", id: "railway-assistant") { assistantContent }
             .defaultSize(width: 720, height: 820)
         #else
-        WindowGroup("铁道图鉴") { mainContent }
-        #endif
-        #if os(macOS)
-        Window("铁道漫游", id: "railway-experiences") {
-            ExperienceRootView(model:store.journeyWorkspace, map: store)
-        }
-        .defaultSize(width: 1080, height: 830)
+        WindowGroup("铁道漫游") { mainContent }
         #endif
     }
 }
