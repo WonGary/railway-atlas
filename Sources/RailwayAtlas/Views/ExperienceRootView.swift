@@ -24,11 +24,14 @@ struct ExperienceRootView: View {
         _passport = StateObject(wrappedValue: passport ?? JourneyStore())
         self.map = map
     }
+    private var experienceScale: Double {
+        min(1.6, (map?.uiScale ?? 1) + 0.12)
+    }
     var body: some View {
         Group {
             #if os(macOS)
             HStack(spacing: 0) {
-                navigation.frame(width: 188)
+                navigation.frame(width: 200)
                 Divider()
                 content
             }
@@ -61,6 +64,8 @@ struct ExperienceRootView: View {
             }
             #endif
         }
+        .font(AtlasFont.body.resolved(experienceScale))
+        .environment(\.atlasUIScale, experienceScale)
         .environmentObject(model)
         .environmentObject(passport)
         .tint(.railwayAccent)

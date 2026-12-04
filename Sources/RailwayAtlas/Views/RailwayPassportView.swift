@@ -232,29 +232,27 @@ struct RailwayPassportView: View {
     }
 
     private var rideLedger: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                metric("\(passport.travelled.count)", label: "本人已乘坐")
-                metric("\(passport.visitedStations)", label: "到访车站")
-                metric("\(passport.pendingCount)", label: "待核对")
-            }
+        VStack(alignment: .leading, spacing: 16) {
+            metricsHeader
             PassportFootprintPanel(rides: passport.travelled, activity: model.passportActivity, library: model.library)
             if passport.journeys.contains(where: { $0.passengerOwner == .unknown }) {
                 let n = passport.journeys.filter { $0.passengerOwner == .unknown }.count
-                Button("核对 \(n) 条乘车人不明的记录") {
-                    query = ""; statusFilter = nil; missingFareOnly = false
-                    ownershipScope = .unknown; selecting = true; selectedIDs.removeAll()
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Button("核对 \(n) 条乘车人不明的记录") {
+                        query = ""; statusFilter = nil; missingFareOnly = false
+                        ownershipScope = .unknown; selecting = true; selectedIDs.removeAll()
+                    }
+                    Text("这些票保留在账本，暂不计入足迹。选中后用「设置乘车人」确认归属。")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                Text("这些票保留在账本，暂不计入足迹。选中后用「设置乘车人」确认归属。").font(.caption).foregroundStyle(.secondary)
+                .padding(12)
+                .background(Color.orange.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            ViewThatFits {
-                HStack { actions }
-                VStack(alignment: .leading, spacing: 8) { actions }
-            }
-            .disabled(reading)
+            ledgerToolbar
             if reading { ProgressView("正在本机读取与识别票据…").font(.caption) }
             if let error = passport.error {
-                Label(error, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange).textSelection(.enabled)
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.orange).textSelection(.enabled)
             }
             if passport.deleted != nil {
                 HStack {
@@ -262,103 +260,219 @@ struct RailwayPassportView: View {
                     Button("撤销") { passport.undoRemoval() }.buttonStyle(.borderless)
                 }
             }
-            HStack {
+            if selecting { selectionPanel }
+            if passport.journeys.isEmpty {
+                ContentUnavailableView("你的第一枚旅程印章", systemImage: "book.closed",
+                    description: Text("导入已保存的车票、截图、PDF 或 CSV，也可以补记一段旧旅程。\n确认已乘坐后，才会计入护照。"))
+                    .frame(maxWidth: .infinity).padding(.vertical, 28)
+                    .background(.quaternary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            } else if filtered.isEmpty {
+                Text("没有符合筛选条件的记录。")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 120)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 310, maximum: 520), spacing: 12, alignment: .top)],
+                          alignment: .leading, spacing: 12) {
+                    ForEach(filtered) { journey in
+                        journeyCard(journey)
+                    }
+                }
+            }
+            dataSection
+        }
+    }
+
+    private var metricsHeader: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 12) {
+                metric("\(passport.travelled.count)", label: "本人已乘坐")
+                metric("\(passport.visitedStations)", label: "到访车站")
+                metric("\(passport.pendingCount)", label: "待核对")
+                Spacer(minLength: 6)
+                actions
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    metric("\(passport.travelled.count)", label: "本人已乘坐")
+                    metric("\(passport.visitedStations)", label: "到访车站")
+                    metric("\(passport.pendingCount)", label: "待核对")
+                }
+                actions
+            }
+        }
+    }
+
+    private var ledgerToolbar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
                 TextField("搜索车次、车站或年份", text: $query).textFieldStyle(.roundedBorder)
                 Picker("状态", selection: $statusFilter) {
                     Text("全部记录").tag(Optional<RailJourney.Status>.none)
                     ForEach(RailJourney.Status.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
-                }.frame(maxWidth: 150)
-            }
-            if !passport.journeys.isEmpty {
-                Picker("行程视图", selection: $detailedRides) {
-                    Text("简洁").tag(false)
-                    Text("详细").tag(true)
-                }.pickerStyle(.segmented).frame(maxWidth: 220)
-                    .accessibilityIdentifier("passport-view-mode")
-                Toggle("只看缺票价", isOn: $missingFareOnly)
-                    .fixedSize().accessibilityIdentifier("passport-missing-fare")
-                Button("连续编辑", systemImage: "tablecells") {
-                    ledgerSelection = LedgerSelection(rows: selecting ? filtered.filter { selectedVisible.contains($0.id) } : filtered)
-                }.disabled(passport.readOnly || (selecting ? selectedVisible.isEmpty : filtered.isEmpty))
-                HStack {
-                    Picker("乘车人", selection: $ownershipScope) {
-                        ForEach(OwnerScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }.fixedSize()
-                    Button(selecting ? "结束多选" : "多选行程") { selecting.toggle(); selectedIDs.removeAll() }
-                        .disabled(passport.readOnly)
-                    if selecting { Text("已选 \(selectedVisible.count) / \(filtered.count)").font(.caption) }
                 }
-                if selecting {
-                    PassportBatchBar(allTitle: "全选筛选结果", isEmpty: selectedVisible.isEmpty,
-                        selectAll: { selectedIDs = visibleIDs }, clear: { selectedIDs.removeAll() },
-                        change: { request = StatusChange(ids: selectedVisible, status: $0) })
-                    Button("批量票价") {
-                        batchFareIDs = selectedVisible
-                    }.disabled(selectedVisible.isEmpty)
-                    Menu("设置乘车人") {
-                        ForEach(PassportPassenger.allCases, id: \.self) { p in
-                            Button(p.rawValue) { request = StatusChange(ids: selectedVisible, passenger: p) }
-                        }
-                    }.disabled(selectedVisible.isEmpty)
-                }
+                .labelsHidden()
+                .frame(width: 132)
             }
-            if passport.journeys.isEmpty {
-                ContentUnavailableView("你的第一枚旅程印章", systemImage: "book.closed",
-                    description: Text("导入已保存的车票、截图、PDF 或 CSV，也可以补记一段旧旅程。\n确认已乘坐后，才会计入护照。"))
-                    .frame(maxWidth: .infinity).padding(.vertical, 16)
-            } else if filtered.isEmpty {
-                Text("没有符合筛选条件的记录。").foregroundStyle(.secondary).padding(.vertical)
-            } else {
-                LazyVStack(spacing: 10) {
-                    ForEach(filtered) { journey in
-                        HStack(alignment: .top, spacing: 16) {
-                            if selecting {
-                                Toggle("选择 \(journey.date) \(journey.train)", isOn: Binding(
-                                    get: { selectedIDs.contains(journey.id) },
-                                    set: { if $0 { selectedIDs.insert(journey.id) } else { selectedIDs.remove(journey.id) } }))
-                                    .labelsHidden().fixedSize()
-                            }
-                            VStack(spacing: 3) {
-                                Text(journey.date.prefix(4)).font(.system(.caption, design: .monospaced))
-                                Text(journey.date.suffix(5)).font(.system(.title3, design: .monospaced).weight(.semibold))
-                            }.foregroundStyle(Color.railwayAccent).frame(width: 66).padding(.vertical, 8)
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("\(journey.from) → \(journey.to)").font(.headline).lineLimit(2)
-                                Text([journey.train.isEmpty ? "车次未记" : journey.train,
-                                      journey.departure, detailedRides ? journey.source : ""].filter { !$0.isEmpty }.joined(separator: " · "))
-                                    .font(.caption).foregroundStyle(.secondary)
-                                if detailedRides, let ticket = journey.ticket { Text(ticket.description).font(.caption).textSelection(.enabled) }
-                                if let p = journey.passengerOwner {
-                                    Text("乘车人：\(p.rawValue)\(p == .mine ? "" : " · 不计个人足迹")").font(.caption)
-                                }
-                                if detailedRides {
-                                    if !journey.note.isEmpty { Text(journey.note).font(.caption).foregroundStyle(.secondary) }
-                                    rideLinks(journey).font(.caption).buttonStyle(.borderless)
-                                }
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                            VStack(alignment: .trailing, spacing: 8) {
-                                Text(journey.status.title).font(.caption2.weight(.medium))
-                                    .padding(.horizontal, 8).padding(.vertical, 4)
-                                    .background(journey.status == .travelled ? Color.green.opacity(0.12) : Color.orange.opacity(0.12),
-                                                in: Capsule())
-                                Button((journey.ticket?.fare ?? "").isEmpty ? "补票价" : "改票价") {
-                                    editing = EditTarget(journey: journey, fareOnly: true)
-                                }.font(.caption).buttonStyle(.borderless).disabled(passport.readOnly)
-                                    .accessibilityIdentifier("passport-edit-fare")
-                                Menu {
-                                    Button("核对或编辑") { editing = EditTarget(journey: journey) }
-                                    if !detailedRides { rideLinks(journey) }
-                                    Button("制成明信片") { model.makePostcard(journey) }
-                                    Divider()
-                                    Button("移除记录", role: .destructive) { passport.remove(journey) }
-                                } label: { Image(systemName: "ellipsis.circle").font(.title3) }
-                                .menuStyle(.borderlessButton).fixedSize()
-                                .accessibilityLabel("管理 \(journey.date) \(journey.from) 至 \(journey.to)")
-                            }
-                        }.padding(detailedRides ? 14 : 8).background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { ledgerControls }
+                VStack(alignment: .leading, spacing: 8) { ledgerControls }
+            }
+        }
+        .padding(12)
+        .background(.quaternary.opacity(0.18), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    @ViewBuilder private var ledgerControls: some View {
+        Picker("行程视图", selection: $detailedRides) {
+            Text("简洁").tag(false)
+            Text("详细").tag(true)
+        }
+        .pickerStyle(.segmented)
+        .frame(width: 140)
+        .accessibilityIdentifier("passport-view-mode")
+        Toggle("只看缺票价", isOn: $missingFareOnly)
+            .fixedSize()
+            .accessibilityIdentifier("passport-missing-fare")
+        Button("连续编辑", systemImage: "tablecells") {
+            ledgerSelection = LedgerSelection(rows: selecting ? filtered.filter { selectedVisible.contains($0.id) } : filtered)
+        }
+        .disabled(passport.readOnly || (selecting ? selectedVisible.isEmpty : filtered.isEmpty))
+        Picker("乘车人", selection: $ownershipScope) {
+            ForEach(OwnerScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+        .fixedSize()
+        Button(selecting ? "结束多选" : "多选行程") {
+            selecting.toggle(); selectedIDs.removeAll()
+        }
+        .disabled(passport.readOnly)
+        if selecting {
+            Text("已选 \(selectedVisible.count) / \(filtered.count)")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var selectionPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("已选 \(selectedVisible.count) 条", systemImage: "checkmark.circle")
+                    .font(.subheadline.weight(.medium))
+                Spacer()
+                Button("取消选择") { selectedIDs.removeAll(); selecting = false }
+                    .buttonStyle(.borderless)
+            }
+            PassportBatchBar(allTitle: "全选筛选结果", isEmpty: selectedVisible.isEmpty,
+                selectAll: { selectedIDs = visibleIDs }, clear: { selectedIDs.removeAll() },
+                change: { request = StatusChange(ids: selectedVisible, status: $0) })
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { selectionActions }
+                VStack(alignment: .leading, spacing: 8) { selectionActions }
+            }
+        }
+        .padding(12)
+        .background(Color.railwayAccent.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .strokeBorder(Color.railwayAccent.opacity(0.2), lineWidth: 1))
+    }
+
+    @ViewBuilder private var selectionActions: some View {
+        Button("批量票价") { batchFareIDs = selectedVisible }
+            .disabled(selectedVisible.isEmpty)
+        Menu("设置乘车人") {
+            ForEach(PassportPassenger.allCases, id: \.self) { p in
+                Button(p.rawValue) { request = StatusChange(ids: selectedVisible, passenger: p) }
+            }
+        }
+        .disabled(selectedVisible.isEmpty)
+        Button("批量明信片", systemImage: "photo.stack") {
+            model.makePostcards(filtered.filter { selectedVisible.contains($0.id) })
+        }
+        .disabled(selectedVisible.isEmpty)
+        .accessibilityIdentifier("passport-batch-postcards")
+    }
+
+    private func toggleSelection(_ id: UUID) {
+        if selectedIDs.contains(id) { selectedIDs.remove(id) } else { selectedIDs.insert(id) }
+    }
+
+    private func statusBadge(_ status: RailJourney.Status) -> some View {
+        Text(status.title).font(.caption2.weight(.medium))
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(status == .travelled ? Color.green.opacity(0.12) : Color.orange.opacity(0.12),
+                        in: Capsule())
+    }
+
+    private func journeyCard(_ journey: RailJourney) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            if selecting {
+                Button { toggleSelection(journey.id) } label: {
+                    Image(systemName: selectedIDs.contains(journey.id) ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(selectedIDs.contains(journey.id) ? Color.railwayAccent : Color.secondary)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 2)
+                .accessibilityLabel(selectedIDs.contains(journey.id) ? "取消选择" : "选择")
+            }
+            VStack(spacing: 1) {
+                Text(String(journey.date.prefix(4))).font(.system(.caption2, design: .monospaced))
+                Text(String(journey.date.suffix(5))).font(.system(.title3, design: .monospaced).weight(.semibold))
+            }
+            .foregroundStyle(Color.railwayAccent)
+            .frame(width: 52)
+            .padding(.vertical, 7)
+            .background(Color.railwayAccent.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(journey.from) → \(journey.to)")
+                        .font(.system(size: 15, weight: .semibold))
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                    statusBadge(journey.status)
+                }
+                Text([journey.train.isEmpty ? "车次未记" : journey.train,
+                      journey.departure, detailedRides ? journey.source : ""]
+                    .filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                if detailedRides, let ticket = journey.ticket {
+                    Text(ticket.description).font(.caption).textSelection(.enabled)
+                }
+                if let p = journey.passengerOwner {
+                    Text("乘车人：\(p.rawValue)\(p == .mine ? "" : " · 不计个人足迹")")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                if detailedRides {
+                    if !journey.note.isEmpty {
+                        Text(journey.note).font(.caption).foregroundStyle(.secondary)
                     }
+                    rideLinks(journey).font(.caption).buttonStyle(.borderless)
+                }
+                HStack(spacing: 8) {
+                    Button((journey.ticket?.fare ?? "").isEmpty ? "补票价" : "票价 ¥\(journey.ticket?.fare ?? "")") {
+                        editing = EditTarget(journey: journey, fareOnly: true)
+                    }
+                    .font(.caption2).buttonStyle(.borderless).disabled(passport.readOnly)
+                    .accessibilityIdentifier("passport-edit-fare")
+                    Spacer(minLength: 0)
+                    Menu {
+                        Button("核对或编辑") { editing = EditTarget(journey: journey) }
+                        if !detailedRides { rideLinks(journey) }
+                        Button("制成明信片") { model.makePostcard(journey) }
+                        Divider()
+                        Button("移除记录", role: .destructive) { passport.remove(journey) }
+                    } label: { Image(systemName: "ellipsis.circle").font(.body) }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    .accessibilityLabel("管理 \(journey.date) \(journey.from) 至 \(journey.to)")
                 }
             }
+        }
+        .padding(12)
+        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .strokeBorder(.quaternary.opacity(0.45), lineWidth: 0.8))
+    }
+
+    private var dataSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
             DisclosureGroup("数据与导入") {
                 VStack(alignment: .leading, spacing: 12) {
                     databasePanel

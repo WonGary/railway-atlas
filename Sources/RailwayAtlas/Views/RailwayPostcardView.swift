@@ -789,6 +789,34 @@ struct RailwayPostcardView: View {
 
     private var previewColumn: some View {
         VStack(alignment: .leading, spacing: AtlasMetrics.m) {
+            if !model.postcardBatch.isEmpty {
+                HStack(spacing: AtlasMetrics.s) {
+                    Label("批量明信片", systemImage: "rectangle.stack")
+                    Text("\(model.postcardBatchIndex + 1) / \(model.postcardBatch.count)")
+                        .monospacedDigit()
+                    Spacer(minLength: AtlasMetrics.s)
+                    Button("上一张", systemImage: "chevron.left") { model.stepPostcardBatch(-1) }
+                        .disabled(model.postcardBatchIndex == 0)
+                    Button("下一张", systemImage: "chevron.right") { model.stepPostcardBatch(1) }
+                        .disabled(model.postcardBatchIndex >= model.postcardBatch.count - 1)
+                    Button("收藏并下一张") {
+                        guard canExport else { return }
+                        export(.png, toAlbum: true)
+                        model.stepPostcardBatch(1)
+                    }
+                    .disabled(!canExport || model.postcardBatchIndex >= model.postcardBatch.count - 1)
+                    Menu {
+                        Button("移除当前", role: .destructive) { model.removeCurrentPostcardFromBatch() }
+                        Button("完成批量") { model.clearPostcardBatch() }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    .accessibilityLabel("批量明信片选项")
+                }
+                .font(.caption)
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .background(.quaternary.opacity(0.32), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityIdentifier("postcard-batch-bar")
+            }
             previewToolbar
             GeometryReader { proxy in
                     TicketPostcardArt(

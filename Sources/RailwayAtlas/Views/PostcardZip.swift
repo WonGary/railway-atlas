@@ -25,6 +25,7 @@ enum PostcardZip {
             central.le32(crc); central.le32(size); central.le32(size)
             central.le16(UInt16(name.count)); central.le16(0); central.le16(0); central.le16(0); central.le16(0)
             central.le32(0); central.le32(start)
+            central.append(name)
             offset = start + 30 + UInt32(name.count) + size
         }
         let centralStart = UInt32(output.count)

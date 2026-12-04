@@ -417,6 +417,33 @@ final class ExperienceStore: ObservableObject {
         postcardDraft = journey; tab = .postcard
     }
 
+    @Published var postcardBatch: [RailJourney] = []
+    @Published var postcardBatchIndex = 0
+
+    /// 从多选行程进入批量明信片；逐张核对、收藏，不一次生成无法检查的图片。
+    func makePostcards(_ journeys: [RailJourney]) {
+        guard !journeys.isEmpty else { return }
+        postcardBatch = journeys
+        postcardBatchIndex = 0
+        postcardDraft = journeys[0]
+        tab = .postcard
+    }
+    func stepPostcardBatch(_ delta: Int) {
+        guard !postcardBatch.isEmpty else { return }
+        postcardBatchIndex = min(max(0, postcardBatchIndex + delta), postcardBatch.count - 1)
+        postcardDraft = postcardBatch[postcardBatchIndex]
+    }
+    func removeCurrentPostcardFromBatch() {
+        guard postcardBatch.indices.contains(postcardBatchIndex) else { return }
+        postcardBatch.remove(at: postcardBatchIndex)
+        guard !postcardBatch.isEmpty else { clearPostcardBatch(); return }
+        postcardBatchIndex = min(postcardBatchIndex, postcardBatch.count - 1)
+        postcardDraft = postcardBatch[postcardBatchIndex]
+    }
+    func clearPostcardBatch() {
+        postcardBatch = []; postcardBatchIndex = 0
+    }
+
     var mapCacheDirectory: URL {
         if CommandLine.arguments.contains("--ui-smoke"), let i = CommandLine.arguments.firstIndex(of: "--route-cache-directory"),
            CommandLine.arguments.count > i + 1 { return URL(fileURLWithPath: CommandLine.arguments[i + 1]) }
