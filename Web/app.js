@@ -413,6 +413,9 @@ function updateProviderForm() {
   $("gptTools").hidden=state.provider!=="gpt" || $("protocolSelect").value!=="responses";
   $("keyInput").value = state.keys[state.provider] || "";
   $("assistantStatus").textContent = profile.endpoint && profile.model ? `${profile.title} · 未连接` : "请填写地址与模型";
+  const summary = $("assistantConfigValue");
+  if (summary) summary.textContent = profile.endpoint && profile.model
+    ? `${profile.title} · ${profile.model}` : `${profile.title} · 未配置`;
   updateModelSuggestions();
 }
 
@@ -442,7 +445,7 @@ function endedJourneyToast() {
 }
 
 function setWorkspaceView(view) {
-  if (state.playbackVisible && view !== "route" && view !== "settings") { endedJourneyToast(); leaveJourney(); }
+  // 行程只由播放栏的 ×、Esc 或“全国”结束；切页时保留播放栏和当前位置。
   state.workspaceView = view;
   document.querySelectorAll(".workspace-tab").forEach(tab => tab.classList.toggle("selected", tab.dataset.view === view));
   document.querySelectorAll(".workspace-page").forEach(page => { page.hidden = page.dataset.page !== view; });
@@ -1903,7 +1906,11 @@ function setupPanels() {
   $("toggleAssistant").addEventListener("click", () => {
     if (AtlasPrefs.value.assistantPresentation==="window") { $("popoutAssistant").click();return;}
     $("assistantPanel").hidden = !$("assistantPanel").hidden;
-    if (!$("assistantPanel").hidden) $("infoPanel").hidden = true;
+    if (!$("assistantPanel").hidden) {
+      $("infoPanel").hidden = true;
+      // 还没有 Key 时直接展开服务配置，省得先找“服务配置”一行。
+      if (!$("keyInput").value) $("assistantConfig").open = true;
+    }
   });
   $("toggleInfo").addEventListener("click", () => {
     $("infoPanel").hidden = !$("infoPanel").hidden;

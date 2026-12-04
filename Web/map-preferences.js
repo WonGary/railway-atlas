@@ -426,7 +426,7 @@ const MapWindows = (() => {
     if (el instanceof HTMLDialogElement && !el.open) el.showModal();
     buttonFor(el)?.focus({preventScroll:true});
   }
-  function fold(el) {
+  function fold(el, quiet = false) {
     if (folded.has(el)) return;
     const name=el.dataset.windowName, chip=document.createElement("button");
     chip.type="button";chip.textContent=name;
@@ -443,6 +443,8 @@ const MapWindows = (() => {
     // Closing the native top layer releases its backdrop and focus trap; form values stay in the DOM.
     if (el instanceof HTMLDialogElement) el.close();
     updateShelf();
+    // 启动时收起默认项不抢焦点，避免打开页面就滚动到恢复架。
+    if (quiet) return;
     if ($("uiShelfItems").hidden) $("toggleShelf").focus({preventScroll:true});
     else {
       chip.focus({preventScroll:true});
@@ -515,6 +517,8 @@ const MapWindows = (() => {
       readout.className="map-coordinate-value";
       readout.append(lon," ",lat);el.append(readout);
       addFoldButton(el,"mapCoordinates","中心经纬度","coordinates");
+      // Fable P1：中心经纬度默认收起到恢复架，用时再点开。
+      fold(el, true);
       L.DomEvent.disableClickPropagation(el);
       map.whenReady(update);
       map.on("move",update);

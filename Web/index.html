@@ -592,13 +592,13 @@
         </div>
         <div class="header-actions">
           <button id="openAssistantHistory" class="icon-button" title="问答历史" aria-label="问答历史">↺</button>
-          <button id="assistantMode" class="icon-button" title="切换侧栏与浮窗" aria-label="切换侧栏与浮窗">◫</button>
-          <button id="popoutAssistant" class="icon-button" title="在独立窗口打开" aria-label="在独立窗口打开">↗</button>
           <button id="minimizeAssistant" class="collapse-button" data-fold type="button" aria-label="收起地图问答">−</button>
           <button id="closeAssistant" class="icon-button" title="关闭地图问答" aria-label="关闭地图问答">×</button>
         </div>
       </div>
-      <div class="assistant-config">
+      <details id="assistantConfig" class="assistant-config">
+        <summary>服务配置<span class="group-value" id="assistantConfigValue"></span></summary>
+        <div class="assistant-config-fields">
         <label>
           服务
           <select id="providerSelect">
@@ -658,7 +658,12 @@
           <label>输出上限（tokens）<input id="answerLimit" type="number" min="1" max="128000" value="3000"></label>
         </details>
         <p class="form-note">Key 只在当前页面内存中使用，不写入浏览器存储。朋友应填自己的 API Key。</p>
-      </div>
+        <div class="record-actions">
+          <button id="assistantMode" class="text-button" type="button" title="切换侧栏与浮窗">浮窗</button>
+          <button id="popoutAssistant" class="text-button" type="button" title="在独立窗口打开">独立窗口</button>
+        </div>
+        </div>
+      </details>
       <div id="conversation" class="conversation" aria-live="polite">
         <div class="empty-conversation">点选地图要素后，可以询问线路、站点或换乘。也可以选择不附带地图资料。</div>
       </div>

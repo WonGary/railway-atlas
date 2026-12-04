@@ -398,7 +398,13 @@ h2 { font-size: 16px; line-height: 1.3; margin-top: 4px; }
 .panel-header { padding: 16px; border-bottom: 1px solid var(--line); }
 .panel-content, .dialog-content { overflow: auto; padding: 16px; }
 .assistant-panel { width: min(410px, calc(100% - 28px)); min-height: 0; }
-.assistant-config { max-height: 44%; flex: 0 1 auto; overflow: auto; padding: 12px 16px; border-bottom: 1px solid var(--line); display: grid; gap: 9px; }
+.assistant-config { max-height: 44%; flex: 0 1 auto; overflow: auto; padding: 0 16px 12px; border-bottom: 1px solid var(--line); display: block; }
+.assistant-config > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; list-style: none; color: var(--ink); font-size: 13px; cursor: pointer; }
+.assistant-config > summary::-webkit-details-marker { display: none; }
+.assistant-config > summary::after { content: "›"; margin-left: 4px; color: var(--faint); font-size: 16px; transition: transform .15s ease; }
+.assistant-config[open] > summary::after { transform: rotate(90deg); }
+.assistant-config[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 9px; }
+.assistant-config-fields { display: grid; gap: 9px; }
 label { color: var(--muted); font-size: 11px; display: grid; gap: 5px; }
 input, select, textarea {
   width: 100%; color: var(--ink); background: rgba(255,255,255,.06); border: 1px solid var(--line);
@@ -519,7 +525,7 @@ tr:last-child td { border-bottom: 0; }
   #playbackSpeed { grid-area: speed; width: 52px; }
   #closePlayback { grid-area: close; justify-self: end; }
   .right-panel { top: 8px; right: 8px; bottom: 8px; width: min(410px, calc(100% - 16px)); }
-  .assistant-config { max-height: 46%; padding: 10px 12px; }
+  .assistant-config { max-height: 46%; padding: 0 12px 10px; }
   .conversation { padding: 12px; }
   .composer { padding: 10px 12px 12px; }
 }
@@ -870,3 +876,9 @@ input, select, textarea { font-size:var(--fs-input); padding:7px 9px; }
 .sub-group > summary::-webkit-details-marker { display:none; }
 .sub-group > summary::after { content:"›"; margin-left:4px; color:var(--faint); font-size:15px; transition:transform .15s ease; }
 .sub-group[open] > summary::after { transform:rotate(90deg); }
+
+/* Fable P1-3：手机上要素信息改为底部抽屉，高度不超过 46% */
+@media (max-width:520px) {
+  .right-panel.info-panel { top:auto; left:8px; right:8px; bottom:8px; width:auto; max-height:46%; height:auto; border-radius:12px; }
+  .app-shell:has(#playbackBar:not([hidden],[data-ui-folded])) > .info-panel { bottom:var(--playback-clearance,82px); max-height:40%; }
+}
