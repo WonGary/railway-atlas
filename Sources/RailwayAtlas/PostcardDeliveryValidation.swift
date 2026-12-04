@@ -172,21 +172,68 @@ enum PostcardDeliveryValidation {
         ticket.usage = .custom
         guard TicketText.maskedIdentityNumber(ticket.identityNumber, placeholder:"") == "RA991234567800**"
         else { throw DataError.invalid("票面证件号脱敏有误") }
+        var invoice = ticket
+        invoice.invoiceNumber = ""
+        invoice.invoiceDate = "2026-11-20"
+        invoice.buyerName = "个人"
+        invoice.buyerTaxID = ""
+        guard invoice.printedInvoiceNumber.count == 20, invoice.printedInvoiceNumber.allSatisfy(\.isNumber),
+              invoice.printedInvoiceDate == "2026年11月20日",
+              invoice.printedElectronicTicketNumber.count == 21,
+              invoice.printedElectronicTicketNumber.hasPrefix("E"),
+              let amounts = invoice.invoiceAmounts, amounts.net == "62.84", amounts.tax == "5.66"
+        else { throw DataError.invalid("电子发票号码、日期、税额或电子客票号生成有误") }
+        invoice.invoiceNumber = "25110100000000000001"
+        guard invoice.printedInvoiceNumber == "25110100000000000001" else {
+            throw DataError.invalid("手填 20 位发票号码被覆盖")
+        }
+        invoice.invoiceNumber = "123"
+        guard invoice.invoiceValidationMessage != nil else { throw DataError.invalid("短发票号码未提示") }
+        invoice.invoiceNumber = ""
+        let invoiceText = invoice.invoiceQRText(for: journey)
+        guard invoiceText.contains("发票号码：" + invoice.printedInvoiceNumber),
+              invoiceText.contains("开票日期：2026年11月20日"),
+              invoiceText.contains("电子客票号：E"),
+              invoiceText.contains("购买方名称：个人"),
+              invoiceText.contains("身份证件号：RA991234567800**"),
+              invoiceText.contains("票价：68.50"),
+              !invoiceText.contains(invoice.identityNumber),
+              invoiceText.hasSuffix("https://wongary.github.io/railway-atlas")
+        else { throw DataError.invalid("电子发票文字码字段有误") }
+        var through = ticket
+        through.selectKind(.through)
+        through.acceleration = "普客"; through.via = "沪昆"; through.finalStation = "昆明"; through.validity = "3"
+        guard through.throughLine1.contains("普客"), through.throughLine1.contains("经由 沪昆"),
+              through.throughLine1.contains("至 昆明站"), through.throughLine2 == "3日内到有效",
+              through.qrText(for: journey, receipt: false).contains("经由：沪昆") else {
+            throw DataError.invalid("通票加快等级、经由、终到站或有效期未印入")
+        }
+        var grouped = ticket
+        grouped.groupNumber = "A1"; grouped.purpose = "客快"; grouped.visa = "改签"
+        let groupedText = grouped.qrText(for: journey, receipt: true)
+        guard groupedText.contains("组号：A1"), groupedText.contains("事由：客快"), groupedText.contains("签证：改签") else {
+            throw DataError.invalid("组号、事由或签证未写入文字码")
+        }
         let text = ticket.qrText(for: journey, receipt:true)
         guard ["席位：03下铺","标记：学惠","下票号：45231000101015A000007","证件：RA991234567800**","票面用语：陇南出发，广元留念"].allSatisfy(text.contains),
               text.hasSuffix("https://wongary.github.io/railway-atlas"), !text.contains(ticket.identityNumber), !text.contains(journey.note)
         else { throw DataError.invalid("票面文字码有误") }
         try Data(text.utf8).write(to:directory.appendingPathComponent("ticket-text.txt"))
         try verifyPaperCatalog(journey:journey,directory:directory)
-        for style in [PostcardStyle.stockRed, .stockBlue, .stockReceipt] {
+        for style in [PostcardStyle.stockRed, .stockBlue, .stockReceipt, .voucherReplica] {
+            let sample = style == .voucherReplica ? invoice : ticket
             let renderer = ImageRenderer(content:TicketPostcardArt(style:style, journey:journey,
-                caption:"",legs:route.legs,stations:route.stations,ticket:ticket,
+                caption:"",legs:route.legs,stations:route.stations,ticket:sample,
                 shareCode:nil).environment(\.colorScheme,.light))
             renderer.scale = 2
             guard let source = renderer.cgImage, let crop = source.cropping(to:.init(x:(source.width-w)/2,y:0,width:w,height:h))
             else { throw DataError.invalid("参考票面渲染失败") }
             #if !targetEnvironment(simulator)
-            if style == .stockReceipt { try checkScan(crop, expected:text, label:"票面文字码") }
+            let scan: (() throws -> Void)? = style == .stockReceipt
+                ? { try checkScan(crop, expected:text, label:"票面文字码") }
+                : style == .voucherReplica
+                    ? { try checkScan(crop, expected:invoiceText, label:"电子发票文字码") }
+                    : nil
             #endif
             for format in PostcardOutput.allCases {
                 let data = try format.encode(crop)
@@ -194,6 +241,9 @@ enum PostcardDeliveryValidation {
                 let ext = format.type.preferredFilenameExtension ?? format.rawValue
                 try data.write(to:directory.appendingPathComponent("\(style.rawValue)-\(format.rawValue).\(ext)"))
             }
+            #if !targetEnvironment(simulator)
+            try scan?()
+            #endif
         }
         try Data(("PASS\n"+share.absoluteString+"\n").utf8).write(to:directory.appendingPathComponent("postcard-delivery.txt"))
     }

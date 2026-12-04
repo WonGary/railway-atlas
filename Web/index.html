@@ -19,7 +19,7 @@
 </head>
 <body>
   <header id="mapTopbar" class="topbar" data-ui-surface="topbar" data-window-name="顶部栏">
-    <div class="brand"><h1>铁道漫游</h1><span title="构建 5 · r21 · 车次字体 0.5.1" id="versionBadge">0.9.0</span></div>
+    <div class="brand"><h1>铁道漫游</h1><span title="构建 6 · r22 · 车次字体 0.5.1" id="versionBadge">0.9.0</span></div>
     <div class="top-actions">
       <button id="toggleWorkspace" class="text-button" aria-controls="workspacePanel" title="打开面板">面板</button>
       <button id="homeMap" class="text-button" title="返回全国视野">全国</button>
@@ -257,7 +257,7 @@
                     <option value="voucher">铁路报销凭证纪念版</option>
                     <option value="red-replica">红色电子客票纪念样张</option>
                     <option value="blue-replica">蓝色电子客票纪念样张</option>
-                    <option value="voucher-replica">电子报销联纪念样张</option>
+                    <option value="voucher-replica">电子发票（铁路电子客票）复刻样张</option>
                     <option value="stock-blue">蓝色磁介票 · 参考票面</option>
                     <option value="stock-red">红色纸票 · 参考票面</option>
                     <option value="night">夜行线路卡</option><option value="ink">黑白线路卡</option>
@@ -318,6 +318,7 @@
               <div class="group-tools"><button id="randomTicketIdentity" class="icon-text" type="button">随机乘车人和证件</button></div>
             </details>
             <details class="field-group" data-group="numbers"><summary>票号<span class="group-value" id="groupNumberValue"></span></summary>
+              <label>组号<input id="postcardGroupNo" type="text" maxlength="8" placeholder="可留空，1–4 位字母数字"></label>
               <div class="two-fields">
                 <label>上票号<input id="postcardTicketNo" type="text" value="R000000"></label>
                 <label>下票号<input id="postcardBottomNo" type="text" readonly></label>
@@ -354,6 +355,14 @@
                 </select></label>
                 <label id="postcardUsageCustomField" hidden>自定义用语<input id="postcardUsageOther" type="text" placeholder="可留空"></label>
               </div>
+              <div id="paperThroughFields" class="two-fields" hidden>
+                <label>加快等级<input id="postcardAcceleration" type="text" placeholder="如普客、特快"></label>
+                <label>经由<input id="postcardVia" type="text" placeholder="经由路线简写"></label>
+                <label>终到站<input id="postcardFinalStation" type="text" placeholder="终到站"></label>
+                <label>有效期<input id="postcardValidity" type="text" inputmode="numeric" placeholder="如 3"></label>
+              </div>
+              <label>事由<input id="postcardPurpose" type="text" placeholder="如客快，可留空"></label>
+              <label>签证<input id="postcardVisa" type="text" placeholder="始发改签、变更到站等注记"></label>
               <div class="two-fields">
                 <label>发车时间<input id="postcardDeparture" type="text" placeholder="09:00"></label>
                 <label>到达时间<input id="postcardArrival" type="text" placeholder="12:30"></label>
@@ -371,6 +380,22 @@
               <label class="toggle-row" id="paperStripeField" hidden><input id="paperStripe" type="checkbox">背面磁条</label>
               <label>自定义水印<input id="postcardWatermark" type="text" placeholder="留空不显示"></label>
               <label>寄语<textarea id="postcardCaption" rows="3">山川迢迢，来日方长。</textarea></label>
+            </details>
+            <details id="invoiceFields" class="field-group" hidden>
+              <summary>电子发票（铁路电子客票）</summary>
+              <p class="panel-note">版式按国家税务总局公告 2024 年第 8 号附件 1 的区域顺序。只做收藏样张，不是真实发票。</p>
+              <div class="two-fields">
+                <label>发票号码<input id="postcardInvoiceNo" type="text" inputmode="numeric" maxlength="20" placeholder="20 位，留空自动生成"></label>
+                <label>开票日期<input id="postcardInvoiceDate" type="date"></label>
+              </div>
+              <div class="two-fields">
+                <label>购买方名称<input id="postcardBuyer" type="text" placeholder="个人"></label>
+                <label>统一社会信用代码<input id="postcardBuyerTaxId" type="text" placeholder="可留空"></label>
+              </div>
+              <div class="two-fields">
+                <label>原发票号码<input id="postcardOriginalInvoiceNo" type="text" placeholder="红字发票才填"></label>
+                <label>提示信息<input id="postcardInvoiceNote" type="text" placeholder="留空使用样张声明"></label>
+              </div>
             </details>
             <details id="cardOutput" class="field-group">
               <summary>打印、壁纸与路线分享</summary>

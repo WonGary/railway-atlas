@@ -191,6 +191,8 @@
         input.disabled=saleMarks.includes(input.value) && !PaperTicket.travelKind(kind);
         input.parentElement.hidden=input.disabled;
       });
+      const through = element("paperThroughFields");
+      if (through) through.hidden = kind !== "通票";
     }
     updateKind(false);
     element("paperKind").onchange=()=>{updateKind(true);redraw();};
@@ -228,6 +230,11 @@
     });
     element("postcardTicketNo").addEventListener("input", syncNumbers);
     element("postcardTicketNo").addEventListener("change", syncNumbers);
+    for (const id of ["postcardGroupNo","postcardPurpose","postcardVisa","postcardAcceleration","postcardVia",
+      "postcardFinalStation","postcardValidity","postcardInvoiceNo","postcardInvoiceDate",
+      "postcardBuyer","postcardBuyerTaxId","postcardOriginalInvoiceNo","postcardInvoiceNote"]) {
+      element(id)?.addEventListener("input", redraw);
+    }
   }
 
   const PALETTES = {
@@ -529,6 +536,28 @@
     );
     const stops = journey?.stops?.map(stop => stop?.name).filter(Boolean) || [];
     const profile = options.usePassenger === false ? undefined : global.PaperVault?.forReceipt();
+    const groupNo = rawField("postcardGroupNo");
+    const purpose = rawField("postcardPurpose");
+    const visa = rawField("postcardVisa");
+    const acceleration = rawField("postcardAcceleration");
+    const via = rawField("postcardVia");
+    const finalStation = rawField("postcardFinalStation");
+    const validity = rawField("postcardValidity");
+    const invoiceInput = rawField("postcardInvoiceNo").replace(/\s+/g,"");
+    const invoiceDateRaw = rawField("postcardInvoiceDate") || date;
+    const invoiceNo = /^\d{20}$/.test(invoiceInput) ? invoiceInput :
+      (/^\d{4}$/.test(invoiceDateRaw.slice(0,4)) ? invoiceDateRaw.slice(2,4) : "25") +
+      (/^\d{5}$/.test(rawField("paperStationPrefix")) && rawField("paperStationPrefix")!=="00000" ? rawField("paperStationPrefix").slice(0,2) : "11") +
+      "1" + randomDigits(random(`发票|${invoiceInput}|${ticketNo}|${bottomNo}|${date}`),15);
+    const invoiceDateText = formatDate(invoiceDateRaw);
+    const electronicTicketNo = "E" + randomDigits(random(`电子客票|${invoiceNo}|${bottomNo}`),20);
+    const gross = Number(String(price).replace(/[^\d.]/g,""));
+    const invoiceNet = Number.isFinite(gross) ? (gross / 1.09).toFixed(2) : "";
+    const invoiceTax = Number.isFinite(gross) ? (gross - gross / 1.09).toFixed(2) : "";
+    const buyer = rawField("postcardBuyer","") || "个人";
+    const buyerTaxId = rawField("postcardBuyerTaxId");
+    const originalInvoiceNo = rawField("postcardOriginalInvoiceNo");
+    const invoiceNote = rawField("postcardInvoiceNote","") || "本样张仅作旅程收藏，不是铁路电子发票，不能用于报销。";
     return {
       from,
       to,
@@ -557,6 +586,23 @@
       notice,
       notice2,
       bottomNo,
+      groupNo,
+      purpose,
+      visa,
+      acceleration,
+      via,
+      finalStation,
+      validity,
+      invoiceNo,
+      invoiceDateText,
+      invoiceDateRaw,
+      electronicTicketNo,
+      invoiceNet,
+      invoiceTax,
+      buyer,
+      buyerTaxId,
+      originalInvoiceNo,
+      invoiceNote,
       watermark,
       caption,
       route: routeName(journey, { from, to }),
@@ -1209,116 +1255,113 @@
     });
   }
 
+  function dashedBox(ctx, x, y, width, height, colour, radius = 2, dash = [5, 3], lineWidth = 1) {
+    ctx.save();
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = lineWidth;
+    ctx.setLineDash(dash);
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, width, height, radius);
+    else ctx.rect(x, y, width, height);
+    ctx.stroke();
+    ctx.restore();
+  }
+  // 2024 年全面数字化电子发票（铁路电子客票）的复刻样张。
+  // 版式按国家税务总局公告 2024 年第 8 号附件 1 的区域顺序排：
+  // 发票号码／开票日期、车次发到站、日期席位、票价、旅客、原票、二维码、
+  // 电子客票号／标识信息／原发票号码、购买方、提示信息。
   function drawVoucherReplica(ctx, data, palette, route) {
-    replicaFrame(ctx, palette, "铁路电子报销凭证 · 纪念样张", {
-      titleFamily: SERIF,
-      titleSize: 17,
-      radius: 2,
-      borderWidth: 0.9
+    const ink = "#182325", teal = "#2f6f75";
+    const paper = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+    paper.addColorStop(0, "#e3f4f6");
+    paper.addColorStop(.55, "#d6eaec");
+    paper.addColorStop(1, "#c7e1e4");
+    ctx.fillStyle = paper;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    paperTexture(ctx, { accent: teal }, "fine");
+    ctx.save();
+    ctx.strokeStyle = "rgba(47,111,117,.62)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(8, 8, 624, 344, 3);
+    else ctx.rect(8, 8, 624, 344);
+    ctx.stroke();
+    ctx.restore();
+
+    text(ctx, "电子发票（铁路电子客票）", WIDTH / 2, 31, 20, {
+      family: SERIF, weight: 800, align: "center", colour: ink, maxWidth: 520
     });
-    watermark(ctx, data, palette, -0.1);
-    replicaTop(ctx, data, palette, {
-      ticketColour: palette.accent,
-      ticketSize: 14,
-      gateSize: 12
+    // 不复制真实发票监制章，只保留红色椭圆形样张印记。
+    ctx.save();
+    ctx.strokeStyle = "rgba(190,28,34,.66)";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.ellipse(WIDTH / 2, 45, 45, 18, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    text(ctx, "纪念样张", WIDTH / 2, 43, 6.5, { family: SANS, weight: 800, align: "center", colour: "rgba(190,28,34,.8)" });
+    text(ctx, "不具报销效力", WIDTH / 2, 51, 4.5, { family: SANS, align: "center", colour: "rgba(190,28,34,.8)" });
+
+    text(ctx, "发票号码：" + data.invoiceNo, 32, 65, 9.5, {
+      family: MONO, colour: ink, maxWidth: 330
     });
-    text(ctx, data.issuer, 28, 49, 10, {
-      family: SANS,
-      colour: palette.accent,
-      maxWidth: 240
+    text(ctx, "开票日期：" + data.invoiceDateText, 608, 65, 9.5, {
+      family: SANS, align: "right", colour: ink, maxWidth: 240
     });
-    text(ctx, data.mark, WIDTH - 28, 50, 11, {
-      family: SANS,
-      weight: 800,
-      align: "right",
-      colour: palette.accent,
-      maxWidth: 170
+
+    dashedBox(ctx, 34, 78, 468, 190, "rgba(47,111,117,.55)");
+    ctx.save();
+    ctx.fillStyle = "rgba(255,255,255,.18)";
+    ctx.fillRect(34, 78, 468, 190);
+    ctx.restore();
+
+    text(ctx, data.train || "车次", 44, 100, 18, { family: MONO, weight: 800, colour: ink, maxWidth: 62 });
+    text(ctx, "次", 98, 100, 8.5, { family: SANS, colour: ink });
+    text(ctx, `${data.fromTicket}站`, 118, 100, 16, { family: SERIF, weight: 800, colour: ink, maxWidth: 128 });
+    text(ctx, "→", 258, 99, 11, { family: SANS, colour: ink });
+    text(ctx, `${data.toTicket}站`, 278, 100, 16, { family: SERIF, weight: 800, colour: ink, maxWidth: 128 });
+
+    const dateLine = `${data.dateText}　${data.departure ? data.departure + " 开" : "时间未填"}　${data.seatClass || "席别"}　${data.car || "01"}车 ${data.seat || "01A"}号`;
+    text(ctx, dateLine, 44, 128, 10.5, { family: SANS, weight: 700, colour: ink, maxWidth: 440 });
+
+    const fareLine = `票价 ¥${data.price || "0.00"}` + (data.invoiceNet ? `　金额 ¥${data.invoiceNet}　税率 9%　税额 ¥${data.invoiceTax}` : "") + `　价税合计 ¥${data.price || "0.00"}`;
+    text(ctx, fareLine, 44, 152, 9.5, { family: MONO, weight: 700, colour: ink, maxWidth: 440 });
+
+    text(ctx, `乘车人：${data.passenger || "样张旅客"}　身份证件号：${data.idNoDisplay || "不填则不印"}`, 44, 177, 9.5, {
+      family: SANS, colour: ink, maxWidth: 440
     });
-    replicaStations(ctx, data, palette, {
-      top: 91,
-      stationSize: 30,
-      stationFamily: SANS,
-      latinSize: 12,
-      trainSize: 24
+
+    const through = paperKind() === "通票";
+    const original = data.originalInvoiceNo
+      ? `原发票号码：${data.originalInvoiceNo}`
+      : through && (data.via || data.finalStation)
+        ? [data.acceleration, data.via ? `经由 ${data.via}` : "", data.finalStation ? `至 ${data.finalStation}站` : "", data.validity ? `${data.validity}日内到有效` : ""].filter(Boolean).join("　")
+        : "原票信息：—";
+    text(ctx, original, 44, 200, 8.5, { family: SANS, colour: ink, maxWidth: 440 });
+
+    text(ctx, "电子客票号：" + data.electronicTicketNo, 40, 246, 7.2, { family: MONO, colour: ink, maxWidth: 210 });
+    text(ctx, "标识信息区：铁路电子客票", 254, 246, 7.2, { family: SANS, colour: ink, maxWidth: 130 });
+    text(ctx, "原发票号码：" + (data.originalInvoiceNo || "—"), 470, 246, 6.8, {
+      family: SANS, align: "right", colour: ink, maxWidth: 118
     });
-    text(ctx, data.dateText, 31, 143, 15, {
-      family: SANS,
-      weight: 700,
-      colour: palette.ink,
-      maxWidth: 190
+
+    const qr = ticketCode(invoiceText(data));
+    if (qr) JourneyKeepsakes.printQR(ctx, qr, 510, 116, 96);
+    else text(ctx, "文字过长", 554, 164, 7, { family: SANS, align: "center", colour: ink });
+
+    ctx.save();
+    ctx.fillStyle = "rgba(47,111,117,.16)";
+    ctx.fillRect(34, 272, 572, 24);
+    ctx.restore();
+    text(ctx, `购买方名称：${data.buyer || "个人"}`, 40, 288, 9, { family: SANS, colour: ink, maxWidth: 300 });
+    text(ctx, `统一社会信用代码：${data.buyerTaxId || "—"}`, 600, 288, 8.5, {
+      family: SANS, align: "right", colour: ink, maxWidth: 260
     });
-    text(ctx, data.departure ? `${data.departure} 开` : "开车时间　—", WIDTH / 2, 143, 14, {
-      family: MONO,
-      weight: 700,
-      align: "center",
-      colour: palette.ink,
-      maxWidth: 120
+
+    dashedBox(ctx, 34, 302, 572, 38, "rgba(47,111,117,.55)");
+    text(ctx, data.invoiceNote || "本样张仅作旅程收藏，不是铁路电子发票，不能用于报销。", 320, 324, 8.5, {
+      family: SANS, align: "center", colour: ink, maxWidth: 540
     });
-    text(ctx, data.arrival ? `${data.arrival} 到` : "到达时间　—", WIDTH - 31, 143, 14, {
-      family: MONO,
-      weight: 700,
-      align: "right",
-      colour: palette.ink,
-      maxWidth: 135
-    });
-    roundedRect(ctx, 27, 153, 586, 34, 1, null, `${palette.accent}8a`, 0.7);
-    text(ctx, `票价 ¥ ${data.price}`, 39, 175, 13, {
-      family: MONO,
-      weight: 800,
-      colour: palette.ink,
-      maxWidth: 118
-    });
-    text(ctx, data.seatClass, WIDTH / 2, 175, 13, {
-      family: SANS,
-      weight: 700,
-      align: "center",
-      colour: palette.ink,
-      maxWidth: 110
-    });
-    text(ctx, `${data.car}车 ${data.seat}号`, WIDTH - 39, 175, 13, {
-      family: SANS,
-      weight: 700,
-      align: "right",
-      colour: palette.ink,
-      maxWidth: 160
-    });
-    routeMap(ctx, route, [29, 197, 348, 91], palette, {
-      showStations: false,
-      weight: 2,
-      fitPadding: 0.16,
-      cityLimit: 5
-    });
-    text(ctx, "径路", 399, 212, 11, { family: SANS, colour: palette.accent });
-    text(ctx, data.route, 399, 230, 12, {
-      family: SERIF,
-      colour: palette.ink,
-      maxWidth: 205
-    });
-    text(ctx, "旅客", 399, 250, 11, { family: SANS, colour: palette.accent });
-    text(ctx, data.passenger, 439, 250, 13, {
-      family: SANS,
-      weight: 700,
-      colour: palette.ink,
-      maxWidth: 165
-    });
-    text(ctx, "证件", 399, 268, 11, { family: SANS, colour: palette.accent });
-    text(ctx, data.idNoDisplay, 439, 268, 10, {
-      family: MONO,
-      colour: palette.ink,
-      maxWidth: 165
-    });
-    text(ctx, data.notice, 29, 310, 11, {
-      family: SANS,
-      weight: 800,
-      colour: palette.accent,
-      maxWidth: 348
-    });
-    text(ctx, data.notice2, 29, 328, 10, {
-      family: SANS,
-      colour: palette.ink,
-      maxWidth: 348
-    });
-    replicaFooter(ctx, data, palette, { y: 347, noticeSize: 10 });
   }
 
   function drawPaperTicket(ctx, data, palette, route, stub = false) {
@@ -1456,23 +1499,40 @@
     const fields = [
       ["车次",data.train],["出发站",data.from],["到达站",data.to],["乘车日期",data.date],["发车时间",data.departure],
       ["席别",data.seatClass],["车厢",data.car],["席位",stock.seat],["票价",data.price],["标记",data.mark],
-      ["检票",data.gate],["上票号",stock.top],["下票号",stock.bottom],["乘车人",data.passenger],["证件",data.idNoDisplay],
+      ["检票",data.gate],["组号",stock.group],["上票号",stock.top],["下票号",stock.bottom],["乘车人",data.passenger],["证件",data.idNoDisplay],
       ["证件类型",stock.document],["发售处",stock.issuer],["出发站拼音",data.fromLatin === "ORIGIN" ? "" : data.fromLatin],
       ["到达站拼音",data.toLatin === "DESTINATION" ? "" : data.toLatin],["票种",stock.kind],
-      ["票面用语",stock.usage],["补充用语",stock.fifth && stock.sixth],["说明",stock.notice],["补充",stock.notice2]
+      ["票面用语",stock.usage],["补充用语",stock.fifth && stock.sixth],["事由",data.purpose],["签证",data.visa],
+      ["加快等级",data.acceleration],["经由",data.via],["终到站",data.finalStation],["有效期",data.validity],
+      ["说明",stock.notice],["补充",stock.notice2]
     ];
     return ["铁路图鉴 · 收藏样张", ...fields.filter(([,v]) => v).map(([k,v]) => k+"："+v.replace(/[\r\n]+/g," ")),
       "https://wongary.github.io/railway-atlas"].join("\n");
+  }
+  function invoiceText(data) {
+    return ["铁路图鉴 · 电子发票纪念样张",
+      "发票号码："+data.invoiceNo,"开票日期："+data.invoiceDateText,
+      "电子客票号："+data.electronicTicketNo,"购买方名称："+data.buyer,
+      "车次："+data.train+" "+data.from+"→"+data.to,
+      "乘车："+data.date+" "+data.departure+"开",
+      "席别："+data.seatClass+" "+data.car+"车"+data.seat,
+      "票价："+data.price,"乘车人："+data.passenger,
+      "身份证件号："+data.idNoDisplay,
+      "说明：纪念样张，不能用于报销",
+      "https://wongary.github.io/railway-atlas"].filter(line=>line && !line.endsWith("：")).join("\n");
   }
   function stockFields(data, receipt) {
     const kind=paperKind(), doc=data.profileDocument ?? rawField("paperDocument");
     const usage=rawField("postcardUsage")==="blank" ? "" : inputValue(["postcardUsage"]);
     const fifth=kind==="退票费凭证" || (kind==="乘车票" && usage!=="仅供报销使用");
+    const through=kind==="通票";
     return {
       top:rawField("postcardTicketNo",data.ticketNo),bottom:rawField("postcardBottomNo",data.bottomNo),
+      group:rawField("postcardGroupNo"),
       seat: !data.seat || /号$|铺$|包厢$|^无座$|^不对号入座$/.test(data.seat) ? data.seat : data.seat+"号",
       issuer:printedOffice(),kind,usage,
-      fifth:fifth?usage:"",sixth:fifth?(kind==="退票费凭证"?"仅供报销使用":""):usage,
+      fifth:through ? [data.acceleration,data.via?`经由 ${data.via}`:"",data.finalStation?`至 ${data.finalStation}站`:""].filter(Boolean).join("　") : (fifth?usage:""),
+      sixth:through ? (data.validity?`${data.validity}日内到有效`:"") : (fifth?(kind==="退票费凭证"?"仅供报销使用":""):usage),
       document: element("paperNamed")?.checked===false?"":(doc==="HZ"?"HZ"+rawField("paperRegion").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,3):doc==="JM"?"JM":""),
       notice:rawField("postcardNotice",defaults()[0]),notice2:rawField("postcardNotice2",defaults()[1])
     };
@@ -1532,7 +1592,10 @@
       ctx.lineTo(247,214);ctx.closePath();ctx.fill();ctx.restore();
     }
     const stock = stockFields(data, receipt);
-    row([{text:stock.top,role:"station"}],25,37,24,230,"left","#aa3543");
+    const topNumber = stock.group
+      ? [{text:stock.group,factor:.78,gap:.18},{text:stock.top,role:"station"}]
+      : [{text:stock.top,role:"station"}];
+    row(topNumber,25,37,stock.group?260:230,24,"left","#e00000");
     if(data.gate)row(/^检票/.test(data.gate)?data.gate:`检票：${data.gate}`,615,37,26,268,"right");
     station(data.fromTicket,data.fromLatin==="ORIGIN" ? "" : data.fromLatin,140);
     station(data.toTicket,data.toLatin==="DESTINATION" ? "" : data.toLatin,494);
@@ -1565,6 +1628,8 @@
     }
     row(data.seatClass,480,192,23,190,"center");
     row(stock.fifth,27,230,25,435);row(stock.sixth,27,259,25,435);
+    if(data.purpose) row("事由："+data.purpose,27,281,230,14);
+    if(data.visa) row("签证："+data.visa,266,281,254,14);
     row([{text:data.idNoDisplay,field:"identity"},{text:data.passenger,gap:data.idNoDisplay ? .8 : 0}],27,293,19,442);
     if(element("paperFrame")?.checked){ctx.save();ctx.strokeStyle=tint;ctx.setLineDash([4,3]);ctx.strokeRect(32,307,420,53);ctx.restore();}
     row(stock.notice,242,328,21,401,"center");row(stock.notice2,242,351,21,400,"center");
@@ -1613,6 +1678,9 @@
     ticketText(journey, receipt = true) {
       const data = resolveData(journey,{usePassenger:receipt});
       return ticketText(data,stockFields(data,receipt));
+    },
+    invoiceText(journey) {
+      return invoiceText(resolveData(journey,{usePassenger:true}));
     },
     styles: Object.keys(STYLE_ALIASES),
     palettes: PALETTES,

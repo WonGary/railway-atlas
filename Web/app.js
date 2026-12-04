@@ -3315,6 +3315,8 @@ function drawPostcard() {
   const style = $("postcardStyle").value;
   $("postcardUsageFields").hidden = $("paperFormatFields").hidden = !style.startsWith("stock-");
   $("paperHistory").hidden = !style.startsWith("stock-");
+  $("invoiceFields").hidden = style !== "voucher-replica";
+  $("paperThroughFields").hidden = $("paperKind").value !== "通票";
   $("postcardUsageCustomField").hidden = $("postcardUsage").value !== "__other";
   $("paperRegionField").hidden = !$("paperNamed").checked || $("paperDocument").value!=="HZ";
   $("postcardPassenger").disabled=$("postcardIdNo").disabled=$("paperDocument").disabled=!$("paperNamed").checked;

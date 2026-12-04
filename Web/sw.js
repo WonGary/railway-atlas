@@ -1,5 +1,5 @@
 const VERSION = "0.9.0";
-const SHELL = `railway-atlas-web-${VERSION}-5-r21`;
+const SHELL = `railway-atlas-web-${VERSION}-6-r22`;
 // Retain immutable track, station and timetable chunks. City projections are versioned below.
 const DETAILS = "railway-atlas-detail-0.7.0";
 const base = self.registration.scope;

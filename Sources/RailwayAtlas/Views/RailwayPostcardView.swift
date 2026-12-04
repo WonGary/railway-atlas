@@ -32,7 +32,7 @@ enum PostcardStyle: String, CaseIterable, Identifiable {
         case .inkMap: "黑白线路卡"
         case .redReplica: "国铁红票复刻样张"
         case .blueReplica: "国铁蓝票复刻样张"
-        case .voucherReplica: "电子报销凭证复刻样张"
+        case .voucherReplica: "电子发票（铁路电子客票）复刻样张"
         case .stockRed: "红色纸票 · 参考票面"
         case .stockBlue: "蓝色磁介票 · 参考票面"
         case .stockReceipt: "历史纸质报销凭证 · 蓝票收藏版"
@@ -119,6 +119,24 @@ struct RailwayPostcardTicket: Equatable, Sendable {
         if !options.contains(seatNumber) { seatNumber = options[0] }
     }
     var ticketNumber = "R000000"
+    /// 2015 版纸票左上角偶见的组号，1–4 位字母数字，留空不印。
+    var groupNumber = ""
+    /// 补票事由等短注记（如「客快」），只随文字码和编辑表单保留。
+    var purpose = ""
+    /// 始发改签、变更到站等签证注记。
+    var visa = ""
+    /// 通票的四项附加信息；票种为通票时替代第五、六行。
+    var acceleration = ""
+    var via = ""
+    var finalStation = ""
+    var validity = ""
+    /// 2024 年全面数字化电子发票（铁路电子客票）的票面信息。
+    var invoiceNumber = ""
+    var invoiceDate = ""
+    var buyerName = "个人"
+    var buyerTaxID = ""
+    var originalInvoiceNumber = ""
+    var invoiceNote = ""
     var passengerName = ""
     var identityNumber = ""
     var fare = ""
@@ -282,6 +300,74 @@ struct RailwayPostcardTicket: Equatable, Sendable {
 
     var serialNumber: String {
         linksNumbers ? generatedSerial : manualSerial
+    }
+
+    /// Deterministic digit string for sample invoice numbers. Same draft, same digits.
+    static func stableDigits(_ seed: String, count: Int) -> String {
+        var value: UInt64 = 14_695_981_039_346_656_037
+        for byte in seed.utf8 {
+            value ^= UInt64(byte)
+            value = value &* 1_099_511_628_211
+        }
+        var digits = ""
+        while digits.count < count {
+            value = value &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            digits.append(String(value % 10))
+        }
+        return String(digits.prefix(count))
+    }
+
+    /// 2026-11-26 → 2026年11月26日；无法解析时原样返回。
+    static func chineseDate(_ raw: String) -> String {
+        let value = raw.trimmingCharacters(in: .whitespaces)
+        let parts = value.split(separator: "-")
+        guard parts.count == 3, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }) else { return value }
+        return "\(parts[0])年\(parts[1])月\(parts[2])日"
+    }
+
+    var invoiceValidationMessage: String? {
+        let value = invoiceNumber.trimmingCharacters(in: .whitespaces)
+        guard !value.isEmpty else { return nil }
+        return Self.numericCode(value, length: 20) ? nil : "发票号码应为 20 位数字"
+    }
+
+    var printedInvoiceDate: String {
+        Self.chineseDate(invoiceDate.isEmpty ? date : invoiceDate)
+    }
+
+    /// 20 位：年度后两位＋行政区划两位＋开具渠道一位＋15 位顺序码。
+    var printedInvoiceNumber: String {
+        let entered = invoiceNumber.trimmingCharacters(in: .whitespaces)
+        if Self.numericCode(entered, length: 20) { return entered }
+        let raw = invoiceDate.isEmpty ? date : invoiceDate
+        let year = raw.count >= 4 && raw.prefix(4).allSatisfy(\.isNumber) ? String(raw.prefix(4).suffix(2)) : "25"
+        let region = Self.numericCode(printStationCode, length: 5) && printStationCode != "00000" ? String(printStationCode.prefix(2)) : "11"
+        let sequence = Self.stableDigits("发票|\(serialNumber)|\(ticketNumber)|\(raw)|\(fare)", count: 15)
+        return year + region + "1" + sequence
+    }
+
+    var printedElectronicTicketNumber: String {
+        "E" + Self.stableDigits("电子客票|\(printedInvoiceNumber)|\(serialNumber)", count: 20)
+    }
+
+    /// 铁路旅客运输适用 9% 税率；票价为含税价，拆出金额和税额供票面参考。
+    var invoiceAmounts: (net: String, tax: String)? {
+        let raw = fare.trimmingCharacters(in: .whitespaces)
+        guard let gross = Double(raw), gross >= 0 else { return nil }
+        let net = gross / 1.09
+        return (String(format: "%.2f", net), String(format: "%.2f", gross - net))
+    }
+
+    /// 通票用加快等级、经由、终到站和有效期替代普通票的第五、六行。
+    var throughLine1: String {
+        guard kind == .through else { return fifth }
+        return [acceleration, via.isEmpty ? "" : "经由 \(via)",
+                finalStation.isEmpty ? "" : "至 \(finalStation)站"]
+            .filter { !$0.isEmpty }.joined(separator: "　")
+    }
+    var throughLine2: String {
+        guard kind == .through else { return sixth }
+        return validity.isEmpty ? "" : "\(validity)日内到有效"
     }
 
     mutating func linkNumbers(_ linked: Bool) {
@@ -936,7 +1022,8 @@ struct RailwayPostcardView: View {
             PostcardIdentityRow(enabled: $useLocalPassenger, profile: localPassenger, notice: passengerNotice,
                                 overridden: !ticket.passengerName.isEmpty || !ticket.identityNumber.isEmpty,
                                 named: ticket.named)
-            PostcardTicketEditor(ticket: $ticket, origin: journey.from, showUsage: style.usesTicketStock, redStock: style == .stockRed)
+            PostcardTicketEditor(ticket: $ticket, origin: journey.from, showUsage: style.usesTicketStock,
+                                 redStock: style == .stockRed, showInvoice: style == .voucherReplica)
             TimetableLibraryPanel(library: model.library, select: { model.postcardDraft = $0.draftJourney }, expanded: false)
             if style.usesTicketStock {
                 DisclosureGroup("关于历史纸票") {
@@ -1041,6 +1128,7 @@ struct PostcardTicketEditor: View {
     let origin: String
     let showUsage: Bool
     let redStock: Bool
+    let showInvoice: Bool
     @State private var seatSearch = ""
 
     private func choices(_ title: String, values: [String], field: Binding<String>, apply: ((String) -> Void)? = nil) -> some View {
@@ -1082,6 +1170,10 @@ struct PostcardTicketEditor: View {
     private var textSummary: String {
         let usage = ticket.usageText
         return [showUsage ? ticket.kind.rawValue : "", usage, ticket.back ? "背面" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+    private var invoiceSummary: String {
+        let buyer = ticket.buyerName.trimmingCharacters(in: .whitespaces)
+        return [ticket.printedInvoiceDate, buyer.isEmpty ? "个人" : buyer].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     var body: some View {
@@ -1140,6 +1232,7 @@ struct PostcardTicketEditor: View {
 
             FieldGroup("票号", summary: numberSummary) {
                 Grid(alignment: .leading, horizontalSpacing: AtlasMetrics.m, verticalSpacing: AtlasMetrics.s) {
+                    row("组号") { TextField("可留空，1–4 位字母数字", text: $ticket.groupNumber) }
                     row("上票号") { TextField("R000000", text: $ticket.ticketNumber) }
                     row("下票号") {
                         if ticket.linksNumbers {
@@ -1243,6 +1336,14 @@ struct PostcardTicketEditor: View {
                     row("出发拼音") { TextField("Beijing", text: $ticket.originLatin) }
                     row("到达拼音") { TextField("Shanghai", text: $ticket.destinationLatin) }
                     row("径路") { TextField("出发站 → 到达站", text: $ticket.route) }
+                    row("事由") { TextField("如客快，可留空", text: $ticket.purpose) }
+                    row("签证") { TextField("始发改签、变更到站等注记", text: $ticket.visa) }
+                    if ticket.kind == .through {
+                        row("加快等级") { TextField("如普客、特快", text: $ticket.acceleration) }
+                        row("经由") { TextField("经由路线简写", text: $ticket.via) }
+                        row("终到站") { TextField("终到站", text: $ticket.finalStation) }
+                        row("有效期") { TextField("如 3", text: $ticket.validity) }
+                    }
                     row("提示") { TextField("第一行说明", text: $ticket.notice) }
                     row("") { TextField("第二行说明", text: $ticket.secondNotice) }
                 }
@@ -1259,6 +1360,24 @@ struct PostcardTicketEditor: View {
                         TextField("背面须知（留空采用预设）", text: $ticket.backText, axis: .vertical)
                         if redStock { Toggle("背面磁条", isOn: $ticket.stripe) }
                     }
+                }
+            }
+
+            if showInvoice {
+                FieldGroup("电子发票", summary: invoiceSummary) {
+                    Grid(alignment: .leading, horizontalSpacing: AtlasMetrics.m, verticalSpacing: AtlasMetrics.s) {
+                        row("发票号码") { TextField("20 位数字，留空自动生成", text: $ticket.invoiceNumber) }
+                        row("开票日期") { TextField("YYYY-MM-DD，留空用乘车日期", text: $ticket.invoiceDate) }
+                        row("购买方") { TextField("个人", text: $ticket.buyerName) }
+                        row("信用代码") { TextField("统一社会信用代码，可留空", text: $ticket.buyerTaxID) }
+                        row("原发票号码") { TextField("红字发票才填", text: $ticket.originalInvoiceNumber) }
+                        row("提示") { TextField("留空使用样张声明", text: $ticket.invoiceNote) }
+                    }
+                    if let message = ticket.invoiceValidationMessage {
+                        Text(message).foregroundStyle(.red)
+                    }
+                    Text("发票号码 20 位：年度后两位＋行政区划两位＋开具渠道一位＋15 位顺序码。电子客票号和顺序码由票号稳定生成，只用于收藏样张。")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
@@ -1526,124 +1645,167 @@ struct TicketPostcardArt: View {
     }
 
     private var reimbursementVoucher: some View {
-        ZStack {
+        let teal = Color(red: 0.20, green: 0.46, blue: 0.49)
+        let ink = Color(red: 0.10, green: 0.14, blue: 0.15)
+        let sealRed = Color(red: 0.76, green: 0.10, blue: 0.12)
+        let amounts = ticket.invoiceAmounts
+        let note = ticket.invoiceNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hint = note.isEmpty ? "本样张仅作旅程收藏，不是铁路电子发票，不能用于报销。" : note
+        let original = ticket.originalInvoiceNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+        let buyer = ticket.buyerName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let taxID = ticket.buyerTaxID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let from = ticketInvoiceStation(journey.from, placeholder: "出发站")
+        let to = ticketInvoiceStation(journey.to, placeholder: "到达站")
+        let originalLine = !original.isEmpty
+            ? "原发票号码：\(original)"
+            : ticket.kind == .through && !(ticket.via.isEmpty && ticket.finalStation.isEmpty)
+                ? [ticket.throughLine1, ticket.throughLine2].filter { !$0.isEmpty }.joined(separator: "　")
+                : "原票信息：—"
+        return ZStack(alignment: .topLeading) {
             LinearGradient(
-                colors: [
-                    Color(red: 0.88, green: 0.97, blue: 0.98),
-                    Color(red: 0.72, green: 0.91, blue: 0.93)
-                ],
+                colors: [Color(red: 0.88, green: 0.96, blue: 0.97), Color(red: 0.80, green: 0.91, blue: 0.93)],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
-            TicketPaperTexture(color: Color(red: 0.1, green: 0.48, blue: 0.55))
+            TicketPaperTexture(color: teal)
+            RoundedRectangle(cornerRadius: 3)
+                .stroke(teal.opacity(0.62), lineWidth: 1.1)
+                .frame(width: 740, height: 420)
+                .position(x: 380, y: 220)
 
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(TicketText.displayed(ticket.ticketNumber, placeholder: "A000000"))
-                        .font(TicketTypography.digits(22))
-                        .foregroundStyle(.red)
-                    Spacer()
-                    Text("铁路电子客票")
-                        .font(TicketTypography.chinese(.voucherReplica, size: 24))
-                        .foregroundStyle(.black)
-                    Spacer()
-                    Text("票面：\(TicketText.displayed(ticket.checkNumber, placeholder: "样张"))")
-                        .font(TicketTypography.digits(15))
-                        .foregroundStyle(.black)
-                }
+            invoiceSampleSeal(sealRed)
+                .position(x: 380, y: 55)
+            Text("电子发票（铁路电子客票）")
+                .font(TicketTypography.chinese(.voucherReplica, size: 25))
+                .foregroundStyle(ink)
+                .position(x: 380, y: 34)
 
-                HStack(alignment: .bottom, spacing: 14) {
-                    voucherStation(journey.from, latin: ticket.originLatin)
-                    VStack(spacing: 1) {
-                        Text(TicketText.displayed(journey.train, placeholder: "车次"))
-                            .font(TicketTypography.digits(30))
-                            .underline()
-                        Text("次")
-                            .font(TicketTypography.chinese(.blue, size: 13))
-                    }
-                    .frame(width: 116)
-                    voucherStation(journey.to, latin: ticket.destinationLatin)
-                }
-                .padding(.top, 7)
+            invoiceInk("发票号码：" + ticket.printedInvoiceNumber, 44, 78, 340, 13, colour: ink, mono: true)
+            invoiceInk("开票日期：" + ticket.printedInvoiceDate, 462, 78, 252, 13, colour: ink, align: .trailing)
 
-                HStack(alignment: .firstTextBaseline, spacing: 20) {
-                    Text(TicketText.displayed(ticket.date, placeholder: "日期待填"))
-                    Text(TicketText.displayed(ticket.departureTime, placeholder: "时间待填") + " 开")
-                    Spacer()
-                    Text("¥\(TicketText.displayed(ticket.fare, placeholder: "0.00"))")
-                }
-                .font(TicketTypography.digits(20))
-                .padding(.top, 9)
+            RoundedRectangle(cornerRadius: 2)
+                .stroke(teal.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [5, 3]))
+                .frame(width: 556, height: 228)
+                .position(x: 324, y: 214)
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(Color.white.opacity(0.16))
+                .frame(width: 556, height: 228)
+                .position(x: 324, y: 214)
 
-                HStack(alignment: .firstTextBaseline, spacing: 18) {
-                    Text(TicketText.displayed(ticket.ticketMark, placeholder: "成人"))
-                    Text(TicketText.displayed(ticket.seatClass, placeholder: "二等座"))
-                    Text("\(TicketText.displayed(ticket.coachNumber, placeholder: "01"))车")
-                    Text(TicketText.displayed(ticket.seatNumber, placeholder: "01A号"))
-                    Spacer()
-                }
-                .font(TicketTypography.chinese(.blue, size: 17))
-                .padding(.top, 4)
-
-                HStack(alignment: .top, spacing: 15) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(TicketText.displayed(ticket.notice, placeholder: "仅供收藏使用"))
-                            .font(TicketTypography.chinese(.red, size: 20))
-                            .foregroundStyle(.black)
-                        Text([ticket.maskedID,ticket.shownPassenger].filter { !$0.isEmpty }.joined(separator:"　"))
-                            .font(TicketTypography.digits(14))
-                            .lineLimit(1)
-                        Text("实际乘车区间　\(TicketText.displayed(ticket.route, placeholder: "出发站 → 到达站"))")
-                            .font(TicketTypography.chinese(.blue, size: 14))
-                            .lineLimit(2)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    DecorativeTicketCode(tint: Color(red: 0.03, green: 0.22, blue: 0.25))
-                        .frame(width: 78, height: 78)
-                }
-                .padding(.top, 10)
-
-                HStack {
-                    Spacer()
-                    Text(TicketText.displayed(ticket.serialNumber, placeholder: "ATLAS-SAMPLE"))
-                        .font(TicketTypography.digits(11))
-                }
-                .font(TicketTypography.chinese(.voucherReplica, size: 13))
-                .padding(.top, 8)
-
-                if let legs {
-                    routeMap(
-                        legs,
-                        ink: Color(red: 0.04, green: 0.28, blue: 0.31),
-                        paper: Color(red: 0.88, green: 0.97, blue: 0.98)
-                    )
-                    .frame(height: 48)
-                    .padding(.top, 2)
-                }
+            HStack(spacing: 7) {
+                Text(TicketText.displayed(journey.train, placeholder: "车次"))
+                    .font(TicketTypography.digits(23))
+                Text("次").font(TicketTypography.chinese(.blue, size: 11))
+                Text(from)
+                    .font(TicketTypography.chinese(.voucherReplica, size: 21))
+                    .lineLimit(1).minimumScaleFactor(0.55)
+                Text("→").font(TicketTypography.chinese(.blue, size: 14))
+                Text(to)
+                    .font(TicketTypography.chinese(.voucherReplica, size: 21))
+                    .lineLimit(1).minimumScaleFactor(0.55)
             }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 19)
+            .frame(width: 548, height: 34, alignment: .leading)
+            .position(x: 320, y: 122)
+
+            HStack(spacing: 14) {
+                Text(TicketText.displayed(ticket.date.isEmpty ? journey.date : ticket.date, placeholder: "乘车日期"))
+                Text(TicketText.displayed(ticket.departureTime.isEmpty ? journey.departure : ticket.departureTime, placeholder: "时间") + " 开")
+                Text(TicketText.displayed(ticket.seatClass, placeholder: "席别"))
+                Text("\(TicketText.displayed(ticket.coachNumber, placeholder: "01"))车 \(TicketText.displayed(ticket.seatLabel, placeholder: "01A号"))")
+                Spacer(minLength: 0)
+            }
+            .font(TicketTypography.chinese(.blue, size: 14))
+            .frame(width: 548, height: 26, alignment: .leading)
+            .position(x: 320, y: 162)
+
+            HStack(spacing: 16) {
+                Text("票价 ¥" + TicketText.displayed(ticket.fare, placeholder: "0.00"))
+                if let amounts {
+                    Text("金额 ¥" + amounts.net)
+                    Text("税率 9%")
+                    Text("税额 ¥" + amounts.tax)
+                }
+                Text("价税合计 ¥" + TicketText.displayed(ticket.fare, placeholder: "0.00"))
+                Spacer(minLength: 0)
+            }
+            .font(TicketTypography.digits(12.5))
+            .frame(width: 548, height: 24, alignment: .leading)
+            .position(x: 320, y: 196)
+
+            HStack(spacing: 18) {
+                Text("乘车人：" + TicketText.displayed(ticket.shownPassenger, placeholder: "样张旅客"))
+                Text("身份证件号：" + TicketText.displayed(ticket.maskedID, placeholder: "不填则不印"))
+                Spacer(minLength: 0)
+            }
+            .font(TicketTypography.chinese(.blue, size: 12.5))
+            .frame(width: 548, height: 24, alignment: .leading)
+            .position(x: 320, y: 230)
+
+            Text(originalLine)
+                .font(TicketTypography.chinese(.blue, size: 11.5))
+                .foregroundStyle(ink.opacity(0.86))
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .frame(width: 548, height: 22, alignment: .leading)
+                .position(x: 320, y: 262)
+
+            invoiceInk("电子客票号：" + ticket.printedElectronicTicketNumber, 48, 304, 242, 9.5, colour: ink, mono: true)
+            invoiceInk("标识信息区：铁路电子客票", 300, 304, 152, 9.5, colour: ink)
+            invoiceInk("原发票号码：" + (original.isEmpty ? "—" : original), 462, 304, 136, 9, colour: ink, align: .trailing)
+
+            if let code = PostcardRouteShare.ticketCode(ticket.invoiceQRText(for: journey)) {
+                Image(decorative: code, scale: 1).interpolation(.none).resizable()
+                    .frame(width: 110, height: 110)
+                    .position(x: 662, y: 197)
+            } else {
+                invoiceInk("文字过长，无法编码", 612, 197, 98, 9, colour: sealRed, align: .center)
+            }
+
+            Rectangle().fill(teal.opacity(0.16)).frame(width: 740, height: 30).position(x: 380, y: 351)
+            invoiceInk("购买方名称：" + (buyer.isEmpty ? "个人" : buyer), 46, 351, 360, 12, colour: ink)
+            invoiceInk("统一社会信用代码：" + (taxID.isEmpty ? "—" : taxID), 412, 351, 302, 12, colour: ink, align: .trailing)
+
+            RoundedRectangle(cornerRadius: 2)
+                .stroke(teal.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [5, 3]))
+                .frame(width: 668, height: 46)
+                .position(x: 380, y: 398)
+            Text(hint)
+                .font(TicketTypography.chinese(.blue, size: 11))
+                .foregroundStyle(ink.opacity(0.82))
+                .lineLimit(2).minimumScaleFactor(0.7)
+                .multilineTextAlignment(.center)
+                .frame(width: 640, height: 40)
+                .position(x: 380, y: 398)
         }
-        .overlay(
-            RoundedRectangle(cornerRadius: 4)
-                .stroke(Color(red: 0.05, green: 0.42, blue: 0.46).opacity(0.72), lineWidth: 1.2)
-        )
-        .foregroundStyle(.black)
+        .foregroundStyle(ink)
     }
 
-    private func voucherStation(_ value: String, latin: String) -> some View {
-        VStack(spacing: 0) {
-            Text(TicketText.displayed(value, placeholder: "车站"))
-                .font(TicketTypography.chinese(.voucherReplica, size: 35))
-                .lineLimit(1)
-                .minimumScaleFactor(0.42)
-            Text(TicketText.displayed(latin, placeholder: "Station"))
-                .font(TicketTypography.latin(12))
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
+    private func ticketInvoiceStation(_ value: String, placeholder: String) -> String {
+        let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return placeholder }
+        return name.hasSuffix("站") ? name : name + "站"
+    }
+
+    private func invoiceSampleSeal(_ colour: Color) -> some View {
+        ZStack {
+            Ellipse().stroke(colour.opacity(0.70), lineWidth: 1.4).frame(width: 92, height: 42)
+            VStack(spacing: 0) {
+                Text("纪念样张").font(.system(size: 9, weight: .bold)).tracking(2)
+                Text("不具报销效力").font(.system(size: 5.5)).tracking(1)
+            }.foregroundStyle(colour.opacity(0.78))
         }
-        .frame(maxWidth: .infinity)
+        .accessibilityLabel("纪念样张印章")
+    }
+
+    private func invoiceInk(
+        _ text: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ size: CGFloat,
+        colour: Color, align: Alignment = .leading, mono: Bool = false
+    ) -> some View {
+        Text(text)
+            .font(mono ? TicketTypography.digits(size) : TicketTypography.chinese(.blue, size: size))
+            .foregroundStyle(colour)
+            .lineLimit(1).minimumScaleFactor(0.5)
+            .frame(width: width, height: size * 1.5, alignment: align)
+            .position(x: x + width / 2, y: y)
     }
 
     private var keepsakeTicket: some View {

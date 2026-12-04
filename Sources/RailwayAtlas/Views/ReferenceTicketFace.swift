@@ -7,10 +7,11 @@ extension RailwayPostcardTicket {
             ("车次", journey.train), ("出发站", journey.from), ("到达站", journey.to),
             ("乘车日期", date.isEmpty ? journey.date : date), ("发车时间", departureTime.isEmpty ? journey.departure : departureTime),
             ("席别", seatClass), ("车厢", coachNumber), ("席位", seatLabel), ("票价", fare),
-            ("标记", ticketMark), ("检票", checkNumber), ("上票号", ticketNumber), ("下票号", serialNumber),
+            ("标记", ticketMark), ("检票", checkNumber), ("组号", groupNumber), ("上票号", ticketNumber), ("下票号", serialNumber),
             ("乘车人", shownPassenger), ("证件", maskedID), ("证件类型", documentLabel),
             ("发售处", printedIssuer), ("出发站拼音", originLatin), ("到达站拼音", destinationLatin),
             ("票种",kind.rawValue), ("票面用语", usageText), ("补充用语", fifth.isEmpty ? "" : sixth),
+            ("事由", purpose), ("签证", visa), ("加快等级", acceleration), ("经由", via), ("终到站", finalStation), ("有效期", validity),
             ("说明", notice), ("补充", secondNotice)
         ]
         let rows = fields.compactMap { key, raw -> String? in
@@ -18,6 +19,30 @@ extension RailwayPostcardTicket {
             return value.isEmpty ? nil : "\(key)：\(value)"
         }
         return (["铁路图鉴 · 收藏样张"] + rows + ["https://wongary.github.io/railway-atlas"]).joined(separator:"\n")
+    }
+
+    /// 2024 年电子发票（铁路电子客票）复刻样张的二维码文字。
+    /// 只放查验所需的少量字段，保证 110 点见方的二维码仍能读回；
+    /// 不含完整证件号，也不冒充真实发票查验数据。
+    func invoiceQRText(for journey: RailJourney) -> String {
+        let date = invoiceDate.isEmpty ? (self.date.isEmpty ? journey.date : self.date) : invoiceDate
+        let time = departureTime.isEmpty ? journey.departure : departureTime
+        let rows = [
+            "铁路图鉴 · 电子发票纪念样张",
+            "发票号码：\(printedInvoiceNumber)",
+            "开票日期：\(printedInvoiceDate)",
+            "电子客票号：\(printedElectronicTicketNumber)",
+            "购买方名称：\(buyerName)",
+            "车次：\(journey.train) \(journey.from)→\(journey.to)",
+            "乘车：\(date) \(time)开",
+            "席别：\(seatClass) \(coachNumber)车\(seatLabel)",
+            "票价：\(fare)",
+            "乘车人：\(shownPassenger)",
+            "身份证件号：\(maskedID)",
+            "说明：纪念样张，不能用于报销",
+            "https://wongary.github.io/railway-atlas"
+        ]
+        return rows.filter { !$0.hasSuffix("：") }.joined(separator:"\n")
     }
 }
 
@@ -128,7 +153,11 @@ struct ReferenceTicketFace: View {
                     context.fill(windows,with:.color(tint.opacity(0.20)))
                 }.accessibilityHidden(true)
             }
-            label(ticket.ticketNumber,25,37,230,24,.leading,Color(red:0.66,green:0.19,blue:0.23),role:"station")
+            let stockNumber: [PaperSpan] = ticket.groupNumber.isEmpty
+                ? [PaperSpan(ticket.ticketNumber,role:"station")]
+                : [PaperSpan(ticket.groupNumber,role:"station",factor:0.82,gap:0.18), PaperSpan(ticket.ticketNumber,role:"station")]
+            label(stockNumber,25,37,230,ticket.groupNumber.isEmpty ? 24 : 21,.leading,
+                  Color(red:0.86,green:0.06,blue:0.10))
             if !ticket.checkNumber.isEmpty {
                 label(ticket.checkNumber.hasPrefix("检票") ? ticket.checkNumber : "检票：\(ticket.checkNumber)",347,37,268,26,.trailing)
             }
@@ -153,8 +182,10 @@ struct ReferenceTicketFace: View {
                 }.foregroundStyle(ink).frame(width:158).position(x:310,y:182)
             }
             label(ticket.seatClass,380,192,202,23,.center)
-            label(ticket.fifth,27,230,435,25)
-            label(ticket.sixth,27,259,435,25)
+            label(ticket.throughLine1,27,230,435,25)
+            label(ticket.throughLine2,27,259,435,25)
+            if !ticket.purpose.isEmpty { label("事由：" + ticket.purpose,27,281,230,13) }
+            if !ticket.visa.isEmpty { label("签证：" + ticket.visa,266,281,254,13) }
             label([PaperSpan(ticket.maskedID,field:"identity"),PaperSpan(ticket.shownPassenger,gap:ticket.maskedID.isEmpty ? 0 : 0.8)],27,293,442,19)
             if ticket.framed { Rectangle().stroke(tint,style:.init(lineWidth:1,dash:[4,3])).frame(width:420,height:52).position(x:242,y:333) }
             label(ticket.notice,41.5,328,401,21,.center)
