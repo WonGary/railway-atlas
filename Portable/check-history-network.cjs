@@ -57,10 +57,15 @@ function dataChecks() {
   console.log(`history data: ${verified} source ways, ${vertices} original vertices, 6 regions verified`);
 }
 
-async function withBrowser(run) {
+async function withBrowser(run, fixtures = {}) {
   const {chromium, devices} = require("playwright-core");
   const server = http.createServer((req, res) => {
     const pathname = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
+    if (Object.hasOwn(fixtures, pathname)) {
+      const {contentType, body} = fixtures[pathname];
+      res.writeHead(200, {"Content-Type":contentType}).end(body);
+      return;
+    }
     const file = path.resolve(webRoot, "." + (pathname === "/" ? "/index.html" : pathname));
     if (!file.startsWith(webRoot + path.sep) || !fs.statSync(file, {throwIfNoEntry:false})?.isFile()) {
       res.writeHead(404).end(); return;

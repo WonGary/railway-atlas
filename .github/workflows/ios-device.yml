@@ -1,5 +1,10 @@
 name: Build native iPhone and iPad archive
 on:
+  workflow_call:
+    inputs:
+      archive_only:
+        type: boolean
+        default: true
   push:
     branches: [codex/mobile-map-release]
     paths: ['Sources/**', 'Config/**', 'Design/**', 'RailwayAtlas.xcodeproj/**', 'Mobile/VERSION', '.github/workflows/ios-device.yml']
@@ -61,10 +66,20 @@ jobs:
           find "$app" -name 'metro-snapshot-beijing.json' | grep -q .
           mkdir -p out
           ditto -c -k --keepParent "$archive" "out/Railway-Atlas-$version-iOS-xcarchive.zip"
+          mkdir -p "$RUNNER_TEMP/ios-package/Payload"
+          ditto --norsrc --noextattr "$app" "$RUNNER_TEMP/ios-package/Payload/RailwayAtlas-iOS.app"
+          codesign --verify --strict --deep "$RUNNER_TEMP/ios-package/Payload/RailwayAtlas-iOS.app"
+          ditto -c -k --norsrc --noextattr --keepParent "$RUNNER_TEMP/ios-package/Payload" "out/Railway-Atlas-$version-build$build-iOS.ipa"
       - uses: actions/upload-artifact@v4
         with:
           name: ios-device-archive
           path: out/*.zip
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-sideload-ipa
+          path: out/*.ipa
           compression-level: 0
           if-no-files-found: error
   simulator:

@@ -1,0 +1,92 @@
+name: Stage full-platform packages
+on: workflow_dispatch
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    if: startsWith(github.ref, 'refs/tags/web-v')
+    uses: ./.github/workflows/ios-device.yml
+    with:
+      archive_only: true
+  android:
+    if: startsWith(github.ref, 'refs/tags/web-v')
+    uses: ./.github/workflows/android-package.yml
+  desktop:
+    if: startsWith(github.ref, 'refs/tags/web-v')
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package the portable apps and the ticket page
+        run: |
+          set -euo pipefail
+          node Scripts/build-ticket-page.mjs --check
+          python3 Portable/package.py out
+          python3 Portable/package-points-extension.py out
+      - name: Build and verify the universal native Mac app
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ATLAS_INSTALL_DIR="$RUNNER_TEMP/public-mac"
+          bash Scripts/build-macos.sh release
+          app="$ATLAS_INSTALL_DIR/Railway Atlas.app"
+          binary="$app/Contents/MacOS/RailwayAtlas"
+          if [[ "$(uname -m)" == arm64 ]]; then other=x86_64; else other=arm64; fi
+          args=(--arch "$other" -c release --scratch-path "$RUNNER_TEMP/mac-cross")
+          swift build "${args[@]}" --product RailwayAtlas
+          cross="$(swift build "${args[@]}" --show-bin-path)/RailwayAtlas"
+          lipo -create "$binary" "$cross" -output "$RUNNER_TEMP/universal"
+          install -m 755 "$RUNNER_TEMP/universal" "$binary"
+          lipo "$binary" -verify_arch arm64 x86_64
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict --all-architectures "$app"
+          version=$(cat VERSION)
+          test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = "$(plutil -extract CFBundleVersion raw Config/Info.plist)"
+          cmp "$app/Contents/Resources/Resources/RailSpecimenBody-Regular.ttf" Web/fonts/RailSpecimenBody-Regular.ttf
+          ditto -c -k --norsrc --noextattr --keepParent "$app" "out/Railway-Atlas-$version-macOS-Native.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-and-web
+          path: out/*.zip
+          compression-level: 0
+          if-no-files-found: error
+  stage:
+    needs: [desktop, ios, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{desktop-and-web,ios-device-archive,ios-sideload-ipa}'
+          path: out
+          merge-multiple: true
+      - name: Upload checked archives to the existing draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd out
+          test "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          files=(*.zip *.ipa)
+          test "${#files[@]}" -eq 8
+          for file in "${files[@]}"; do
+            unzip -tqq "$file"
+          done
+          sha256sum "${files[@]}" > "$RUNNER_TEMP/platform-sums.txt"
+          while read -r hash name; do
+            existing=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets | jq -r --arg name "$name" '.assets[] | select(.name==$name) | .digest')
+            if [[ -n "$existing" ]]; then
+              test "$existing" = "sha256:$hash"
+            else
+              gh release upload "$TAG" "$name" --repo "$GITHUB_REPOSITORY"
+            fi
+          done < "$RUNNER_TEMP/platform-sums.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: platform-checksums
+          path: ${{ runner.temp }}/platform-sums.txt
+          if-no-files-found: error

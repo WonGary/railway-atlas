@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; script-src 'TICKET_SCRIPT_HASH'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; object-src 'none'">
   <base href="../">
   <title>铁路纪念票 · 铁道漫游</title>
   <meta name="description" content="用自己的乘车记录制作红纸票、蓝色磁介票和历史报销凭证纪念票，收藏或导出打印。">
@@ -49,10 +49,12 @@
   <footer><span>铁道漫游 · 纪念票工作室</span><a href="licenses/TICKET-FONTS.txt">票面字体与来源</a></footer>
   <p id="appToast" role="status" hidden></p>
   <noscript>请启用 JavaScript 以预览和导出票面。</noscript>
+  <!-- ticket-scripts -->
   <script src="data/ticket-stock.js"></script><script src="data/specimen-editor.js?v=0.6.1"></script>
   <script src="paper-ticket.js"></script><script src="sale-code.js"></script><script src="ticket-vault.js"></script>
   <script src="data/station-transliterations.js"></script><script src="vendor/qrcode-generator.js"></script>
   <script src="journey-keepsakes.js"></script><script src="ticket-face.js"></script>
   <script src="postcard-editor.js"></script><script src="ticket/site.js"></script>
+  <!-- /ticket-scripts -->
 </body>
 </html>

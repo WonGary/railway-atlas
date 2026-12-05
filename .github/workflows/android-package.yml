@@ -1,5 +1,6 @@
 name: Build the Android APK
 on:
+  workflow_call:
   push:
     branches: [codex/mobile-map-release]
     paths: ['Web/**', 'Mobile/Android/**', 'Mobile/VERSION', '.github/workflows/android-package.yml']
