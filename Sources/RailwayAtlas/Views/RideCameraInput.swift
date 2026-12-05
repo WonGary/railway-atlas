@@ -56,7 +56,7 @@ private final class TicketCameraController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        preview.videoGravity = .resizeAspectFit
+        preview.videoGravity = .resizeAspect
         view.layer.addSublayer(preview)
         guide.fillColor = UIColor.clear.cgColor
         guide.strokeColor = UIColor.white.cgColor

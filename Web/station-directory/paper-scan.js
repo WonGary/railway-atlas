@@ -261,7 +261,10 @@ globalThis.RailwayPaperScan = (() => {
     const qr=input.qr;
     const coded=qr?.kind==="keepsake" && typeof qr.ticketText==="string" ? fromKeepsake(qr.ticketText) : null;
     const face=readFace(input);
-    if (!coded) return face.ticket ? finish(face) : face;
+    if (!coded) {
+      checkNumber(face, qr);
+      return face.ticket ? finish(face) : face;
+    }
     if (face.ticket) {
       const conflict=["from","to","date","train"].some(key=>face[key] && coded[key] && face[key]!==coded[key]);
       if (conflict) {
@@ -274,6 +277,30 @@ globalThis.RailwayPaperScan = (() => {
       coded.warnings.push(...face.warnings);
     }
     return finish(coded);
+  }
+  function checkNumber(face, qr) {
+    if (qr?.kind === "multiple") {
+      face.qrMessage = "画面里有多个二维码，请单独拍一张票核对票号。";
+      return;
+    }
+    if (qr?.kind !== "digits" || qr.length !== 144 || !/^[0-9]{8}$/.test(qr.numberPrefix || "")) return;
+    const letter = Number(qr.numberPrefix.slice(0, 2));
+    if (letter > 25) return;
+    const candidate = String.fromCharCode(65 + letter) + qr.numberPrefix.slice(2);
+    const printed = face.ticket?.printedNumber;
+    if (!printed) {
+      face.qrMessage = `144 位数字码给出的票号候选为 ${candidate}。请对照左上红字，其他字段需拍整张票。`;
+      return;
+    }
+    if (printed.slice(-7) === candidate) {
+      face.numberCheck = "match";
+      face.qrMessage = printed.length === 7 ? `票面与二维码的票号一致，均为 ${candidate}。`
+        : `票面上票号末七位 ${candidate} 与二维码一致。`;
+    } else {
+      face.numberCheck = "conflict";
+      face.qrMessage = `票面读作 ${printed}，二维码的候选为 ${candidate}。`;
+      face.warnings.push("上票号有两种读数，请对照左上红字。");
+    }
   }
   function finish(r) {
     const t=r.ticket;

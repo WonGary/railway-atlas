@@ -13,6 +13,7 @@ enum PaperImageReader {
     struct Code: Codable {
         var kind = "none", length = 0
         var ticketText: String?
+        var numberPrefix: String?
     }
     struct Reading: Codable { var lines: [Line]; var qr: Code; var markPixels: [UInt8]? = nil }
 
@@ -20,10 +21,14 @@ enum PaperImageReader {
         let request = VNDetectBarcodesRequest()
         request.symbologies = [.qr]
         try? VNImageRequestHandler(cgImage: image).perform([request])
-        guard let hit = request.results?.first else { return Code() }
+        guard let hits = request.results, let hit = hits.first else { return Code() }
+        if hits.count > 1 { return Code(kind: "multiple") }
         let text = hit.payloadStringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if text.isEmpty { return Code(kind: "detected", length: hit.payloadData?.count ?? 0) }
-        if text.utf8.allSatisfy({ (48...57).contains($0) }) { return Code(kind: "digits", length: text.count) }
+        if text.utf8.allSatisfy({ (48...57).contains($0) }) {
+            return Code(kind: "digits", length: text.count,
+                        numberPrefix: text.count == 144 ? String(text.prefix(8)) : nil)
+        }
         if text.utf8.count <= 4096, let first = text.components(separatedBy: .newlines).first,
            first == "铁路图鉴 · 收藏样张" || first == "铁路纪念票" {
             return Code(kind: "keepsake", length: text.utf8.count, ticketText: text)

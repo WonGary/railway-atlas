@@ -4,7 +4,7 @@ import RailwayCore
 
 /// Review-only fields. In particular, a photographed identity is never part of a RailJourney.
 struct PaperScanReview: Decodable, Sendable {
-    var identity = "", warnings: [String] = [], qrMessage = ""
+    var identity = "", warnings: [String] = [], qrMessage = "", numberCheck = ""
 }
 
 enum PaperTicketScan {
@@ -13,8 +13,7 @@ enum PaperTicketScan {
         var from: String?, to: String?, train: String?, date: String?, departure: String?
         var ticket: PassportTicket?
     }
-    static func read(_ data: Data, cameraGuide: CGRect? = nil, tryCrop: Bool = true) throws -> Parsed {
-        guard tryCrop else { return try parse(PaperImageReader.read(data)) }
+    static func read(_ data: Data, cameraGuide: CGRect? = nil) throws -> Parsed {
         let upright = try PaperImageReader.upright(data, longestSide: 4096)
         // An existing horizontal photograph normally already fills the frame. A photo taken
         // with our camera carries the guide even when the phone was held horizontally.
@@ -42,7 +41,9 @@ enum PaperTicketScan {
         let fields = [ride.from, ride.to, ride.date, ride.train, ride.departure,
                       ticket.printedNumber ?? "", ticket.coach, ticket.seat, ticket.seatClass, ticket.fare,
                       ticket.attribute, ticket.paperKind ?? "", ticket.paperUsage ?? "", result.1.identity]
-        return fields.filter { !$0.isEmpty }.count * 4 - min(3, result.1.warnings.count)
+        let stationPenalty = !ride.from.isEmpty && ride.from == ride.to ? 8 : 0
+        let numberPenalty = result.1.numberCheck == "conflict" ? 4 : 0
+        return fields.filter { !$0.isEmpty }.count * 4 - min(3, result.1.warnings.count) - stationPenalty - numberPenalty
     }
     private static func complete(_ result: Parsed) -> Bool {
         fieldScore(result) == 56 && result.1.warnings.isEmpty
@@ -65,7 +66,7 @@ enum PaperTicketScan {
         let parsed = try JSONSerialization.data(withJSONObject: dict)
         let fields = try JSONDecoder().decode(Fields.self, from: parsed)
         let review = PaperScanReview(identity: dict["identity"] as? String ?? "", warnings: dict["warnings"] as? [String] ?? [],
-                                     qrMessage: dict["qrMessage"] as? String ?? "")
+                                     qrMessage: dict["qrMessage"] as? String ?? "", numberCheck: dict["numberCheck"] as? String ?? "")
         guard var ticket = fields.ticket else { return (nil, review) }
         let seat = PassportSeat.read(ticket.seat, seatClass: ticket.seatClass)
         if !seat.code.isEmpty { ticket.seat = seat.code }
