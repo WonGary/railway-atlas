@@ -447,7 +447,16 @@ struct RailwayPostcardTicket: Equatable, Sendable {
         seatClass = t.seatClass; coachNumber = t.coach
         seatNumber = t.seat
         fare = t.fare
+        if let read = t.printedMarks { marks = Set(read.map(String.init)) }
         if t.attribute == "学生票" { marks.insert("学") } else { marks.remove("学") }
+        if t.attribute == "优惠票" { marks.insert("惠") }
+        if let printed = t.paperKind.flatMap(Kind.init(rawValue:)) {
+            selectKind(printed)
+            if let text = t.paperUsage?.components(separatedBy:" / ").first, !text.isEmpty {
+                usage = Usage(rawValue: text) ?? .custom
+                customUsage = text
+            }
+        }
         if t.printedNumber != nil || t.printedSerial != nil { applyPrinted(number: t.printedNumber, serial: t.printedSerial) }
     }
 

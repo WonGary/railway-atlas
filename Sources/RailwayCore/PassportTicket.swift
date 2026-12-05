@@ -107,6 +107,9 @@ public struct PassportTicket: Codable, Hashable, Sendable {
     /// digits) and the 21-character lower serial. Kept so a postcard reuses them verbatim.
     public var printedNumber: String?
     public var printedSerial: String?
+    public var printedMarks: String?
+    public var paperKind: String?
+    public var paperUsage: String?
     public init() {}
     /// 21-character lower serial: 5-digit station code, 5-digit sale method and window,
     /// 4-digit settlement month-day, 7-character ticket number.
@@ -116,7 +119,7 @@ public struct PassportTicket: Codable, Hashable, Sendable {
     }
     public static func readNumber(_ text: String) -> String? {
         let compact = text.uppercased().filter { !$0.isWhitespace }
-        return compact.wholeMatch(of: #/[A-Z][0-9]{6}/#).map { String($0.output) }
+        return compact.wholeMatch(of: #/(?:[A-Z][0-9]{2})?[A-Z][0-9]{6}/#).map { String($0.output) }
     }
     public static func fromColumns(points: Bool = false, _ get: ([String]) -> String) -> Self? {
         var t = Self()
@@ -124,6 +127,12 @@ public struct PassportTicket: Codable, Hashable, Sendable {
         t.seat = get(["座位号","铺位","seat"])
         if t.seat.isEmpty { t.seat = get(["席位编码","seatcode"]) }
         t.attribute = get(["车票属性","票种","tickettype"])
+        t.printedNumber = Self.readNumber(get(["上票号","printednumber"]))
+        t.printedSerial = Self.readSerial(get(["下票号","printedserial"]))
+        let kind = get(["纸票种类","paperkind"]), marks = get(["票面标记","printedmarks"]), usage = get(["票面用语","paperusage"])
+        if !kind.isEmpty { t.paperKind = kind }
+        if !marks.isEmpty || !kind.isEmpty { t.printedMarks = marks }
+        if !usage.isEmpty { t.paperUsage = usage }
         t.fare = get(["票价（元）","票价(元)","票价","fare"]); t.basis = get(["计价依据","farebasis"])
         if get(["票价录入方式","faresource"]) == Self.manualFareSource { t.fareSource = Self.manualFareSource }
         let project = get(["积分项目","pointsproject"])
@@ -134,8 +143,8 @@ public struct PassportTicket: Codable, Hashable, Sendable {
         }
         return t.isEmpty ? nil : t
     }
-    public var isEmpty: Bool { [seatClass,coach,seat,attribute,fare,basis].allSatisfy(\.isEmpty) && fareSource == nil && passengerOwner == nil && pointsProject == nil && printedNumber == nil && printedSerial == nil }
-    public var valid: Bool { [seatClass,coach,seat,attribute,fare,pointsProject ?? ""].allSatisfy { $0.count <= 100 } && basis.count <= 250 }
+    public var isEmpty: Bool { [seatClass,coach,seat,attribute,fare,basis,printedMarks ?? "",paperKind ?? "",paperUsage ?? ""].allSatisfy(\.isEmpty) && fareSource == nil && passengerOwner == nil && pointsProject == nil && printedNumber == nil && printedSerial == nil }
+    public var valid: Bool { [seatClass,coach,seat,attribute,fare,pointsProject ?? "",paperKind ?? "",printedMarks ?? "",paperUsage ?? "",printedNumber ?? "",printedSerial ?? ""].allSatisfy { $0.count <= 100 } && basis.count <= 250 }
     public var isRedemption: Bool {
         ["兑换车票","车票兑换","积分兑换车票"].contains(pointsProject ?? "") || basis.hasPrefix("兑换支出绝对值 ÷ 100")
     }
@@ -167,6 +176,9 @@ public struct PassportTicket: Codable, Hashable, Sendable {
         if attribute.isEmpty || attribute == "待定" { if !other.attribute.isEmpty { attribute = other.attribute } }
         if printedNumber == nil { printedNumber = other.printedNumber }
         if printedSerial == nil { printedSerial = other.printedSerial }
+        if printedMarks == nil { printedMarks = other.printedMarks }
+        if paperKind == nil { paperKind = other.paperKind }
+        if paperUsage == nil { paperUsage = other.paperUsage }
         if fareSource != Self.manualFareSource {
             if fare.isEmpty && !other.fare.isEmpty { fare = other.fare; basis = other.basis; fareSource = other.fareSource }
             if basis.isEmpty && fare == other.fare && other.fareSource != Self.manualFareSource { basis = other.basis }

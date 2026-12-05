@@ -6,7 +6,7 @@ import RailwayCore
 import Vision
 
 enum JourneyDocumentImport {
-    // Read printed fields only. Do not keep OCR text, passenger IDs or ticket barcodes.
+    // Text-only PDF path. Photographs use the positioned reader and a transient identity review.
     static func paperTicket(_ text: String) -> RailJourney? {
         let s = text.folding(options: .widthInsensitive, locale: nil)
         func captures(_ pattern: String) -> [[String]] {
@@ -46,6 +46,25 @@ enum JourneyDocumentImport {
     struct Result: Sendable {
         var journeys: [RailJourney] = []
         var notes: [String] = []
+        var paperReviews: [UUID:PaperScanReview] = [:]
+
+        mutating func addPhoto(_ data: Data, otherImages: Bool = false, cameraGuide: CGRect? = nil) throws {
+            let (ride, review) = try PaperTicketScan.read(data, cameraGuide: cameraGuide)
+            if let ride {
+                journeys.append(ride)
+                paperReviews[ride.id] = review
+            } else if otherImages && review.qrMessage.isEmpty {
+                let photo = try PaperImageReader.read(data)
+                let text = photo.lines.filter { $0.region == nil }.map(\.text).joined(separator:"\n")
+                let ordinary = JourneyImport.text(text, source:"票据图片识别").filter {
+                    !$0.date.isEmpty && (!$0.train.isEmpty || !$0.from.isEmpty && !$0.to.isEmpty)
+                }
+                journeys += ordinary
+                if ordinary.isEmpty { notes += review.warnings }
+            } else {
+                notes += ([review.qrMessage] + review.warnings).filter { !$0.isEmpty }
+            }
+        }
     }
     static func read(_ urls: [URL], databasesOnly: Bool = false, evidence: PassportEvidenceSource? = nil,
                      personalName: String = "") async -> Result {
@@ -106,6 +125,10 @@ enum JourneyDocumentImport {
                         guard let imageSource = CGImageSourceCreateWithData(data as CFData, nil),
                               CGImageSourceGetCount(imageSource) > 0 else {
                             throw DataError.invalid("不支持这个文件，请选车票图片、PDF 或已支持的数据文件。")
+                        }
+                        if evidence == nil {
+                            try result.addPhoto(data, otherImages:true)
+                            continue
                         }
                         let request = VNRecognizeTextRequest()
                         configure(request)

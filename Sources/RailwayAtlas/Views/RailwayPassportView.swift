@@ -1,6 +1,9 @@
 import RailwayCore
 import SwiftUI
 import UniformTypeIdentifiers
+#if os(iOS)
+import PhotosUI
+#endif
 
 private extension UTType {
     static let passportDatabase = UTType(exportedAs: "app.railwayatlas.passport", conformingTo: .database)
@@ -24,6 +27,7 @@ struct JourneyImportBatch: Identifiable {
     var isSection = false
     var stationOptions: [UUID: [String]] = [:]
     var isBookReview = false
+    var paperReviews: [UUID:PaperScanReview] = [:]
 
     static func section(_ journey: RailJourney) -> Self {
         .init(journeys: [PassportActivity.pending(journey, source: journey.source)], notes: [], isSection: true)
@@ -90,7 +94,8 @@ struct RailwayPassportView: View {
     @State private var ledgerSelection: LedgerSelection?
     #if os(iOS)
     @State private var scanning = false
-    @State private var capturedPhoto: Data?
+    @State private var capturedPhoto: TicketCameraInput.Photo?
+    @State private var selectedPhoto: PhotosPickerItem?
     #endif
     private struct StatusChange: Identifiable {
         let id = UUID()
@@ -124,24 +129,31 @@ struct RailwayPassportView: View {
                     .accessibilityIdentifier("passport-dated-lookup")
             }
             #if os(iOS)
-            if activityKind == nil && TicketCameraInput.available {
-                Button("拍摄纸票", systemImage:"camera") { scanning = true }
-                    .disabled(passport.readOnly)
-                    .sheet(isPresented:$scanning,onDismiss:{
-                        guard let data=capturedPhoto else { return }; capturedPhoto=nil
-                        Task {
-                            let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".jpg")
-                            do {
-                                try data.write(to:url,options:.atomic)
-                                defer { try? FileManager.default.removeItem(at:url) }
-                                let r=await JourneyDocumentImport.read([url])
-                                if r.journeys.isEmpty { passport.error="未能读出票面，请换一张清晰照片。" }
-                                else { batch = .init(journeys:r.journeys,notes:["请核对票面，保存后可制成明信片。"]) }
-                            } catch { passport.error=error.localizedDescription }
-                        }
-                    }) {
-                        TicketCameraInput(onImage:{ capturedPhoto=$0; scanning=false },onCancel:{ scanning=false })
+            if activityKind == nil {
+                HStack {
+                    if TicketCameraInput.available {
+                        Button("拍摄纸票", systemImage:"camera") { scanning = true }
                     }
+                    PhotosPicker(selection: $selectedPhoto, matching: .images) { Label("从照片识票", systemImage:"photo") }
+                }.disabled(passport.readOnly || reading)
+                .fullScreenCover(isPresented:$scanning,onDismiss:{
+                    guard let photo = capturedPhoto else { return }
+                    capturedPhoto = nil
+                    Task { await reviewPhoto(photo.data, cameraGuide: photo.guide) }
+                }) {
+                    TicketCameraInput(onImage:{ capturedPhoto=$0; scanning=false },onCancel:{ scanning=false }).ignoresSafeArea()
+                }
+                .onChange(of:selectedPhoto) { _, item in
+                    guard let item else { return }
+                    Task {
+                        reading = true
+                        defer { reading = false; selectedPhoto = nil }
+                        do {
+                            guard let data = try await item.loadTransferable(type:Data.self) else { throw DataError.invalid("无法打开这张照片") }
+                            await reviewPhoto(data)
+                        } catch { passport.error = error.localizedDescription }
+                    }
+                }
             }
             #endif
             if let activityKind {
@@ -564,10 +576,26 @@ struct RailwayPassportView: View {
         reading = true
         Task {
             let result = await JourneyDocumentImport.read(urls, databasesOnly: databasesOnly)
-            batch = JourneyImportBatch(journeys: result.journeys, notes: result.notes)
+            batch = JourneyImportBatch(journeys: result.journeys, notes: result.notes, paperReviews: result.paperReviews)
             reading = false
         }
     }
+
+    #if os(iOS)
+    @MainActor private func reviewPhoto(_ data: Data, cameraGuide: CGRect? = nil) async {
+        reading = true
+        defer { reading = false }
+        do {
+            let result = try await Task.detached(priority: .userInitiated) {
+                guard data.count <= 20_000_000 else { throw DataError.invalid("照片超过 20 MB") }
+                var result = JourneyDocumentImport.Result()
+                try result.addPhoto(data, cameraGuide: cameraGuide)
+                return result
+            }.value
+            batch = .init(journeys:result.journeys, notes:result.notes, paperReviews:result.paperReviews)
+        } catch { passport.error=error.localizedDescription }
+    }
+    #endif
 
     private func previewRide(_ journey: RailJourney) {
         routeJourney = journey
@@ -756,6 +784,15 @@ struct JourneyFields: View {
             journey.ticket = t.isEmpty ? nil : t
         })
     }
+    private func paperField(_ key: WritableKeyPath<PassportTicket,String?>) -> Binding<String> {
+        Binding(get:{ journey.ticket?[keyPath:key] ?? "" },set:{ value in
+            var t = journey.ticket ?? PassportTicket(); t[keyPath:key] = value
+            if key == \PassportTicket.printedMarks {
+                t.attribute = value.contains("学") ? "学生票" : value.contains("惠") ? "优惠票" : "全价票"
+            }
+            journey.ticket=t
+        })
+    }
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
             GridRow { Text("乘车日期"); TextField("YYYY-MM-DD", text: $journey.date) }
@@ -774,6 +811,18 @@ struct JourneyFields: View {
                 #endif
             }
             GridRow { Text("票价（元）"); JourneyFareField(input: $fareInput, original: journey.ticket?.fare ?? "") }
+            if journey.ticket?.printedMarks != nil || journey.ticket?.paperKind != nil {
+                GridRow { Text("上票号"); TextField("原票上方编号",text:paperField(\.printedNumber)) }
+                GridRow { Text("票面标记"); TextField("网、学、惠等，可留空",text:paperField(\.printedMarks)) }
+                GridRow { Text("票价属性"); Picker("票价属性",selection:ticketField(\.attribute)) {
+                    ForEach(["","全价票","学生票","优惠票"],id:\.self) { Text($0.isEmpty ? "待核对" : $0).tag($0) }
+                }.labelsHidden() }
+                GridRow { Text("票种"); Picker("票种",selection:paperField(\.paperKind)) {
+                    ForEach(["","乘车票","报销凭证","退票费凭证","中转签证","通票"],id:\.self) { Text($0.isEmpty ? "待核对" : $0).tag($0) }
+                }.labelsHidden() }
+                GridRow { Text("票面用语"); TextField("请照录票面用语",text:paperField(\.paperUsage)) }
+                GridRow { Text("下票号"); TextField("可留空",text:paperField(\.printedSerial)) }
+            }
             if let t = (journey.applyingFare(fareInput) ?? journey).ticket {
                 GridRow { Text("识别结果"); VStack(alignment:.leading) {
                     Text(t.description)
@@ -835,6 +884,17 @@ struct JourneyEditorView: View {
         #if os(macOS)
         .frame(minWidth: 420, idealWidth: 500, minHeight: 420, idealHeight: 570)
         #endif
+    }
+}
+
+private struct PaperIdentityReview: View {
+    @State var value: String
+    var body: some View {
+        VStack(alignment:.leading,spacing:4) {
+            TextField("票面证件号及姓名",text:$value).textFieldStyle(.roundedBorder)
+                .privacySensitive().autocorrectionDisabled()
+            Text("身份行只供本次核对，关闭后清除。").font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
 
@@ -909,6 +969,9 @@ struct JourneyImportReviewView: View {
                                         get: { fareInputs[journey.id] ?? journey.ticket?.fare ?? "" },
                                         set: { fareInputs[journey.id] = $0 }
                                     )).padding(.top, 14)
+                                    if let review = batch.paperReviews[journey.id] {
+                                        PaperIdentityReview(value:review.identity)
+                                    }
                                 }
                             } label: {
                                 VStack(alignment: .leading, spacing: 5) {
@@ -917,6 +980,10 @@ struct JourneyImportReviewView: View {
                                     Text("\(journey.from.isEmpty ? "出发站待补" : journey.from) → \(journey.to.isEmpty ? "到达站待补" : journey.to)")
                                         .font(.subheadline)
                                     Text(journey.status.title).font(.caption).foregroundStyle(.secondary)
+                                    if let review = batch.paperReviews[journey.id] {
+                                        if !review.qrMessage.isEmpty { Text(review.qrMessage).font(.caption) }
+                                        ForEach(review.warnings,id:\.self) { Text($0).font(.caption).foregroundStyle(.orange) }
+                                    }
                                     if let p = journey.passengerOwner { Text("乘车人：\(p.rawValue)").font(.caption) }
                                     if batch.stationOptions[journey.id] != nil && journey.to.isEmpty {
                                         Text("有多个可能匹配，展开核对").font(.caption).foregroundStyle(.orange)
