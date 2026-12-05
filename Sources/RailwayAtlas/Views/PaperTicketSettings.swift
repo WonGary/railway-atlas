@@ -23,9 +23,9 @@ enum PaperCatalog {
     static let specimenEditor: [String:[String:Loops]] = load("specimen-editor", fallback: [:])
     static func specimenFace(_ field: String, _ char: Character) -> String? {
         switch field {
-        case "trainCode" where "0123456789DGKZ".contains(char): return "RailSpecimenTrain-Regular"
+        case "trainCode" where "0123456789CDGKZ".contains(char): return "RailSpecimenTrain-Regular"
         case "time" where "0123456789:".contains(char): return "RailSpecimenBody-Regular"
-        case "seat" where "0123456789DF".contains(char): return "RailSpecimenBody-Regular"
+        case "seat" where "0123456789ACDF".contains(char): return "RailSpecimenBody-Regular"
         case "year","month","day","coach","fare","fraction","identity":
             return "0123456789".contains(char) ? "RailSpecimenBody-Regular" : nil
         case "fareSign" where "¥￥".contains(char): return "RailSpecimenFare-Regular"
@@ -51,11 +51,12 @@ enum PaperCatalog {
     }
     struct PrintSettings: Decodable {
         let tracking: [String:CGFloat]
-        let serialWidth, seatLetterSize: CGFloat
+        let serialWidth, seatLetterSize, seatTextSize, seatTextRise: CGFloat
         let families: [String:[String]]
     }
     static let metrics: [String:DigitMetrics] = load("ticket-digit-metrics", fallback: [:])
-    static let print = load("ticket-print", fallback: PrintSettings(tracking: [:], serialWidth:1, seatLetterSize:1, families: [:]))
+    static let print = load("ticket-print", fallback: PrintSettings(tracking: [:], serialWidth:1, seatLetterSize:1,
+        seatTextSize:0.80, seatTextRise:0.06, families: [:]))
     static let printStationCodes: [String: [String]] = {
         struct Index: Decodable { let stations: [String: [String]] }
         guard let url = Bundle.main.resourceURL?.appendingPathComponent("station-directory/print-station-codes.json"),
@@ -84,10 +85,14 @@ enum PaperCatalog {
         }.sorted { rank($0)<rank($1) }
     }
     static func places(_ name: String) -> [String] {
-        let type = seats.first { $0[1] == name }?[2] ?? "number"
+        let entry = seats.first { $0[1] == name }
+        let type = entry?.first == "卧代座" ? "converted" : (entry?[2] ?? "number")
         func numbers(_ count: Int, _ width: Int = 2) -> [String] { (1...count).map { String(format:"%0*d",width,$0) } }
         let places: [String]
         switch type {
+        case "converted":
+            places = numbers(40, 3).flatMap { n in "abcdef".map { n + String($0) } }
+                + numbers(128, 3)
         case "standing": return ["无座"]
         case "free": return ["不对号入座"]
         case "two","three":
@@ -237,6 +242,9 @@ struct PaperSpan {
         self.text = text; self.role = role; self.factor = factor; self.rise = rise; self.field = field; self.gap = gap
     }
     static func unit(_ text: String) -> Self { Self(text, factor:0.59, rise:0.16, gap:0.07) }
+    static func seatText(_ text: String, gap: CGFloat = 0) -> Self {
+        Self(text, factor: PaperCatalog.print.seatTextSize, rise: PaperCatalog.print.seatTextRise, gap: gap)
+    }
 }
 
 struct PaperInkText: View {

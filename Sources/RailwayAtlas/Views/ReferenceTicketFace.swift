@@ -2,6 +2,35 @@ import RailwayCore
 import SwiftUI
 
 extension RailwayPostcardTicket {
+    var paperSeatSpans: [PaperSpan] {
+        var spans: [PaperSpan] = []
+        if !printedCoach.isEmpty {
+            var number = printedCoach[...]
+            if number.first == "加" {
+                spans.append(.seatText("加"))
+                number = number.dropFirst()
+            }
+            if !number.isEmpty { spans.append(PaperSpan(String(number), field:"coach")) }
+            spans.append(.unit("车"))
+        }
+        let gap: CGFloat = spans.isEmpty ? 0 : 0.31
+        switch paperSeat {
+        case let .numbered(number, suffix):
+            spans.append(PaperSpan(number, field:"seat", gap:gap))
+            if suffix.isEmpty {
+                spans.append(.unit("号"))
+            } else {
+                spans.append(.seatText("号"))
+                spans.append(suffix.first?.isASCII == true ? PaperSpan(suffix, field:"seat") : .seatText(suffix))
+            }
+        case let .literal(value):
+            if !value.isEmpty {
+                spans.append(value.allSatisfy { !$0.isASCII } ? .seatText(value, gap:gap) : PaperSpan(value, gap:gap))
+            }
+        }
+        return spans
+    }
+
     func compactQRText(for journey: RailJourney) -> String {
         ["铁路纪念票", "\(date.isEmpty ? journey.date : date) \(journey.train)",
          "\(journey.from) → \(journey.to)", ticketNumber, "https://wongary.github.io/railway-atlas"]
@@ -11,7 +40,7 @@ extension RailwayPostcardTicket {
         let fields = [
             ("车次", journey.train), ("出发站", journey.from), ("到达站", journey.to),
             ("乘车日期", date.isEmpty ? journey.date : date), ("发车时间", departureTime.isEmpty ? journey.departure : departureTime),
-            ("席别", seatClass), ("车厢", coachNumber), ("席位", seatLabel), ("票价", printedFare),
+            ("席别", seatClass), ("车厢", printedCoach), ("席位", seatLabel), ("票价", printedFare),
             ("标记", ticketMark), ("检票", checkNumber), ("组号", groupNumber), ("上票号", ticketNumber), ("下票号", serialNumber),
             ("乘车人", shownPassenger), ("证件", maskedID), ("证件类型", documentLabel),
             ("发售处", printedIssuer), ("出发站拼音", originLatin), ("到达站拼音", destinationLatin),
@@ -40,7 +69,7 @@ extension RailwayPostcardTicket {
             "购买方名称：\(buyerName)",
             "车次：\(journey.train) \(journey.from)→\(journey.to)",
             "乘车：\(date) \(time)开",
-            "席别：\(seatClass) \(coachNumber)车\(seatLabel)",
+            "席别：\(seatClass) \(printedPlace)",
             "票价：\(printedFare)",
             "乘车人：\(shownPassenger)",
             "身份证件号：\(maskedID)",
@@ -93,17 +122,6 @@ struct ReferenceTicketFace: View {
         }
         let time = ticket.departureTime.isEmpty ? journey.departure : ticket.departureTime
         return time.isEmpty ? spans : spans + [PaperSpan(time,field:"time",gap:0.35),.unit("开")]
-    }
-    private var seat: [PaperSpan] {
-        var spans: [PaperSpan] = ticket.coachNumber.isEmpty ? [] : [PaperSpan(ticket.coachNumber,field:"coach"),.unit("车")]
-        let raw = ticket.seatLabel
-        let number = raw.prefix { $0.isASCII && ($0.isNumber || $0.isLetter) }
-        if number.isEmpty { spans.append(PaperSpan(raw,gap:0.31)) }
-        else {
-            spans.append(PaperSpan(String(number),field:"seat",gap:0.31))
-            spans.append(.unit(String(raw.dropFirst(number.count))))
-        }
-        return spans
     }
     private var fare: [PaperSpan] {
         let integer = ticket.printedFare.prefix { $0 != "." }
@@ -187,7 +205,7 @@ struct ReferenceTicketFace: View {
             label([PaperSpan(journey.train,role:"train",field:"trainCode")],252,90,136,36,.center)
             Path { p in p.move(to:.init(x:260,y:98));p.addLine(to:.init(x:380,y:98));p.addLine(to:.init(x:372,y:93)) }.stroke(ink,lineWidth:1.6)
             label(calendar,26,156,350,31)
-            label(seat,378,156,209,31,.center)
+            label(ticket.paperSeatSpans,378,156,209,31,.center)
             if !ticket.fare.isEmpty { label(fare,26,192,190,32) }
             Group {
                 let diameter: CGFloat = min(24,(ticket.customMark.isEmpty ? 145.0 : 105.0)/CGFloat(max(1,ticket.orderedMarks.count))-2)
@@ -202,7 +220,7 @@ struct ReferenceTicketFace: View {
                     }
                 }.foregroundStyle(ink).frame(width:158).position(x:310,y:182)
             }
-            label(ticket.seatClass,380,192,202,23,.center)
+            label([.seatText(ticket.seatClass)],378,192,209,31,.center)
             label(ticket.throughLine1,27,230,435,25)
             label(ticket.throughLine2,27,259,435,25)
             if !ticket.purpose.isEmpty { label("事由：" + ticket.purpose,27,278,230,13) }

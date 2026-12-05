@@ -66,9 +66,17 @@ public final class AtlasActivity extends Activity {
                     Matcher d=Pattern.compile("((?:19|20)\\d{2})\\s*[年./-]\\s*(\\d{1,2})\\s*[月./-]\\s*(\\d{1,2})").matcher(s);
                     r.put("date",d.find()?String.format(java.util.Locale.ROOT,"%s-%02d-%02d",d.group(1),Integer.parseInt(d.group(2)),Integer.parseInt(d.group(3))):"");
                     r.put("departure",field(s,"(?<!\\d)([012]?\\d:[0-5]\\d)"));
-                    t.put("fare",field(s,"[¥￥]\\s*(\\d+(?:\\.\\d{1,2})?)"));t.put("coach",field(s,"(\\d{1,3})\\s*车"));
-                    t.put("seat",field(s,"\\d{1,3}\\s*车\\s*(\\d{1,3}[A-Za-z上中下]?)"));
-                    t.put("seatClass",field(s,"(商务座|特等座|一等座|二等座|硬座|软座|硬卧|软卧|无座)"));
+                    t.put("fare",field(s,"[¥￥]\\s*(\\d+(?:\\.\\d{1,2})?)"));
+                    String coach = "(?:加[ \\t]*)?[0-9]{1,3}";
+                    t.put("coach",field(s,"("+coach+")[ \\t]*车").replaceAll("[ \\t]",""));
+                    String seat = field(s,coach+"[ \\t]*车(?:厢)?[ \\t]*([0-9]{1,4}(?:[ \\t]*号[ \\t]*(?:[上中下]铺?|[A-Za-z](?![A-Za-z0-9]))|[ \\t]*[A-Za-z][ \\t]*号?|[ \\t]*[上中下]铺?|[ \\t]*号)?)").replaceAll("[ \\t]","");
+                    Matcher converted = Pattern.compile("([0-9]{1,3})号([A-Za-z])").matcher(seat);
+                    if (converted.matches()) {
+                        seat = String.format(java.util.Locale.ROOT,"%03d%s",Integer.parseInt(converted.group(1)),
+                                converted.group(2).toLowerCase(java.util.Locale.ROOT));
+                    }
+                    t.put("seat",seat);
+                    t.put("seatClass",field(s,"(硬卧代硬座|软卧代软座|动卧代二等座|软卧代二等座|卧代[一二]等座|新空调[硬软]座|商务座|特等座|一等座|二等座|硬座|软座|硬卧|软卧|无座)"));
                     String number=field(s,"(?<![A-Za-z0-9])([A-Z]\\d{6})(?![A-Za-z0-9])");
                     String serial=field(s,"(?<![0-9])((?:\\d\\s?){14}[A-Z](?:\\s?\\d){6})(?![0-9A-Z])").replaceAll("\\s","");
                     if(!number.isEmpty())t.put("printedNumber",number);

@@ -1,0 +1,219 @@
+<!doctype html>
+<!-- Generated from Scripts/ticket-page.html and the marked forms in Web/index.html. -->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; object-src 'none'">
+  <base href="../">
+  <title>铁路纪念票 · 铁道漫游</title>
+  <meta name="description" content="用自己的乘车记录制作红纸票、蓝色磁介票和历史报销凭证纪念票，收藏或导出打印。">
+  <link rel="icon" href="icon-192.png">
+  <link rel="stylesheet" href="ticket-typography.css?v=0.6.1">
+  <link rel="stylesheet" href="ticket/site.css">
+</head>
+<body>
+  <header class="mast"><a href="./"><img src="icon-192.png" alt="" width="25" height="25">铁道漫游</a><a href="./">返回地图 ↗</a></header>
+  <main>
+    <h1>铁路纪念票</h1>
+    <div class="studio">
+      <section class="workprint" aria-label="票面预览与导出">
+        <div class="paper-bed"><canvas id="postcardPreview" width="1280" height="808" aria-label="当前纪念票预览"></canvas></div>
+        <label class="picker">票样<select id="postcardStyle">
+          <option value="stock-blue">蓝色磁介票</option><option value="stock-red">红色纸票</option>
+          <option value="stock-receipt">历史纸质报销凭证</option><option value="voucher-replica">铁路电子发票纪念样张</option>
+        </select></label>
+        <div class="actions">
+          <button id="downloadPostcard" class="primary-button" type="button" disabled>下载 PNG</button>
+          <button id="savePostcardCollection" type="button" disabled>收藏本张</button>
+          <button id="nextTicket" type="button" disabled title="收藏本张，递增上票号，继续编辑">收藏并制下一张</button>
+        </div>
+        <details id="cardOutput" class="field-group"><summary>打印与其他格式</summary>
+          <label>导出格式<select id="cardExportFormat"><option value="ticket">票据 PDF（85.6 × 54 毫米）</option><option value="a4">A4 打印 PDF</option><option value="wallpaper">手机壁纸 PNG（1080 × 1920）</option><option value="svg">SVG（内嵌票面图像）</option></select></label>
+              <button id="exportCardFormat" type="button" class="text-button">导出选定格式</button>
+          <p id="cardExportStatus" role="status"></p>
+        </details>
+        <p class="note">为旅程留作纪念。票面内容在浏览器内生成，证件号按掩码显示。</p>
+        <p id="postcardStatus" role="status"></p>
+      </section>
+      <section class="editor" aria-label="编辑票面">
+        <div class="section-head"><h2>行程与票面</h2><button id="postcardRandomize" type="button">填充样张</button></div>
+        <div class="two-fields pair">
+              <label>出发站<input id="postcardFrom" type="text"></label>
+              <label>到达站<input id="postcardTo" type="text"></label>
+            </div>
+            <div class="two-fields pair">
+              <label>车次<input id="postcardTrain" type="text"></label>
+              <label>乘车日期<input id="postcardDate" type="date"></label>
+            </div>
+            <div id="paperIdentityRow" class="identity-row">
+              <span class="identity-label">本人信息</span>
+              <span id="paperIdentitySummary" class="identity-summary">还没有保存本人信息</span>
+              <form id="paperIdentityUnlock" class="identity-unlock" hidden><input id="paperIdentityPass" type="password" autocomplete="off" maxlength="256" aria-label="本地口令" placeholder="口令"><button class="icon-text" type="submit">解锁</button></form>
+              <button id="paperIdentityManage" class="text-button" type="button">管理</button>
+            </div>
+            <details class="field-group" data-group="seat"><summary>座位与票价<span class="group-value" id="groupSeatValue"></span></summary>
+              <div class="two-fields">
+                <label>席别
+                  <select id="postcardSeatClass"></select><input id="postcardSeatClassOther" aria-label="自填席别" hidden>
+                </label>
+                <label>检票口<input id="postcardGate" type="text" placeholder="可留空"></label>
+              </div>
+              <label>搜索席别<input id="ticketSeatSearch" type="search" placeholder="席别、简称或拼音，如高包、YW"></label>
+              <div id="ticketSeatResults" class="ticket-seat-results" aria-live="polite"></div>
+              <div class="two-fields pair">
+                <label>车厢号<select id="postcardCar"></select><input id="postcardCarOther" aria-label="自填车厢" hidden></label>
+                <label>座位或铺位<select id="postcardSeat"></select><input id="postcardSeatOther" aria-label="自填座位或铺位" hidden></label>
+              </div>
+              <div class="two-fields">
+                <label>票价<input id="postcardPrice" type="text" inputmode="decimal" placeholder="票价"></label>
+              </div>
+              <fieldset id="postcardMarks" class="ticket-marks"><legend>票面标记（可多选）</legend></fieldset>
+              <div class="two-fields">
+                <label>其他标记<input id="postcardMark" type="text" placeholder="可留空"></label>
+                <label>票面发售处<input id="postcardIssuer" type="text" placeholder="默认随出票站，可自填"></label>
+              </div>
+            </details>
+            <details class="field-group" data-group="passenger"><summary>乘车人<span class="group-value" id="groupPassengerValue"></span></summary>
+              <label class="toggle-row"><input id="paperNamed" type="checkbox" checked>实名票</label>
+              <div class="two-fields">
+                <label>旅客<input id="postcardPassenger" type="text" placeholder="旅客姓名或样张姓名"></label>
+                <label>证件号<input id="postcardIdNo" type="text" placeholder="可留空，票面自动脱敏"></label>
+              </div>
+              <div class="two-fields">
+                <label>证件类型<select id="paperDocument"><option value="">不印类型</option><option value="JM">JM 居民身份证</option><option value="HZ">HZ 护照</option><option value="other">其他证件</option></select></label>
+                <label id="paperRegionField" hidden>护照地区码<input id="paperRegion" type="text" maxlength="3" placeholder="可留空"></label>
+              </div>
+              <div class="group-tools"><button id="randomTicketIdentity" class="icon-text" type="button">随机乘车人和证件</button></div>
+            </details>
+            <details class="field-group" data-group="numbers"><summary>票号<span class="group-value" id="groupNumberValue"></span></summary>
+              <label>组号<input id="postcardGroupNo" type="text" maxlength="8" placeholder="可留空，1–4 位字母数字"></label>
+              <div class="two-fields">
+                <label>上票号<input id="postcardTicketNo" type="text" value="R000000"></label>
+                <label>下票号<input id="postcardBottomNo" type="text" readonly></label>
+              </div>
+              <label class="toggle-row"><input id="linkTicketNumbers" type="checkbox" checked>下票号末七位跟随上票号</label>
+              <label>联动方式<select id="paperSuffix"><option value="tail">末七位（短票号取全部）</option><option value="full">完整上票号</option></select></label>
+              <details class="serial-parts"><summary>下票号组成 <span class="help-dot" tabindex="0" role="note" title="前五位按出票站查站码（Wikidata TMIS，CC0），同名多码可改选并记住。第 6–7 位售票方式、第 8–10 位窗口号：据 2015 年上海铁路警方说明，00–09 车站发售、10–19 预约预订、20–29 代售、30–39 自动售票，窗口 001–200 为售票窗口。来源只公布区段，本工具在区段内随机，同一行程不变。第 11–14 位为财收结账月日，未填时用发售日，再无则用乘车日。">?</span></summary>
+                <div class="serial-grid">
+                  <span>出票站</span>
+                  <span class="serial-row"><input id="paperPrintStation" type="text" aria-label="出票站" placeholder="默认为出发站"><button id="paperUseOrigin" class="icon-text" type="button" title="恢复使用乘车出发站">随出发站</button></span>
+                  <span>1–5 站码</span>
+                  <span class="serial-row"><input id="paperStationPrefix" type="text" aria-label="打印站代码（前五位）" inputmode="numeric" maxlength="5" value="00000"><select id="paperStationChoice" aria-label="改选站码" hidden></select></span>
+                  <span>6–10 售票</span>
+                  <span class="serial-row"><input id="paperMiddleCode" type="text" aria-label="售票方式（2 位）＋窗口编号（3 位）" inputmode="numeric" maxlength="5" value="00010"><span id="paperSaleNote" class="serial-note"></span><button id="paperRerollSale" class="icon-text" type="button" title="在公开编号区段内重新随机">重随</button></span>
+                  <span>11–14 日期</span>
+                  <span class="serial-row"><input id="paperIssueDate" type="date" aria-label="发售日期"><input id="paperDateCode" aria-label="原票财收结账月日" inputmode="numeric" maxlength="4" placeholder="或原票 MMDD"></span>
+                </div>
+                <span id="paperStationHint" class="serial-note" aria-live="polite"></span>
+                <p id="paperSerialStatus" aria-live="polite"></p>
+              </details>
+              <div class="group-tools"><button id="randomTicketNumbers" class="icon-text" type="button">随机上下票号</button></div>
+            </details>
+            <details class="field-group" data-group="text"><summary>票面文字<span class="group-value" id="groupTextValue"></span></summary>
+              <div id="paperFormatFields" class="two-fields">
+                <label>票种<select id="paperKind"><option>报销凭证</option><option>乘车票</option><option>退票费凭证</option><option>中转签证</option><option>通票</option></select></label>
+                <label>票面<select id="paperSide"><option value="front">正面</option><option value="back">背面</option></select></label>
+              </div>
+              <div id="postcardUsageFields" class="two-fields">
+                <label><span id="postcardUsageLabel">票面用语</span><select id="postcardUsage" aria-labelledby="postcardUsageLabel">
+                  <option>仅供报销使用</option>
+                  <option>限乘当日当次车</option>
+                  <option>退票费</option><option value="blank">留空</option>
+                  <option value="__other">自定义</option>
+                </select></label>
+                <label id="postcardUsageCustomField" hidden>自定义用语<input id="postcardUsageOther" type="text" placeholder="可留空"></label>
+              </div>
+              <div id="paperThroughFields" class="two-fields" hidden>
+                <label>加快等级<input id="postcardAcceleration" type="text" placeholder="如普客、特快"></label>
+                <label>经由<input id="postcardVia" type="text" placeholder="经由路线简写"></label>
+                <label>终到站<input id="postcardFinalStation" type="text" placeholder="终到站"></label>
+                <label>有效期<input id="postcardValidity" type="text" inputmode="numeric" placeholder="如 3"></label>
+              </div>
+              <label>事由<input id="postcardPurpose" type="text" placeholder="如客快，可留空"></label>
+              <label>签证<input id="postcardVisa" type="text" placeholder="始发改签、变更到站等注记"></label>
+              <div class="two-fields">
+                <label>发车时间<input id="postcardDeparture" type="text" placeholder="09:00"></label>
+                <label>到达时间<input id="postcardArrival" type="text" placeholder="12:30"></label>
+              </div>
+              <div class="two-fields">
+                <label>出发站拼音<input id="postcardFromLatin" type="text" placeholder="可留空"></label>
+                <label>到达站拼音<input id="postcardToLatin" type="text" placeholder="可留空"></label>
+              </div>
+              <label>径路说明<input id="postcardRoute" type="text" placeholder="可留空，自动使用径路或站点摘要"></label>
+              <label>说明预设<select id="paperNoticePreset"><option value="classic">经典两行</option><option value="refund">遗失不补</option><option value="ferry">琼州海峡提示</option><option value="custom">自定义</option></select></label>
+              <label class="toggle-row"><input id="paperFrame" type="checkbox" checked>说明加虚线框</label>
+              <label>票面提示<input id="postcardNotice" type="text" value="买票请到12306 发货请到95306"></label>
+              <label>补充说明<input id="postcardNotice2" type="text" value="中国铁路祝您旅途愉快"></label>
+              <label>背面须知<textarea id="paperBackText" rows="3" placeholder="留空使用票种对应的收藏说明"></textarea></label>
+              <label class="toggle-row" id="paperStripeField" hidden><input id="paperStripe" type="checkbox">背面磁条</label>
+              <label>自定义水印<input id="postcardWatermark" type="text" placeholder="留空不显示"></label>
+              <label>寄语<textarea id="postcardCaption" rows="3">山川迢迢，来日方长。</textarea></label>
+            </details>
+            <details id="invoiceFields" class="field-group" hidden>
+              <summary>电子发票（铁路电子客票）</summary>
+              <p class="panel-note">版式按国家税务总局公告 2024 年第 8 号附件 1 的区域顺序。只做收藏样张，不是真实发票。</p>
+              <div class="two-fields">
+                <label>发票号码<input id="postcardInvoiceNo" type="text" inputmode="numeric" maxlength="20" placeholder="20 位，留空自动生成"></label>
+                <label>开票日期<input id="postcardInvoiceDate" type="date"></label>
+              </div>
+              <div class="two-fields">
+                <label>购买方名称<input id="postcardBuyer" type="text" placeholder="个人"></label>
+                <label>统一社会信用代码<input id="postcardBuyerTaxId" type="text" placeholder="可留空"></label>
+              </div>
+              <div class="two-fields">
+                <label>原发票号码<input id="postcardOriginalInvoiceNo" type="text" placeholder="红字发票才填"></label>
+                <label>提示信息<input id="postcardInvoiceNote" type="text" placeholder="留空使用样张声明"></label>
+              </div>
+            </details>
+        <label class="check" id="ticketQRNote"><input id="fullTicketQR" type="checkbox">完整票面文字码（含姓名和脱敏证件号）</label>
+        <details class="field-group" id="postcardCollectionGroup"><summary>本机合集<span class="group-value" id="postcardCollectionCount"></span></summary>
+              <div class="record-actions">
+                <button id="exportPostcardCollection" class="text-button" type="button">导出合集</button>
+                <button id="zipPostcardCollection" class="text-button" type="button" disabled>打包下载所选</button>
+                <button id="removePostcards" class="text-button" type="button" disabled>删除所选</button>
+                <label class="file-button">读取合集<input id="importPostcardCollection" type="file" accept=".json,application/json"></label>
+              </div>
+              <label class="toggle-row"><input id="postcardSelectAll" type="checkbox"> 全选<span id="postcardSelectionCount" class="group-value"></span></label>
+              <div id="postcardCollection" class="record-list"></div>
+            </details>
+            <details id="paperHistory" class="field-group"><summary>关于历史纸票</summary>
+              <p>自 2025 年 10 月 1 日起，境内铁路客运普遍使用电子发票。当时，跨境车票、应急纸质车票及通过铁路客票系统以外渠道办理的非实名制车票沿用原报销凭证。这里可按任意乘车日期制作旅程收藏。<a href="https://www.12306.cn/mormhweb/zxdt/202410/t20241023_43048.html">铁路公告</a></p>
+            </details>
+        <details id="paperVaultSection" class="postcard-fields"><summary>本人信息 <span class="help-dot" tabindex="0" role="note" title="资料用口令加密，只存在这个浏览器，不进入行程备份或明信片合集。刷新或关闭页面会锁定，忘记口令只能删除重建。实名票面和文字二维码只显示姓名及脱敏证件号；手填姓名或证件号时以手填为准。">?</span></summary>
+            <fieldset id="paperVaultFields"><legend>本地乘车人</legend>
+              <label>口令<input id="paperVaultPass" type="password" autocomplete="off" maxlength="256"></label>
+              <div class="record-actions"><button type="button" id="paperVaultUnlock" class="text-button">解锁</button><button type="button" id="paperVaultLock" class="text-button">锁定</button></div>
+              <label>姓名<input id="paperVaultName" autocomplete="off" maxlength="80"></label>
+              <label>证件类型<select id="paperVaultDoc"><option value="JM">居民身份证</option><option value="HZ">护照</option><option value="other">其他证件</option></select></label>
+              <label>证件号<input id="paperVaultID" type="password" autocomplete="off" maxlength="80"></label>
+              <button type="button" id="paperVaultSave" class="primary-button">加密保存并自动填入</button>
+              <label><input id="paperVaultUse" type="checkbox">自动填入实名票</label>
+              <button type="button" id="paperVaultDelete" class="text-button danger-text">删除本机资料</button>
+            </fieldset><p id="paperVaultStatus" role="status"></p>
+          </details>
+          <details class="postcard-fields" id="ticketTypeSettings">
+            <summary>铁路明信片 · 纸票字体</summary>
+            <label>票面中文字体<select id="ticketBodyFont"><option value="classic">按纸票分配（站名黑体，正文中宋）</option><option value="song">宋体</option><option value="hei">黑体</option><option value="kai">楷体</option><option value="core">Core Sans DS（本机字体）</option><option value="custom">自填本机字体名称</option></select></label>
+            <label>下票号字形<select id="ticketBottomInk"><option value="tall">瘦高</option><option value="compact">稍短</option></select></label>
+            <input id="ticketCustomFont" aria-label="本机字体名称" maxlength="80" hidden>
+            <div class="two-fields"><label>字形组<select id="ticketDigitGroup"><option value="body">票面数字</option><option value="train">车次数字</option></select></label><label>编辑数字<select id="ticketDigit"></select></label></div>
+            <svg id="ticketDigitCanvas" viewBox="-10 -6 100 112" tabindex="0" role="group" aria-label="拖动数字轮廓上的点，方向键可微调"></svg>
+            <p class="panel-note" id="ticketFontStatus">拖动轮廓上的点调整这个数字。选中点后可用方向键微调。</p>
+            <button type="button" id="ticketDigitReset" class="text-button">恢复这个数字</button>
+          </details>
+      </section>
+    </div>
+  </main>
+  <footer><span>铁道漫游 · 纪念票工作室</span><a href="licenses/TICKET-FONTS.txt">票面字体与来源</a></footer>
+  <p id="appToast" role="status" hidden></p>
+  <noscript>请启用 JavaScript 以预览和导出票面。</noscript>
+  <script src="data/ticket-stock.js"></script><script src="data/specimen-editor.js?v=0.6.1"></script>
+  <script src="paper-ticket.js"></script><script src="sale-code.js"></script><script src="ticket-vault.js"></script>
+  <script src="data/station-transliterations.js"></script><script src="vendor/qrcode-generator.js"></script>
+  <script src="journey-keepsakes.js"></script><script src="ticket-face.js"></script>
+  <script src="postcard-editor.js"></script><script src="ticket/site.js"></script>
+</body>
+</html>

@@ -44,9 +44,9 @@
   }
   const outline = (group,digit) => prefs.overrides[group+digit] || globalThis.RailSpecimenEditor?.[group]?.[digit] || digits[group][digit];
   function specimen(field,c) {
-    if(field==="trainCode" && /^[0-9DGKZ]$/.test(c)) return "RailSpecimenTrain";
+    if(field==="trainCode" && /^[0-9CDGKZ]$/.test(c)) return "RailSpecimenTrain";
     if(field==="fareSign" && /^[¥￥]$/.test(c)) return "RailSpecimenFare";
-    if((field==="time" && /^[0-9:]$/.test(c)) || (field==="seat" && /^[0-9DF]$/.test(c)) ||
+    if((field==="time" && /^[0-9:]$/.test(c)) || (field==="seat" && /^[0-9ACDF]$/.test(c)) ||
       (["year","month","day","coach","fare","fraction","identity"].includes(field) && /^[0-9]$/.test(c))) return "RailSpecimenBody";
   }
   function path(ctx, loops) {
@@ -134,13 +134,64 @@
     ctx.restore();
     return total * scale;
   }
+  const unit = (text,gap=.07) => ({text,factor:.59,rise:.16,gap});
+  const seatText = (text,gap=0) => ({text,factor:print.seatTextSize,rise:print.seatTextRise,gap});
+
+  function paperPlace(car, input, seatClass = "") {
+    const raw = String(input ?? "").trim();
+    const value = raw.normalize("NFKC").replace(/\s+/gu,"").replace(/^'/u,"");
+    let coach = String(car ?? "").normalize("NFKC").replace(/\s+/gu,"").replace(/车厢?$/u,"");
+    if (/^\d{1,2}$/.test(coach)) coach = coach.padStart(2,"0");
+    const spans = [];
+    if (coach) {
+      const added = coach.startsWith("加");
+      if (added) spans.push(seatText("加"));
+      const number = added ? coach.slice(1) : coach;
+      if (number) spans.push({text:number,field:"coach"});
+      spans.push(unit("车"));
+    }
+    const gap = coach ? .31 : 0;
+    function literal(label) {
+      if (label) spans.push(/^[^\x00-\x7f]+$/u.test(label) ? seatText(label,gap) : {text:label,gap});
+      return {coach,label,line:(coach ? coach+"车" : "")+label,spans};
+    }
+    function numbered(digits,width,letterBefore="",after="") {
+      const number = String(Number(digits)).padStart(width,"0")+letterBefore;
+      const sign = after ? seatText("号") : unit("号");
+      spans.push({text:number,field:"seat",gap}, sign);
+      if (after) spans.push(/^[A-Z]$/.test(after) ? {text:after,field:"seat"} : seatText(after));
+      const label = number+"号"+after;
+      return {coach,label,line:(coach ? coach+"车" : "")+label,spans};
+    }
+    let match = /^(\d{1,3})号([A-Za-z])$/.exec(value);
+    if (match && +match[1]) return numbered(match[1],3,"",match[2].toUpperCase());
+    match = /^(\d{1,3})([A-Za-z])号?$/.exec(value);
+    if (match && +match[1]) return /[a-z]/.test(match[2])
+      ? numbered(match[1],3,"",match[2].toUpperCase()) : numbered(match[1],2,match[2]);
+    match = /^(\d{1,3})号?([上中下])铺?$/u.exec(value);
+    if (match && +match[1]) return numbered(match[1],3,"",match[2]+"铺");
+    match = /^([上中下])铺(\d{1,3})号?$/u.exec(value);
+    if (match && +match[2]) return numbered(match[2],3,"",match[1]+"铺");
+    match = /^([上中下])铺?$/u.exec(value);
+    if (match) return literal(match[1]+"铺");
+    match = /^(\d{1,4})(号?)$/u.exec(value);
+    if (match && +match[1]) {
+      const level = {"1":"下铺","2":"中铺","3":"上铺"}[match[1].at(-1)];
+      if (/卧|双软/u.test(seatClass) && !seatClass.includes("代") && !match[2] && +match[1]>=11 && level)
+        return numbered(match[1].slice(0,-1),3,"",level);
+      if (match[1].length<=3) return numbered(match[1],3);
+    }
+    return literal(raw);
+  }
   function seatOptions(name) {
-    const type=seats.find(s=>s[1]===name)?.[2];
+    const entry=seats.find(s=>s[1]===name), type=entry?.[2];
     const numbers=(n,w=2)=>Array.from({length:n},(_,i)=>String(i+1).padStart(w,"0"));
     if (type==="standing") return ["无座"];
     if (type==="free") return ["不对号入座"];
     let options;
-    if (["two","three"].includes(type)) {
+    if (entry?.[0]==="卧代座") {
+      options=numbers(40,3).flatMap(n=>Array.from("abcdef",letter=>n+letter)).concat(numbers(128,3));
+    } else if (["two","three"].includes(type)) {
       const levels=type==="three"?["上铺","中铺","下铺"]:["上铺","下铺"];
       options=numbers(40).flatMap(n=>levels.map(l=>n+l));
     } else if (type==="room" || type==="roomBerth") {
@@ -260,6 +311,6 @@
     bottom.value=prefs.bottomInk; bottom.onchange=()=>{prefs.bottomInk=bottom.value;persist();};
     paint();
   }
-  globalThis.PaperTicket={seatOptions,searchSeats,setupSeatSearch,setupFonts,readyFonts,row,family,mask,travelKind,notices,defaultNotices,
+  globalThis.PaperTicket={seatOptions,paperPlace,unit,seatText,searchSeats,setupSeatSearch,setupFonts,readyFonts,row,family,mask,travelKind,notices,defaultNotices,
     serialSize:()=>prefs.bottomInk === "compact" ? .82 : 1};
 })();

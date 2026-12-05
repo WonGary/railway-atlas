@@ -12,14 +12,14 @@
   <link rel="apple-touch-icon" href="./touch.png">
   <link rel="stylesheet" href="./vendor/leaflet.css">
   <link rel="stylesheet" href="./styles.css">
-  <link rel="stylesheet" href="./ticket-typography.css?v=0.5.1">
+  <link rel="stylesheet" href="./ticket-typography.css?v=0.6.1">
   <!-- begin hosted analytics
   <script defer src="https://cloud.umami.is/script.js" data-website-id="ed1e7d34-dbac-4b46-b674-97137643448a" data-domains="wongary.github.io" data-exclude-search="true" data-exclude-hash="true" referrerpolicy="no-referrer"></script>
   end hosted analytics -->
 </head>
 <body>
   <header id="mapTopbar" class="topbar" data-ui-surface="topbar" data-window-name="顶部栏">
-    <div class="brand"><h1>铁道漫游</h1><span title="构建 6 · r22 · 车次字体 0.5.1" id="versionBadge">0.9.0</span></div>
+    <div class="brand"><h1>铁道漫游</h1><span title="构建 14 · r22.8 · 票面字体 0.6.1" id="versionBadge">0.9.0</span></div>
     <div class="top-actions">
       <button id="toggleWorkspace" class="text-button" aria-controls="workspacePanel" title="打开面板">面板</button>
       <button id="homeMap" class="text-button" title="返回全国视野">全国</button>
@@ -243,7 +243,7 @@
             </dialog>
           </section>
           <section class="experience-page" data-experience-page="postcard" hidden>
-            <div class="page-head"><h3>明信片</h3><div class="head-actions"><button id="savePostcardCollection" class="text-button" type="button" title="保存到本机合集">收藏</button><button id="downloadPostcard" class="primary-button" type="button">导出 PNG</button></div></div>
+            <div class="page-head"><h3>明信片</h3><div class="head-actions"><a class="text-button" href="./ticket/">独立制票页</a><button id="savePostcardCollection" class="text-button" type="button" title="保存到本机合集">收藏</button><button id="downloadPostcard" class="primary-button" type="button">导出 PNG</button></div></div>
             <div class="postcard-stage">
               <canvas id="postcardPreview" class="postcard-preview" width="1280" height="720"></canvas>
               <div class="postcard-toolbar">
@@ -269,6 +269,7 @@
               <p id="postcardStatus" role="status" class="panel-note"></p>
               <p id="manualReceiptNote" class="panel-note" hidden>手填行程：路线图和区间分享码需要先匹配铁路径路。</p>
             </div>
+            <!-- ticket:fields -->
             <div class="two-fields pair">
               <label>出发站<input id="postcardFrom" type="text"></label>
               <label>到达站<input id="postcardTo" type="text"></label>
@@ -397,12 +398,15 @@
                 <label>提示信息<input id="postcardInvoiceNote" type="text" placeholder="留空使用样张声明"></label>
               </div>
             </details>
+            <!-- /ticket:fields -->
             <details id="cardOutput" class="field-group">
               <summary>打印、壁纸与路线分享</summary>
               <label>路线图层<select id="cardMapPreset"><option value="standard">省界、国界与沿线城市</option><option value="simple">仅线路</option><option value="boundaries">省界和国界</option><option value="cities">主要城市</option><option value="stations">含经停站</option></select></label>
               <label><input type="checkbox" id="cardTrainContext" checked> 淡显车次全线</label>
+              <!-- ticket:export -->
               <label>导出格式<select id="cardExportFormat"><option value="ticket">票据 PDF（85.6 × 54 毫米）</option><option value="a4">A4 打印 PDF</option><option value="wallpaper">手机壁纸 PNG（1080 × 1920）</option><option value="svg">SVG（内嵌票面图像）</option></select></label>
               <button id="exportCardFormat" type="button" class="text-button">导出选定格式</button>
+              <!-- /ticket:export -->
               <button id="createRideShare" type="button" class="text-button">生成区间分享码</button>
               <div id="rideShareResult" hidden>
                 <canvas id="rideShareQR" width="240" height="240" aria-label="打开此乘车区间的二维码"></canvas>
@@ -414,6 +418,7 @@
               </div>
               <p id="cardExportStatus" class="panel-note" role="status"></p>
             </details>
+            <!-- ticket:collection -->
             <details class="field-group" id="postcardCollectionGroup"><summary>本机合集<span class="group-value" id="postcardCollectionCount"></span></summary>
               <div class="record-actions">
                 <button id="exportPostcardCollection" class="text-button" type="button">导出合集</button>
@@ -427,6 +432,7 @@
             <details id="paperHistory" class="field-group"><summary>关于历史纸票</summary>
               <p>自 2025 年 10 月 1 日起，境内铁路客运普遍使用电子发票。当时，跨境车票、应急纸质车票及通过铁路客票系统以外渠道办理的非实名制车票沿用原报销凭证。这里可按任意乘车日期制作旅程收藏。<a href="https://www.12306.cn/mormhweb/zxdt/202410/t20241023_43048.html">铁路公告</a></p>
             </details>
+            <!-- /ticket:collection -->
           </section>
           <section class="experience-page" data-experience-page="history" hidden>
             <p class="panel-note">正在读取有建设日期的轨道区段。</p>
@@ -487,6 +493,7 @@
           <h3 class="settings-heading">地图与界面</h3>
           <div id="mapSettings"></div>
           <h3 class="settings-heading">票面与乘车人</h3>
+          <!-- ticket:settings -->
           <details id="paperVaultSection" class="postcard-fields"><summary>本人信息 <span class="help-dot" tabindex="0" role="note" title="资料用口令加密，只存在这个浏览器，不进入行程备份或明信片合集。刷新或关闭页面会锁定，忘记口令只能删除重建。实名票面和文字二维码只显示姓名及脱敏证件号；手填姓名或证件号时以手填为准。">?</span></summary>
             <fieldset id="paperVaultFields"><legend>本地乘车人</legend>
               <label>口令<input id="paperVaultPass" type="password" autocomplete="off" maxlength="256"></label>
@@ -509,6 +516,7 @@
             <p class="panel-note" id="ticketFontStatus">拖动轮廓上的点调整这个数字。选中点后可用方向键微调。</p>
             <button type="button" id="ticketDigitReset" class="text-button">恢复这个数字</button>
           </details>
+          <!-- /ticket:settings -->
           <p id="offlineReady" class="panel-note" role="status" hidden></p>
           <details class="settings-backup"><summary>地图设置备份</summary>
             <button class="text-button" id="exportMapSettings">导出地图设置</button>
@@ -773,7 +781,7 @@
   <script src="./station-directory/paths/manifest.js"></script>
   <script src="./station-directory/section-router.js"></script>
   <script src="./station-directory/paths.js"></script>
-  <script src="./data/ticket-stock.js"></script><script src="./data/specimen-editor.js"></script><script src="./paper-ticket.js"></script><script src="./sale-code.js"></script><script src="./ticket-vault.js"></script>
+  <script src="./data/ticket-stock.js"></script><script src="./data/specimen-editor.js?v=0.6.1"></script><script src="./paper-ticket.js"></script><script src="./sale-code.js"></script><script src="./ticket-vault.js"></script>
   <script src="./ticket-face.js"></script><script src="./dated-calendar.js"></script><script src="./dated-timetable.js"></script>
   <script src="./data/station-transliterations.js"></script>
   <script src="./card-map.js"></script>
@@ -784,6 +792,7 @@
   <script src="./vendor/qrcode-generator.js"></script>
   <script src="./journey-keepsakes.js"></script>
   <script src="./year-review.js"></script>
+  <script src="./postcard-editor.js"></script>
   <script src="./app.js"></script>
   <script src="./rail-games.js"></script>
   <script src="./route-inspector.js"></script>

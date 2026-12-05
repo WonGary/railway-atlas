@@ -1,5 +1,5 @@
 const VERSION = "0.9.0";
-const SHELL = `railway-atlas-web-${VERSION}-9-r22.3-paper`;
+const SHELL = `railway-atlas-web-${VERSION}-14-r22.8-ticket`;
 // Retain immutable track, station and timetable chunks. City projections are versioned below.
 const DETAILS = "railway-atlas-detail-0.7.0";
 const base = self.registration.scope;
@@ -9,6 +9,7 @@ const coreFiles = [
   "fonts/AtlasTicketSong.woff2","fonts/AtlasTicketHei.woff2",
   "fonts/RailSpecimenTrain-Regular.ttf","fonts/RailSpecimenBody-Regular.ttf","fonts/RailSpecimenFare-Regular.ttf","data/specimen-editor.js",
   "dated-calendar.js","data/dated-calendar.json","dated-timetable.js","data/timetable-editions.json",
+  "postcard-editor.js","ticket/index.html","ticket/site.css","ticket/site.js",
   "ticket-face.js","paper-ticket.js","sale-code.js","ticket-vault.js","data/ticket-stock.js","data/station-transliterations.js","vendor/qrcode-generator.js","journey-keepsakes.js","year-review.js","line-focus.js","metro-handoff.js","metro-updates.js","metro-source.js","metro-loader.js","card-map.js",
   "station-directory/national.js","station-directory/print-station-codes.json","station-directory/ticket-sale-codes.json","data/journey-aliases.js","station-directory/cnrail.js","station-directory/catalog.js","station-directory/panel.js","station-directory/panel.css","station-directory/paths.js","station-directory/paths/manifest.js",
   "map-preferences.js","map-hit.js","station-labels.js","rail-layers.js","vector-basemap.js","station-board.js","cache-client.js",
@@ -85,10 +86,10 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET" || !request.url.startsWith(base)) return;
   const {pathname} = new URL(request.url);
   const path = pathname.slice(new URL(base).pathname.length);
-  if (request.mode === "navigate" && (path === "" || path === "index.html")) {
+  if (request.mode === "navigate" && ["", "index.html", "ticket/", "ticket/index.html"].includes(path)) {
     event.respondWith((async () => {
       const cache = await caches.open(SHELL);
-      const page = await cache.match(address("index.html"));
+      const page = await cache.match(address(path.startsWith("ticket/") ? "ticket/index.html" : "index.html"));
       if (!page) return fetch(request);
       // File servers may canonicalize index.html to "./". A navigation in
       // manual redirect mode rejects that cached redirect chain when offline.

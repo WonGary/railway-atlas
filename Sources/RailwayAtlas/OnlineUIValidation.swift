@@ -22,6 +22,11 @@ enum OnlineUIValidation {
         var observations: [String] = []
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if arguments.contains("--paper-seat-check") {
+                try PostcardDeliveryValidation.seatProof(in:directory)
+                NSApp.terminate(nil)
+                return
+            }
             if arguments.contains("--type-specimen-check") {
                 try PostcardDeliveryValidation.specimenProof(in:directory)
                 NSApp.terminate(nil)

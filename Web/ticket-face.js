@@ -484,22 +484,13 @@
       ["postcardPrice", "postcardFare"],
       valueFromJourney(journey, ["price", "fare"], String(Math.round(35 + generated() * 665)))
     );
-    const car = read(
-      ["postcardCar", "postcardCarriage"],
-      valueFromJourney(journey, ["car", "carriage"], String(Math.floor(generated() * 8) + 1).padStart(2, "0"))
-    );
-    const seat = read(
-      ["postcardSeat"],
-      valueFromJourney(
-        journey,
-        ["seat"],
-        `${String(Math.floor(generated() * 16) + 1).padStart(2, "0")}${String.fromCharCode(65 + Math.floor(generated() * 5))}`
-      )
-    );
-    const seatClass = read(
-      ["postcardSeatClass", "postcardClass"],
-      valueFromJourney(journey, ["seatClass", "className"], ["二等座", "一等座", "硬卧"][Math.floor(generated() * 3)])
-    );
+    // An empty field on a real card is unknown. Random sample fields are filled by the editor.
+    const placeField = (id, key, aliases) => element(id) ? inputValue([id]) :
+      String(journey?.ticket?.[key] ?? valueFromJourney(journey,aliases,""));
+    const car = placeField("postcardCar","coach",["car","carriage"]);
+    const seat = placeField("postcardSeat","seat",["seat"]);
+    const seatClass = placeField("postcardSeatClass","seatClass",["seatClass","className"]);
+    const place = PaperTicket.paperPlace(car,seat,seatClass);
     const notice = read(
       ["postcardNotice"],
       valueFromJourney(journey, ["notice"], defaults()[0])
@@ -580,6 +571,7 @@
       car,
       seat,
       seatClass,
+      place,
       gate:rawField("postcardGate",gate),
       mark,
       marks, customMark,
@@ -864,7 +856,7 @@
     text(ctx, data.seatClass, 319, 177, 19, {
       family: SERIF, weight: 700, align: "center", colour: palette.ink, maxWidth: 110
     });
-    text(ctx, `${data.car}车 ${data.seat}号`, 610, 177, 18, {
+    text(ctx, data.place.line, 610, 177, 18, {
       family: SERIF, weight: 700, align: "right", colour: palette.ink, maxWidth: 180
     });
     line(ctx, 28, 190, 612, 190, `${palette.accent}9c`, 0.8);
@@ -895,7 +887,7 @@
     text(ctx, data.departure || "—", 320, 145, 20, {
       family: MONO, weight: 800, align: "center", colour: palette.ink, maxWidth: 90
     });
-    text(ctx, `${data.car}车 ${data.seat}号`, 610, 145, 16, {
+    text(ctx, data.place.line, 610, 145, 16, {
       family: SANS, weight: 700, align: "right", colour: palette.ink, maxWidth: 175
     });
     text(ctx, `¥ ${data.price}`, 30, 176, 21, { family: MONO, weight: 800, colour: palette.ink, maxWidth: 120 });
@@ -948,7 +940,7 @@
     text(ctx, "票价", 47, 200, 12, { family: SANS, colour: palette.accent });
     text(ctx, `¥ ${data.price}`, 92, 200, 18, { family: MONO, weight: 700, colour: palette.ink });
     text(ctx, "席位", 203, 200, 12, { family: SANS, colour: palette.accent });
-    text(ctx, `${data.car}车 ${data.seat}号`, 245, 200, 16, { family: SANS, weight: 700, colour: palette.ink });
+    text(ctx, data.place.line, 245, 200, 16, { family: SANS, weight: 700, colour: palette.ink });
     text(ctx, "径路", 404, 200, 12, { family: SANS, colour: palette.accent });
     text(ctx, data.route, 442, 200, 12, { family: SERIF, colour: palette.ink, maxWidth: 152 });
     text(ctx, data.notice, 47, 228, 12, { family: SANS, weight: 700, colour: palette.accent, maxWidth: 530 });
@@ -1084,7 +1076,7 @@
       colour: palette.accent,
       maxWidth: 120
     });
-    text(ctx, `${data.car}车 ${data.seat}号 · ${data.seatClass}`, WIDTH - 30, 174, 15, {
+    text(ctx, [data.place.line,data.seatClass].filter(Boolean).join(" · "), WIDTH - 30, 174, 15, {
       family: SERIF,
       weight: 700,
       align: "right",
@@ -1191,7 +1183,7 @@
       colour: palette.accent,
       maxWidth: 135
     });
-    text(ctx, `${data.car}车 ${data.seat}号`, WIDTH - 30, 166, 15, {
+    text(ctx, data.place.line, WIDTH - 30, 166, 15, {
       family: SANS,
       weight: 700,
       align: "right",
@@ -1322,7 +1314,7 @@
     text(ctx, "→", 258, 99, 11, { family: SANS, colour: ink });
     text(ctx, `${data.toTicket}站`, 278, 100, 16, { family: SERIF, weight: 800, colour: ink, maxWidth: 128 });
 
-    const dateLine = `${data.dateText}　${data.departure ? data.departure + " 开" : "时间未填"}　${data.seatClass || "席别"}　${data.car || "01"}车 ${data.seat || "01A"}号`;
+    const dateLine = [data.dateText,data.departure ? data.departure+" 开" : "时间未填",data.seatClass,data.place.line].filter(Boolean).join("　");
     text(ctx, dateLine, 44, 128, 10.5, { family: SANS, weight: 700, colour: ink, maxWidth: 440 });
 
     const fareLine = `票价 ¥${data.price || "0.00"}` + (data.invoiceNet ? `　金额 ¥${data.invoiceNet}　税率 9%　税额 ¥${data.invoiceTax}` : "") + `　价税合计 ¥${data.price || "0.00"}`;
@@ -1382,7 +1374,7 @@
     text(ctx, `${data.dateText}　${data.departure || "—"}`, 67, 145, 17, { family: SERIF, weight: 700, colour: palette.ink, maxWidth: 320 });
     text(ctx, data.seatClass, 606, 145, 17, { family: SERIF, weight: 700, align: "right", colour: palette.ink });
     text(ctx, `¥ ${data.price}`, 67, 177, 21, { family: MONO, weight: 800, colour: palette.ink });
-    text(ctx, `${data.car}车 ${data.seat}号`, 606, 177, 17, { family: SERIF, weight: 700, align: "right", colour: palette.ink });
+    text(ctx, data.place.line, 606, 177, 17, { family: SERIF, weight: 700, align: "right", colour: palette.ink });
     routeMap(ctx, route, [67, 201, 500, 86], palette, { showStations: true, weight: 2.3, cityLimit: 6 });
     text(ctx, `${data.passenger} · ${data.idNoDisplay}`, 67, 309, 13, { family: SANS, colour: palette.ink, maxWidth: 500 });
     text(ctx, data.notice, 606, 309, 12, { family: SANS, weight: 700, align: "right", colour: palette.accent, maxWidth: 300 });
@@ -1421,7 +1413,7 @@
     text(ctx, data.ticketNo, 610, 40, 14, { family: MONO, align: "right", colour: palette.ink, maxWidth: 170 });
     stationHeader(ctx, data, palette, { top: 104, stationSize: 35, family: SANS });
     text(ctx, `${data.dateText}　${data.departure || "—"}`, 31, 146, 17, { family: SANS, weight: 700, colour: palette.ink, maxWidth: 285 });
-    text(ctx, `${data.car}车 ${data.seat}号`, 610, 146, 17, { family: SANS, weight: 700, align: "right", colour: palette.ink, maxWidth: 180 });
+    text(ctx, data.place.line, 610, 146, 17, { family: SANS, weight: 700, align: "right", colour: palette.ink, maxWidth: 180 });
     text(ctx, `¥ ${data.price}`, 31, 177, 21, { family: MONO, weight: 800, colour: palette.ink });
     text(ctx, data.seatClass, 610, 177, 17, { family: SANS, weight: 700, align: "right", colour: palette.ink });
     routeMap(ctx, route, [31, 195, 350, 79], palette, { showStations: false, weight: 2.1 });
@@ -1499,7 +1491,7 @@
   function ticketText(data, stock) {
     const fields = [
       ["车次",data.train],["出发站",data.from],["到达站",data.to],["乘车日期",data.date],["发车时间",data.departure],
-      ["席别",data.seatClass],["车厢",data.car],["席位",stock.seat],["票价",data.price],["标记",data.mark],
+      ["席别",data.seatClass],["车厢",data.place.coach],["席位",data.place.label],["票价",data.price],["标记",data.mark],
       ["检票",data.gate],["组号",stock.group],["上票号",stock.top],["下票号",stock.bottom],["乘车人",data.passenger],["证件",data.idNoDisplay],
       ["证件类型",stock.document],["发售处",stock.issuer],["出发站拼音",data.fromLatin === "ORIGIN" ? "" : data.fromLatin],
       ["到达站拼音",data.toLatin === "DESTINATION" ? "" : data.toLatin],["票种",stock.kind],
@@ -1516,7 +1508,7 @@
       "电子客票号："+data.electronicTicketNo,"购买方名称："+data.buyer,
       "车次："+data.train+" "+data.from+"→"+data.to,
       "乘车："+data.date+" "+data.departure+"开",
-      "席别："+data.seatClass+" "+data.car+"车"+data.seat,
+      "席别："+data.seatClass+" "+data.place.line,
       "票价："+data.price,"乘车人："+data.passenger,
       "身份证件号："+data.idNoDisplay,
       "说明：纪念样张，不能用于报销",
@@ -1530,7 +1522,6 @@
     return {
       top:rawField("postcardTicketNo",data.ticketNo),bottom:rawField("postcardBottomNo",data.bottomNo),
       group:rawField("postcardGroupNo"),
-      seat: !data.seat || /号$|铺$|包厢$|^无座$|^不对号入座$/.test(data.seat) ? data.seat : data.seat+"号",
       issuer:printedOffice(),kind,usage,
       fifth:through ? [data.acceleration,data.via?`经由 ${data.via}`:"",data.finalStation?`至 ${data.finalStation}站`:""].filter(Boolean).join("　") : (fifth?usage:""),
       sixth:through ? (data.validity?`${data.validity}日内到有效`:"") : (fifth?(kind==="退票费凭证"?"仅供报销使用":""):usage),
@@ -1616,14 +1607,12 @@
     station(data.toTicket,data.toLatin==="DESTINATION" ? "" : data.toLatin,494);
     row([{text:data.train,role:"train",field:"trainCode"}],320,90,36,136,"center");
     line(ctx,261,98,379,98,ink,1.6);line(ctx,372,93,379,98,ink,1.6);
-    const unit = (text,gap=.07) => ({text,factor:.59,rise:.16,gap});
+    const unit = PaperTicket.unit;
     const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(data.date);
     const calendar = date ? [{text:date[1],field:"year"},unit("年"),{text:date[2],field:"month",gap:.12},
       unit("月"),{text:date[3],field:"day",gap:.12},unit("日")] : [{text:data.dateText}];
     row(data.departure?[...calendar,{text:data.departure,field:"time",gap:.35},unit("开")]:calendar,26,156,31,350);
-    const seat = /^([0-9A-Za-z]+)(.*)$/u.exec(stock.seat);
-    row([...(data.car?[{text:data.car,field:"coach"},unit("车")]:[]), ...(seat ?
-      [{text:seat[1],field:"seat",gap:.31},unit(seat[2])] : [{text:stock.seat,gap:.31}])],482.5,156,31,209,"center");
+    row(data.place.spans,482.5,156,31,209,"center");
     if(data.price) {
       const parts=data.price.split(".");
       row([{text:"¥",factor:.83,rise:.065,field:"fareSign"},{text:parts[0],field:"fare",gap:.15},
@@ -1641,7 +1630,7 @@
       });
       if (extra) row(data.customMark,left+marks.length*(size+2)+extra/2,191,16,extra,"center");
     }
-    row(data.seatClass,480,192,23,190,"center");
+    row([PaperTicket.seatText(data.seatClass)],482.5,192,31,209,"center");
     row(stock.fifth,27,230,25,435);row(stock.sixth,27,259,25,435);
     if(data.purpose) row("事由："+data.purpose,27,278,13,230);
     if(data.visa) row("签证："+data.visa,266,278,13,203);

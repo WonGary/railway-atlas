@@ -91,7 +91,7 @@ async function check({browser,devices,url}, phone, folder) {
     const ticketText = await page.evaluate(() => RailwayTicketFace.ticketText(cardRoute));
     assert.match(ticketText, /^票面用语：陇南出发，广元留念$/m);
     assert.match(ticketText,/标记：学惠/);
-    assert.match(ticketText,/席位：03下铺/);
+    assert.match(ticketText,/席位：003号下铺/);
     assert.match(ticketText,/下票号：45231000101015A000007/);
     assert.match(ticketText,/下票号：.*[A-Z0-9]{7}$/m);
     assert.match(ticketText,/https:\/\/wongary\.github\.io\/railway-atlas/);

@@ -185,15 +185,10 @@ struct RailwayPostcardTicket: Equatable, Sendable {
     var orderedMarks: [String] { availableMarks.filter(marks.contains) }
     var ticketMark: String { (orderedMarks + [customMark]).joined() }
     var displayedMark: String { ticketMark.isEmpty ? "成人" : ticketMark }
-    var seatLabel: String {
-        if seatNumber.hasSuffix("上") || seatNumber.hasSuffix("中") || seatNumber.hasSuffix("下") ||
-            (seatClass.contains("卧") && seatNumber.allSatisfy(\.isNumber)) {
-            let place = PassportSeat.read(seatNumber,seatClass:seatClass)
-            if place.kind == "卧铺" || place.kind == "仅知铺别" { return place.label }
-        }
-        return seatNumber.isEmpty || ["无座","不对号入座"].contains(seatNumber) || seatNumber.hasSuffix("铺") || seatNumber.hasSuffix("包厢") || seatNumber.hasSuffix("号")
-            ? seatNumber : seatNumber + "号"
-    }
+    var paperSeat: PaperSeat { PaperSeat(seatNumber, seatClass: seatClass) }
+    var seatLabel: String { paperSeat.label }
+    var printedCoach: String { PaperSeat.coach(coachNumber) }
+    var printedPlace: String { (printedCoach.isEmpty ? "" : printedCoach + "车") + seatLabel }
     private(set) var linksNumbers = true
     var printStationName = ""
     var printStationCode = "00000"
@@ -450,8 +445,7 @@ struct RailwayPostcardTicket: Equatable, Sendable {
     mutating func applyPassport(_ t: PassportTicket?) {
         guard let t else { return }
         seatClass = t.seatClass; coachNumber = t.coach
-        let sourceSeat = t.seat.trimmingCharacters(in:.whitespacesAndNewlines)
-        seatNumber = sourceSeat.wholeMatch(of:#/[0-9]{1,3}[A-Za-z]号?/#) != nil ? sourceSeat : t.place.label
+        seatNumber = t.seat
         fare = t.fare
         if t.attribute == "学生票" { marks.insert("学") } else { marks.remove("学") }
         if t.printedNumber != nil || t.printedSerial != nil { applyPrinted(number: t.printedNumber, serial: t.printedSerial) }
@@ -1213,7 +1207,7 @@ struct PostcardTicketEditor: View {
 
     private var seatSummary: String {
         [ticket.seatClass,
-         ticket.coachNumber.isEmpty && ticket.seatNumber.isEmpty ? "" : "\(ticket.coachNumber)车 \(ticket.seatLabel)",
+         ticket.printedPlace,
          ticket.fare.isEmpty ? "" : "¥\(ticket.printedFare)"].filter { !$0.isEmpty }.joined(separator: " · ")
     }
     private var passengerSummary: String {
@@ -1629,8 +1623,7 @@ struct TicketPostcardArt: View {
                 HStack(alignment: .firstTextBaseline, spacing: 20) {
                     Text(TicketText.displayed(ticket.ticketMark, placeholder: "成人"))
                     Text(TicketText.displayed(ticket.seatClass, placeholder: "二等座"))
-                    Text("\(TicketText.displayed(ticket.coachNumber, placeholder: "01"))车")
-                    Text(TicketText.displayed(ticket.seatNumber, placeholder: "01A号"))
+                    Text(ticket.printedPlace)
                     Spacer()
                 }
                 .font(TicketTypography.chinese(.blue, size: 18))
@@ -1770,7 +1763,7 @@ struct TicketPostcardArt: View {
                 Text(TicketText.displayed(ticket.date.isEmpty ? journey.date : ticket.date, placeholder: "乘车日期"))
                 Text(TicketText.displayed(ticket.departureTime.isEmpty ? journey.departure : ticket.departureTime, placeholder: "时间") + " 开")
                 Text(TicketText.displayed(ticket.seatClass, placeholder: "席别"))
-                Text("\(TicketText.displayed(ticket.coachNumber, placeholder: "01"))车 \(TicketText.displayed(ticket.seatLabel, placeholder: "01A号"))")
+                Text(ticket.printedPlace)
                 Spacer(minLength: 0)
             }
             .font(TicketTypography.chinese(.blue, size: 14))
@@ -1927,7 +1920,7 @@ struct TicketPostcardArt: View {
                         Text(caption.isEmpty ? "一路山河，一程记忆。" : String(caption.prefix(100)))
                             .font(TicketTypography.chinese(style, size: 18))
                             .lineLimit(2)
-                        Text([ticket.shownPassenger,"\(ticket.coachNumber)车 \(ticket.seatLabel)"].filter { !$0.isEmpty }.joined(separator:" · "))
+                        Text([ticket.shownPassenger,ticket.printedPlace].filter { !$0.isEmpty }.joined(separator:" · "))
                             .font(TicketTypography.chinese(style, size: 13))
                             .lineLimit(1)
                         Text(TicketText.displayed(ticket.route, placeholder: "出发站 → 到达站"))
@@ -2008,7 +2001,7 @@ struct TicketPostcardArt: View {
                         Text(caption.isEmpty ? "一路山河，一程记忆。" : String(caption.prefix(100)))
                             .font(TicketTypography.chinese(style, size: 19))
                             .lineLimit(2)
-                        Text([ticket.shownPassenger,"\(ticket.coachNumber)车 \(ticket.seatLabel)"].filter { !$0.isEmpty }.joined(separator:" · "))
+                        Text([ticket.shownPassenger,ticket.printedPlace].filter { !$0.isEmpty }.joined(separator:" · "))
                             .font(TicketTypography.chinese(style, size: 13))
                             .lineLimit(1)
                         Text(TicketText.displayed(ticket.route, placeholder: "乘车区间待填"))

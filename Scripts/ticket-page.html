@@ -1,0 +1,58 @@
+<!doctype html>
+<!-- Generated from Scripts/ticket-page.html and the marked forms in Web/index.html. -->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; object-src 'none'">
+  <base href="../">
+  <title>铁路纪念票 · 铁道漫游</title>
+  <meta name="description" content="用自己的乘车记录制作红纸票、蓝色磁介票和历史报销凭证纪念票，收藏或导出打印。">
+  <link rel="icon" href="icon-192.png">
+  <link rel="stylesheet" href="ticket-typography.css?v=0.6.1">
+  <link rel="stylesheet" href="ticket/site.css">
+</head>
+<body>
+  <header class="mast"><a href="./"><img src="icon-192.png" alt="" width="25" height="25">铁道漫游</a><a href="./">返回地图 ↗</a></header>
+  <main>
+    <h1>铁路纪念票</h1>
+    <div class="studio">
+      <section class="workprint" aria-label="票面预览与导出">
+        <div class="paper-bed"><canvas id="postcardPreview" width="1280" height="808" aria-label="当前纪念票预览"></canvas></div>
+        <label class="picker">票样<select id="postcardStyle">
+          <option value="stock-blue">蓝色磁介票</option><option value="stock-red">红色纸票</option>
+          <option value="stock-receipt">历史纸质报销凭证</option><option value="voucher-replica">铁路电子发票纪念样张</option>
+        </select></label>
+        <div class="actions">
+          <button id="downloadPostcard" class="primary-button" type="button" disabled>下载 PNG</button>
+          <button id="savePostcardCollection" type="button" disabled>收藏本张</button>
+          <button id="nextTicket" type="button" disabled title="收藏本张，递增上票号，继续编辑">收藏并制下一张</button>
+        </div>
+        <details id="cardOutput" class="field-group"><summary>打印与其他格式</summary>
+          <!-- insert:export -->
+          <p id="cardExportStatus" role="status"></p>
+        </details>
+        <p class="note">为旅程留作纪念。票面内容在浏览器内生成，证件号按掩码显示。</p>
+        <p id="postcardStatus" role="status"></p>
+      </section>
+      <section class="editor" aria-label="编辑票面">
+        <div class="section-head"><h2>行程与票面</h2><button id="postcardRandomize" type="button">填充样张</button></div>
+        <!-- insert:fields -->
+        <label class="check" id="ticketQRNote"><input id="fullTicketQR" type="checkbox">完整票面文字码（含姓名和脱敏证件号）</label>
+        <!-- insert:collection -->
+        <!-- insert:settings -->
+      </section>
+    </div>
+  </main>
+  <footer><span>铁道漫游 · 纪念票工作室</span><a href="licenses/TICKET-FONTS.txt">票面字体与来源</a></footer>
+  <p id="appToast" role="status" hidden></p>
+  <noscript>请启用 JavaScript 以预览和导出票面。</noscript>
+  <script src="data/ticket-stock.js"></script><script src="data/specimen-editor.js?v=0.6.1"></script>
+  <script src="paper-ticket.js"></script><script src="sale-code.js"></script><script src="ticket-vault.js"></script>
+  <script src="data/station-transliterations.js"></script><script src="vendor/qrcode-generator.js"></script>
+  <script src="journey-keepsakes.js"></script><script src="ticket-face.js"></script>
+  <script src="postcard-editor.js"></script><script src="ticket/site.js"></script>
+</body>
+</html>

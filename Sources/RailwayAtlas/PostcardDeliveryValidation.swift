@@ -11,29 +11,100 @@ enum PostcardDeliveryValidation {
     static func specimenProof(in folder: URL) throws {
         _ = PaperCatalog.registerTicketFaces
         var receipts = [String:String]()
-        for (field, sample) in [("trainCode","G45"),("time","08:38"),("seat","03F"),("fareSign","¥￥")] {
+        let fontChecks = [
+            ("trainCode", "CDGKZ0123456789", "0.601"),
+            ("time", "08:38", "0.600"),
+            ("seat", "03ACDF", "0.600"),
+            ("identity", "2580", "0.600"),
+            ("fareSign", "¥￥", "0.600")
+        ]
+        for (field, sample, version) in fontChecks {
             for c in sample {
                 guard let name=PaperCatalog.specimenFace(field,c) else { throw DataError.invalid("缺少 \(field) 字形") }
                 let f=CTFontCreateWithName(name as CFString,100,nil)
                 var u=Array(String(c).utf16)[0], g=CGGlyph(0)
-                guard CTFontCopyPostScriptName(f) as String == name, CTFontGetGlyphsForCharacters(f,&u,&g,1), g != 0
-                else { throw DataError.invalid("未实际载入 \(name) 的 \(c)") }
+                guard CTFontCopyPostScriptName(f) as String == name,
+                      let loadedVersion = CTFontCopyName(f,kCTFontVersionNameKey) as String?,
+                      loadedVersion == "Version \(version)",
+                      CTFontGetGlyphsForCharacters(f,&u,&g,1), g != 0
+                else { throw DataError.invalid("未载入 \(name) \(version) 的 \(c)") }
                 receipts[field]=name
+                receipts["\(field)Version"] = loadedVersion
             }
         }
-        for (n, suffix) in ["017a","03F","013b"].enumerated() {
+        let tickets: [(train: String, seat: String, blue: Bool)] = [
+            ("G4508","017a",true), ("D845","03F",true), ("K104","013b",true),
+            ("C2478","08C",true), ("G5286","07A",true),
+            ("D239","09D",true), ("D239","09D",false)
+        ]
+        for (n, sample) in tickets.enumerated() {
+            let suffix = sample.seat
             var row=PassportTicket(); row.seat=suffix; row.seatClass="二等座"; row.coach="08"; row.fare="98.5"
-            var ride=RailJourney(date:"2026-01-30",train:["G4508","D845","K104"][n],from:"甲东",to:"乙南",departure:n==1 ? "" : "08:38")
+            var ride=RailJourney(date:"2026-01-30",train:sample.train,from:"甲东",to:"乙南",departure:n==1 ? "" : "08:38")
             ride.ticket=row
             var ticket=RailwayPostcardTicket.forJourney(ride)
             guard ticket.seatNumber==suffix else { throw DataError.invalid("座号丢失零或大小写") }
             ticket.checkNumber=n==1 ? "" : "5B"; ticket.issuer="纪念样张"
-            let renderer=ImageRenderer(content:ReferenceTicketFace(blue:true,receipt:true,ticket:ticket,journey:ride,shareCode:nil,typeOverride:PaperType()).environment(\.colorScheme,.light))
+            let renderer=ImageRenderer(content:ReferenceTicketFace(blue:sample.blue,receipt:sample.blue,ticket:ticket,journey:ride,shareCode:nil,typeOverride:PaperType()).environment(\.colorScheme,.light))
             renderer.scale=2
             guard let image=renderer.cgImage else { throw DataError.invalid("纪念票未渲染") }
-            try PostcardOutput.png.encode(image).write(to:folder.appendingPathComponent("native-\(ride.train).png"))
+            let filename = sample.blue ? "native-\(ride.train).png" : "native-\(ride.train)-red.png"
+            try PostcardOutput.png.encode(image).write(to:folder.appendingPathComponent(filename))
         }
         try JSONEncoder().encode(receipts).write(to:folder.appendingPathComponent("specimen.json"))
+    }
+
+    static func seatProof(in folder: URL) throws {
+        let cases: [(String, String, String, String, String?)] = [
+            ("硬卧","03","0022","03车002号中铺","middle"),
+            ("软卧","06","12上","06车012号上铺",nil),
+            ("硬卧","加7","0183","加7车018号上铺","sleeper"),
+            ("硬卧代硬座","02","009d","02车009号D","converted"),
+            ("软卧代软座","04","019c","04车019号C",nil),
+            ("硬座","04","029","04车029号","hard"),
+            ("新空调硬座","14","65","14车065号","ac-hard"),
+            ("二等座","02","009D","02车09D号","emu"),
+            ("一等座","15","06C","15车06C号",nil),
+            ("软座","2","9号","02车009号",nil),
+            ("新空调软座","4","65","04车065号","ac-soft"),
+            ("硬座","08","017a","08车017号A",nil),
+            ("软卧","加2","6下铺","加2车006号下铺","lower")
+        ]
+        let small = PaperSpan.unit("日")
+        var results = [String]()
+        for (name, coach, raw, expected, filename) in cases {
+            var source = PassportTicket()
+            source.seatClass = name; source.coach = coach; source.seat = raw
+            var ride = RailJourney(date:"2026-01-30",train:"D239",from:"甲东",to:"乙南",departure:"08:38")
+            ride.ticket = source
+            let ticket = RailwayPostcardTicket.forJourney(ride)
+            let spans = ticket.paperSeatSpans
+            let nonfinalSign = PaperSpan.seatText("号")
+            let expectedSign = expected.hasSuffix("号") ? small : nonfinalSign
+            let lastFactor = expected.hasSuffix("铺") ? nonfinalSign.factor : expected.hasSuffix("号") ? small.factor : 1
+            let prefix = spans.first
+            guard PaperCatalog.seats.contains(where: { $0[1] == name }),
+                  ticket.seatNumber == raw, ride.ticket?.seat == raw, ticket.printedPlace == expected,
+                  spans.map(\.text).joined() == expected, let sign = spans.first(where: { $0.text == "号" }),
+                  sign.factor == expectedSign.factor, sign.rise == expectedSign.rise,
+                  spans.last?.factor == lastFactor,
+                  !coach.hasPrefix("加") || (prefix?.text == "加" && prefix?.factor == nonfinalSign.factor)
+            else { throw DataError.invalid("席位排版不符：\(name) \(raw) → \(ticket.printedPlace)") }
+            let text = "甲东站 D239 乙南站\n2026年01月30日08:38开\n\(expected)\n¥98.5元 \(name)"
+            guard let scanned = JourneyDocumentImport.paperTicket(text), scanned.ticket?.seatClass == name,
+                  RailwayPostcardTicket.forJourney(scanned).printedPlace == expected,
+                  scanned.ticket?.place.code == source.place.code
+            else { throw DataError.invalid("席位文字回读失败：\(expected)") }
+            results.append("\(name) \(raw) → \(expected)")
+            if let filename {
+                let renderer = ImageRenderer(content:ReferenceTicketFace(blue:true,receipt:false,ticket:ticket,
+                    journey:ride,shareCode:nil,typeOverride:PaperType()).environment(\.colorScheme,.light))
+                renderer.scale = 2
+                guard let image = renderer.cgImage else { throw DataError.invalid("未生成 \(expected) 票样") }
+                try PostcardOutput.png.encode(image).write(to:folder.appendingPathComponent("seat-\(filename).png"))
+            }
+        }
+        try results.joined(separator:"\n").write(to:folder.appendingPathComponent("seats.txt"), atomically:true, encoding:.utf8)
     }
 
     #if os(macOS)
@@ -216,7 +287,7 @@ enum PostcardDeliveryValidation {
             throw DataError.invalid("组号、事由或签证未写入文字码")
         }
         let text = ticket.qrText(for: journey, receipt:true)
-        guard ["席位：03下铺","标记：学惠","下票号：45231000101015A000007","证件：RA991234567800**","票面用语：陇南出发，广元留念"].allSatisfy(text.contains),
+        guard ["席位：003号下铺","标记：学惠","下票号：45231000101015A000007","证件：RA991234567800**","票面用语：陇南出发，广元留念"].allSatisfy(text.contains),
               text.hasSuffix("https://wongary.github.io/railway-atlas"), !text.contains(ticket.identityNumber), !text.contains(journey.note)
         else { throw DataError.invalid("票面文字码有误") }
         let compactText = ticket.compactQRText(for: journey)

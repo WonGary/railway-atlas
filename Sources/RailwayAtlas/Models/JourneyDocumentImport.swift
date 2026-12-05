@@ -27,9 +27,15 @@ enum JourneyDocumentImport {
             train: train.replacingOccurrences(of:" ",with:""), from: stations.first ?? "", to: stations.dropFirst().first ?? "",
             departure: time.map { String(format:"%02d:%@",Int($0[0]) ?? 0,$0[1]) } ?? "", source:"纸票 OCR · 待核对")
         var t = PassportTicket(); t.fare = fare
-        t.seatClass = captures("(商务座|特等座|一等座|二等座|硬座|软座|硬卧|软卧|无座)").first?.first ?? ""
-        t.coach = captures(#"(\d{1,3})\s*车"#).first?.first ?? ""
-        t.seat = captures(#"\d{1,3}\s*车\s*(\d{1,3}[A-Za-z上中下]?)\s*(?:号|铺)?"#).first?.first ?? ""
+        let seatClasses = PaperCatalog.seats.map { $0[1] }.sorted { $0.count > $1.count }
+        t.seatClass = seatClasses.first(where: s.contains) ?? ""
+        let carriage = #"((?:加[ \t]*)?[0-9]{1,3})[ \t]*车(?:厢)?"#
+        t.coach = captures(carriage).first?.first?.filter { !$0.isWhitespace } ?? ""
+        let place = #"[ \t]*([0-9]{1,4}(?:[ \t]*号[ \t]*(?:[上中下]铺?|[A-Za-z](?![A-Za-z0-9]))|[ \t]*[A-Za-z][ \t]*号?|[ \t]*[上中下]铺?|[ \t]*号)?)"#
+        if let raw = captures(carriage + place).first?.last {
+            let parsed = PassportSeat.read(raw, seatClass: t.seatClass)
+            t.seat = parsed.code.isEmpty ? raw.trimmingCharacters(in: .whitespaces) : parsed.code
+        }
         // Printed numbers, not identity data: the red upper number and the 21-character lower serial.
         t.printedNumber = captures(#"(?<![A-Za-z0-9])([A-Z]\d{6})(?![A-Za-z0-9])"#).first?.first
         t.printedSerial = captures(#"(?<![0-9])((?:\d\s?){14}[A-Z](?:\s?\d){6})(?![0-9A-Z])"#).first?.first

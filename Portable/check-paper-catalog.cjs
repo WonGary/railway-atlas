@@ -105,7 +105,7 @@ withBrowser(async ({browser,url}) => {
     assert.ok(Math.abs(typography.clock-(202+23.5+4*3.5))<.15);
     await search("ＹＷ","硬卧");
     await id("postcardSeat").selectOption("03中铺");
-    assert.ok((await payload()).includes("席位：03中铺"));
+    assert.ok((await payload()).includes("席位：003号中铺"));
     await search("gaobao","高级软卧");
     await search("天山号","高级软卧双人间");
     await search("D","优选一等座");

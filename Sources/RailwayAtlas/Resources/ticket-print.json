@@ -5,6 +5,8 @@
   },
   "serialWidth": 0.8105,
   "seatLetterSize": 0.83,
+  "seatTextSize": 0.80,
+  "seatTextRise": 0.06,
   "families": {
     "classic": ["STZhongsong", "AtlasTicketSong", "SimSun", "Songti SC", "Noto Serif CJK SC"],
     "station": ["SimHei", "AtlasTicketHei", "Heiti SC", "PingFang SC", "Noto Sans CJK SC"],

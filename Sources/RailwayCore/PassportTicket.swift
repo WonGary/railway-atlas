@@ -29,6 +29,11 @@ public struct PassportSeat: Equatable, Sendable {
         if let m = s.wholeMatch(of: #/([上中下])铺?/#) {
             return .init(code:"",label:"\(m.1)铺",kind:"仅知铺别")
         }
+        // On paper the convertible berth letter follows 号, even when it is uppercase.
+        if let m = s.wholeMatch(of: #/([0-9]{1,3})号([A-Za-z])/#), let n = Int(m.1), n > 0 {
+            let letter = m.2.lowercased()
+            return .init(code: String(format:"%03d", n) + letter, label:"\(n)\(letter)", kind:"卧代座")
+        }
         if let m = s.wholeMatch(of: #/([0-9]{1,3})([a-zA-Z])号?/#), let n = Int(m.1), n > 0 {
             let suffix = String(m.2)
             return .init(code:String(format:"%03d",n) + suffix, label:"\(n)\(suffix)",
@@ -47,6 +52,47 @@ public struct PassportSeat: Equatable, Sendable {
             }
         }
         return .init(code:"",label:raw,kind:raw.isEmpty ? "" : "待核对")
+    }
+}
+
+/// A paper spelling, independent of the raw field stored in the passport or postcard editor.
+public enum PaperSeat: Equatable, Sendable {
+    case numbered(String, afterNumberSign: String)
+    case literal(String)
+
+    public init(_ input: String, seatClass: String) {
+        let parsed = PassportSeat.read(input, seatClass: seatClass)
+        let prefix = String(parsed.code.dropLast())
+        switch parsed.kind {
+        case "卧代座":
+            self = .numbered(prefix, afterNumberSign: parsed.code.suffix(1).uppercased())
+        case "座位":
+            let row = Int(prefix) ?? 0
+            self = .numbered(String(format: "%02d", row) + parsed.code.suffix(1), afterNumberSign: "")
+        case "卧铺":
+            self = .numbered(prefix, afterNumberSign: String(parsed.label.suffix(2)))
+        default:
+            let raw = parsed.label.precomposedStringWithCompatibilityMapping.trimmingCharacters(in: .whitespaces)
+            if let m = raw.wholeMatch(of: #/'?([0-9]{1,3})号?/#), let n = Int(m.1), n > 0 {
+                self = .numbered(String(format: "%03d", n), afterNumberSign: "")
+            } else {
+                self = .literal(parsed.label)
+            }
+        }
+    }
+
+    public var label: String {
+        switch self {
+        case let .numbered(number, suffix): number + "号" + suffix
+        case let .literal(value): value
+        }
+    }
+
+    public static func coach(_ input: String) -> String {
+        var raw = input.precomposedStringWithCompatibilityMapping.filter { !$0.isWhitespace }
+        if raw.hasSuffix("车厢") { raw.removeLast(2) } else if raw.hasSuffix("车") { raw.removeLast() }
+        if let m = raw.wholeMatch(of: #/([0-9]{1,2})/#), let n = Int(m.1) { return String(format: "%02d", n) }
+        return raw
     }
 }
 
