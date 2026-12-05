@@ -1,0 +1,57 @@
+name: Stage locally signed Android APK
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Platform build that produced android-unsigned
+        required: true
+      signed_sha256:
+        description: SHA-256 of the APK verified on the publisher's computer
+        required: true
+permissions:
+  contents: write
+  actions: read
+jobs:
+  stage:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Find the matching release draft and signing delta
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.build_run }}
+          SHA: ${{ inputs.signed_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[0-9]+$ && "$SHA" =~ ^[a-f0-9]{64}$ ]]
+          metadata=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN")
+          test "$(jq -r .path <<< "$metadata")" = '.github/workflows/stage-platform-packages.yml'
+          tag=$(jq -r .head_branch <<< "$metadata")
+          [[ "$tag" =~ ^web-v[0-9][0-9A-Za-z.-]*$ ]]
+          test "$(jq -r .head_sha <<< "$metadata")" = "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)"
+          draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets)
+          test "$(jq -r .isDraft <<< "$draft")" = true
+          delta=$(jq -er '[.assets[] | select(.name|test("^android-signature-build[0-9]+\\.zst$"))] | select(length==1) | .[0].name' <<< "$draft")
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$delta"
+          printf 'tag=%s\ndelta=%s\n' "$tag" "$delta" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-unsigned
+          path: unsigned
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+      - name: Reconstruct, verify and upload the signed package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          DELTA: ${{ steps.release.outputs.delta }}
+          SHA: ${{ inputs.signed_sha256 }}
+        run: |
+          set -euo pipefail
+          version=${TAG#web-v}
+          apk="Railway-Atlas-${version%%-*}-Android.apk"
+          zstd -d --patch-from=unsigned/app-release-unsigned.apk "$DELTA" -o "$apk"
+          printf '%s  %s\n' "$SHA" "$apk" | sha256sum -c -
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
+          gh release upload "$TAG" "$apk" --repo "$GITHUB_REPOSITORY"
