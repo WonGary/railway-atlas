@@ -1,23 +1,65 @@
 name: Stage full-platform packages
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      mobile_run:
+        description: Earlier run with the completed mobile archives for this release
+        type: string
+        required: false
 permissions:
   contents: read
+  actions: read
 
 jobs:
+  source:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MOBILE_RUN: ${{ inputs.mobile_run }}
+        run: |
+          set -euo pipefail
+          tag=$GITHUB_REF_NAME
+          sha=$GITHUB_SHA
+          if [[ -n "$MOBILE_RUN" ]]; then
+            [[ "$MOBILE_RUN" =~ ^[0-9]+$ ]]
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MOBILE_RUN")
+            [[ "$(jq -r .path <<< "$run")" == .github/workflows/stage-platform-packages.yml ]]
+            tag=$(jq -r .head_branch <<< "$run")
+            sha=$(jq -r .head_sha <<< "$run")
+          else
+            [[ "$GITHUB_REF_TYPE" == tag ]]
+          fi
+          [[ "$tag" =~ ^web-v[0-9][0-9A-Za-z.-]*$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$sha"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
   ios:
-    if: startsWith(github.ref, 'refs/tags/web-v')
+    needs: source
+    if: ${{ !inputs.mobile_run }}
     uses: ./.github/workflows/ios-device.yml
     with:
       archive_only: true
   android:
-    if: startsWith(github.ref, 'refs/tags/web-v')
+    needs: source
+    if: ${{ !inputs.mobile_run }}
     uses: ./.github/workflows/android-package.yml
   desktop:
-    if: startsWith(github.ref, 'refs/tags/web-v')
-    runs-on: macos-15-intel
+    needs: source
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.3'
+          cache: false
       - name: Package the portable apps and the ticket page
         run: |
           set -euo pipefail
@@ -52,20 +94,28 @@ jobs:
           compression-level: 0
           if-no-files-found: error
   stage:
-    needs: [desktop, ios, android]
+    needs: [source, desktop, ios, android]
+    if: ${{ !cancelled() && needs.desktop.result == 'success' && (inputs.mobile_run || (needs.ios.result == 'success' && needs.android.result == 'success')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: '{desktop-and-web,ios-device-archive,ios-sideload-ipa}'
+          name: desktop-and-web
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{ios-device-archive,ios-sideload-ipa}'
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.mobile_run || github.run_id }}
           path: out
           merge-multiple: true
       - name: Upload checked archives to the existing draft
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.source.outputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
