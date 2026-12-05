@@ -53,7 +53,7 @@ enum JourneyDocumentImport {
             if let ride {
                 journeys.append(ride)
                 paperReviews[ride.id] = review
-            } else if otherImages && review.qrMessage.isEmpty {
+            } else if cameraGuide == nil && otherImages && review.qrMessage.isEmpty {
                 let photo = try PaperImageReader.read(data)
                 let text = photo.lines.filter { $0.region == nil }.map(\.text).joined(separator:"\n")
                 let ordinary = JourneyImport.text(text, source:"票据图片识别").filter {

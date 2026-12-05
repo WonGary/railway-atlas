@@ -9,7 +9,7 @@ struct TicketCameraInput: UIViewControllerRepresentable {
     struct Photo: Sendable {
         let data: Data
         /// Guide in the upright full photo, measured from the top left.
-        let guide: CGRect?
+        let guide: CGRect
     }
     let onImage: (Photo) -> Void
     let onCancel: () -> Void
@@ -28,7 +28,9 @@ private final class TicketCameraController: UIViewController {
     private let camera = TicketCameraSession()
     private lazy var preview = AVCaptureVideoPreviewLayer(session: camera.session)
     private let guide = CAShapeLayer()
+    private let focusMarker = CALayer()
     private let instruction = UILabel()
+    private let framingHint = "将一张票完整放入白框，轻点文字对焦。只识别框内内容。"
     private let shutter = UIButton(type: .system)
     private let cancel = UIButton(type: .system)
     private let onImage: (TicketCameraInput.Photo) -> Void
@@ -58,6 +60,16 @@ private final class TicketCameraController: UIViewController {
         view.backgroundColor = .black
         preview.videoGravity = .resizeAspect
         view.layer.addSublayer(preview)
+        focusMarker.bounds = CGRect(x: 0, y: 0, width: 52, height: 52)
+        focusMarker.borderColor = UIColor.systemYellow.cgColor
+        focusMarker.borderWidth = 2
+        focusMarker.cornerRadius = 4
+        focusMarker.opacity = 0
+        preview.addSublayer(focusMarker)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapToFocus(_:)))
+        tap.cancelsTouchesInView = false
+        tap.delaysTouchesEnded = false
+        view.addGestureRecognizer(tap)
         guide.fillColor = UIColor.clear.cgColor
         guide.strokeColor = UIColor.white.cgColor
         guide.lineWidth = 2
@@ -66,7 +78,7 @@ private final class TicketCameraController: UIViewController {
         guide.shadowRadius = 2
         guide.shadowOffset = .zero
         view.layer.addSublayer(guide)
-        instruction.text = "将横放的车票对齐白框，四角留一点空隙"
+        instruction.text = framingHint
         instruction.textColor = .white
         instruction.backgroundColor = UIColor.black.withAlphaComponent(0.7)
         instruction.font = .preferredFont(forTextStyle: .subheadline)
@@ -80,7 +92,7 @@ private final class TicketCameraController: UIViewController {
         style.image = UIImage(systemName: "camera.fill")
         shutter.configuration = style
         shutter.accessibilityLabel = "拍摄纸票"
-        shutter.accessibilityHint = "请将左上票号和下方身份行一起拍入"
+        shutter.accessibilityHint = "只识别白框内的内容，请把整张票放入框内。"
         shutter.isEnabled = false
         shutter.addTarget(self, action: #selector(capture), for: .touchUpInside)
         view.addSubview(shutter)
@@ -131,7 +143,7 @@ private final class TicketCameraController: UIViewController {
         guideRect = CGRect(x: displayed.midX - width / 2, y: displayed.midY - width / 3.16,
                            width: width, height: width / 1.58)
         guide.frame = previewFrame
-        guide.path = UIBezierPath(roundedRect: guideRect, cornerRadius: 7).cgPath
+        guide.path = UIBezierPath(rect: guideRect).cgPath
         CATransaction.commit()
         let labelWidth = min(safe.width - 12, 380)
         let labelY = min(previewFrame.minY + guideRect.maxY + 8, previewFrame.maxY - 38)
@@ -141,16 +153,45 @@ private final class TicketCameraController: UIViewController {
         cancel.frame = CGRect(x: safe.minX + 8, y: previewFrame.maxY, width: 66, height: controlsHeight)
     }
 
+    @objc private func tapToFocus(_ tap: UITapGestureRecognizer) {
+        guard visible, shutter.isEnabled else { return }
+        let location = preview.convert(tap.location(in: view), from: view.layer)
+        let image = preview.layerRectConverted(fromMetadataOutputRect: CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard preview.bounds.contains(location), image.contains(location) else { return }
+        let point = preview.captureDevicePointConverted(fromLayerPoint: location)
+        camera.focus(at: point) { [weak self] accepted in
+            guard let self, visible, shutter.isEnabled else { return }
+            guard accepted else {
+                instruction.text = "当前无法点按对焦，请调整拍摄距离。"
+                return
+            }
+            instruction.text = framingHint
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            focusMarker.position = location
+            let fade = CAKeyframeAnimation(keyPath: "opacity")
+            fade.values = [1, 1, 0]
+            fade.keyTimes = [0, 0.6, 1]
+            fade.duration = 0.9
+            focusMarker.add(fade, forKey: "tapFocus")
+            CATransaction.commit()
+        }
+    }
+
     @objc private func close() { visible = false; onCancel() }
     @objc private func capture() {
-        shutter.isEnabled = false
         let full = preview.layerRectConverted(fromMetadataOutputRect: CGRect(x: 0, y: 0, width: 1, height: 1))
-        let hint: CGRect? = full.width > 0 && full.height > 0
-            ? CGRect(x: (guideRect.minX - full.minX) / full.width, y: (guideRect.minY - full.minY) / full.height,
-                     width: guideRect.width / full.width, height: guideRect.height / full.height) : nil
-        camera.capture(orientation: orientation) { [weak self] data in
+        let inset = guide.lineWidth / 2
+        guard let connection = preview.connection, connection.isActive,
+              let frame = TicketPhotoCrop.normalizedGuide(guideRect.insetBy(dx: inset, dy: inset), in: full) else {
+            instruction.text = "取景框还没就绪，请稍后再拍。"
+            view.setNeedsLayout()
+            return
+        }
+        shutter.isEnabled = false
+        camera.capture(orientation: connection.videoOrientation) { [weak self] data in
             guard let self, visible else { return }
-            if let data { onImage(.init(data: data, guide: hint)) }
+            if let data { onImage(.init(data: data, guide: frame)) }
             else { instruction.text = "未能拍下照片，请再拍一次。"; shutter.isEnabled = true }
         }
     }
@@ -189,6 +230,23 @@ private final class TicketCameraSession: NSObject, AVCapturePhotoCaptureDelegate
         }
     }
     func stop() { queue.async { [self] in if session.isRunning { session.stopRunning() } } }
+    func focus(at point: CGPoint, completion: @escaping @MainActor @Sendable (Bool) -> Void) {
+        queue.async { [self] in
+            let modes: [AVCaptureDevice.FocusMode] = [.autoFocus, .continuousAutoFocus]
+            guard session.isRunning, let device = (session.inputs.first as? AVCaptureDeviceInput)?.device,
+                  device.isFocusPointOfInterestSupported,
+                  let mode = modes.first(where: { device.isFocusModeSupported($0) }),
+                  (try? device.lockForConfiguration()) != nil else {
+                Task { @MainActor in completion(false) }
+                return
+            }
+            device.focusPointOfInterest = point
+            device.focusMode = mode
+            device.unlockForConfiguration()
+            Task { @MainActor in completion(true) }
+        }
+    }
+
     func capture(orientation: AVCaptureVideoOrientation, completion: @escaping Reply) {
         queue.async { [self] in
             guard session.isRunning, let connection = output.connection(with: .video), self.completion == nil else {

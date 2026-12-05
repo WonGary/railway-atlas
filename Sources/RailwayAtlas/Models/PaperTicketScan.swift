@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import JavaScriptCore
 import RailwayCore
@@ -15,21 +16,29 @@ enum PaperTicketScan {
     }
     static func read(_ data: Data, cameraGuide: CGRect? = nil) throws -> Parsed {
         let upright = try PaperImageReader.upright(data, longestSide: 4096)
-        // An existing horizontal photograph normally already fills the frame. A photo taken
-        // with our camera carries the guide even when the phone was held horizontally.
-        let useCropFirst = cameraGuide != nil || upright.height > upright.width
+        if let cameraGuide {
+            guard let framed = TicketPhotoCrop.insideGuide(cameraGuide, in: upright) else {
+                throw DataError.invalid("无法确定白框范围，请重新拍摄。")
+            }
+            return try recognize(framed, correctFirst: true) { try PaperImageReader.read(framed) }
+        }
+        return try recognize(upright, correctFirst: upright.height > upright.width) { try PaperImageReader.read(data) }
+    }
+
+    private static func recognize(_ image: CGImage, correctFirst: Bool,
+                                  readUncorrected: () throws -> PaperImageReader.Reading) throws -> Parsed {
         var original: Parsed?
         var corrected: Parsed?
-        if !useCropFirst {
-            original = try? parse(PaperImageReader.read(data))
+        if !correctFirst {
+            original = try? parse(readUncorrected())
             if let original, complete(original) { return original }
         }
-        if let face = TicketPhotoCrop.corrected(upright, guide: cameraGuide) {
+        if let face = TicketPhotoCrop.corrected(image) {
             corrected = try? parse(PaperImageReader.read(face))
             if let corrected, complete(corrected) { return corrected }
         }
         if original == nil {
-            do { original = try parse(PaperImageReader.read(data)) }
+            do { original = try parse(readUncorrected()) }
             catch { if let corrected, corrected.0 != nil { return corrected }; throw error }
         }
         guard let original else { throw CocoaError(.fileReadCorruptFile) }

@@ -2,9 +2,27 @@ import CoreImage
 import Vision
 
 enum TicketPhotoCrop {
-    /// `image` has already been rotated according to EXIF. The optional guide is in the
-    /// same upright coordinate space, with its origin at the top left.
-    static func corrected(_ image: CGImage, guide: CGRect?) -> CGImage? {
+    /// Both rectangles are in the oriented preview layer, including any letterboxing.
+    static func normalizedGuide(_ guide: CGRect, in previewImage: CGRect) -> CGRect? {
+        guard !previewImage.isEmpty, !previewImage.isInfinite, !guide.isEmpty,
+              previewImage.contains(guide) else { return nil }
+        return CGRect(x: (guide.minX - previewImage.minX) / previewImage.width,
+                      y: (guide.minY - previewImage.minY) / previewImage.height,
+                      width: guide.width / previewImage.width, height: guide.height / previewImage.height)
+    }
+
+    /// Crop the EXIF-upright image. Round inward so no pixel outside the guide enters a retry.
+    static func insideGuide(_ guide: CGRect, in image: CGImage) -> CGImage? {
+        let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+        guard !guide.isEmpty, unit.contains(guide) else { return nil }
+        let w = CGFloat(image.width), h = CGFloat(image.height)
+        let left = ceil(guide.minX * w), top = ceil(guide.minY * h)
+        let right = floor(guide.maxX * w), bottom = floor(guide.maxY * h)
+        guard right > left, bottom > top else { return nil }
+        return image.cropping(to: CGRect(x: left, y: top, width: right - left, height: bottom - top))
+    }
+
+    static func corrected(_ image: CGImage) -> CGImage? {
         let w = CGFloat(image.width), h = CGFloat(image.height)
         // Detect at a document scale so that the fine lines printed inside the ticket
         // do not dominate, then apply the normalized corners to the original pixels.
@@ -23,7 +41,6 @@ enum TicketPhotoCrop {
         try? handler.perform([outlines])
         let documents = (document.results ?? []).filter { $0.confidence >= 0.8 }
         let observations = documents.map { ($0, CGFloat(0.4)) } + (outlines.results ?? []).map { ($0, CGFloat.zero) }
-        let hint = guide.map { CGRect(x: $0.minX, y: 1 - $0.maxY, width: $0.width, height: $0.height) }
         func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot((a.x - b.x) * w, (a.y - b.y) * h) }
         func area(_ rect: CGRect) -> CGFloat { rect.isNull ? 0 : rect.width * rect.height }
         let candidates = observations.compactMap { obs, documentBonus -> (VNRectangleObservation, CGFloat)? in
@@ -33,17 +50,11 @@ enum TicketPhotoCrop {
             let ratio = width / max(1, height)
             guard area(box) > 0.09, width > 360, (1.26...1.93).contains(ratio) else { return nil }
             let aspectScore = 1 - abs(ratio / 1.58 - 1)
-            var score = aspectScore + 0.7 * sqrt(area(box)) + 0.2 * CGFloat(obs.confidence) + documentBonus
-            if let hint {
-                let intersection = area(box.intersection(hint))
-                let overlap = intersection / max(0.001, area(box) + area(hint) - intersection)
-                guard overlap > 0.24, intersection / area(box) > 0.43 else { return nil }
-                score += 1.8 * overlap
-            }
+            let score = aspectScore + 0.7 * sqrt(area(box)) + 0.2 * CGFloat(obs.confidence) + documentBonus
             return (obs, score)
         }.sorted { $0.1 > $1.1 }
         guard let (best, score) = candidates.first else { return nil }
-        // Two similarly plausible tickets in different locations need the original frame.
+        // Ambiguous outlines leave the supplied image as the recognition boundary.
         if candidates.dropFirst().contains(where: { other, otherScore in
             score - otherScore < 0.14 && area(best.boundingBox.intersection(other.boundingBox)) <
                 0.55 * min(area(best.boundingBox), area(other.boundingBox))
