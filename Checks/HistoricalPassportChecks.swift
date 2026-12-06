@@ -38,6 +38,15 @@ enum HistoricalPassportChecks {
         var night=j; night.date="2025-03-11";night.departure="10:03"
         let over=try await actor.evidence(for:night)
         try require(over?.table.serviceDate==night.date && over?.kilometres==[0,60],"跨午夜按上车日切片")
+        night.date="2025-03-15"
+        try require(try await actor.evidence(for:night)?.editions == [v1,v2],"换版当天上车按前夜始发日")
+        let far="2025.11.15"
+        try sheet(far,[("始发",0),("甲",40),("丙",100)],dep:"22:00",diff:1)
+        try JSONEncoder().encode([v1,far]).write(to:dir.appendingPathComponent("versions.json"))
+        try require(try await HistoricalPassengerRoutes(directory:dir).evidence(for:night)?.referenceOnly == false,"票面与前后两版各站时刻和里程一致")
+        var undatedClock=night; undatedClock.departure=""
+        try require(try await HistoricalPassengerRoutes(directory:dir).evidence(for:undatedClock)?.referenceOnly == true,"间隔较大的版次缺票面发时时只供核对")
+        try JSONEncoder().encode([v1,v2]).write(to:dir.appendingPathComponent("versions.json"))
         night.date="2025-02-27"
         try require(try await actor.evidence(for:night)==nil,"首份快照之前不得倒推")
         try sheet(v1,earlier,codes:"G123/G126");try sheet(v2,earlier,codes:"G126/G123")
@@ -47,6 +56,24 @@ enum HistoricalPassportChecks {
         try require(leg.kilometres==[0,50] && leg.table.stops.map(\.station)==["乙","丙"] && leg.trainNumbers==alias.trainNumbers,"区间里程归零")
         try sheet(v2,earlier,codes:"G123/G128")
         try require(try await actor.evidence(for:j)?.trainNumbers==["G123"],"不借用仅一版出现的车次号")
+        let sheetsRoot=dir.appendingPathComponent("sheets"), sheetFile=dir.appendingPathComponent("upload.json")
+        let imported=HistoricalPassengerRoutes(directory:sheetsRoot.appendingPathComponent("HistoricalQueries"))
+        func archive(_ kind:String,_ days:[String])throws {
+            let calls:[[Any]]=[["甲",NSNull(),1435],["乙",1443,1445],["丙",1455,NSNull()]]
+            let entry:[String:Any]=["kind":kind,"codes":["Z123"],"days":days,"edition":"2023-12-15",
+                "source":"https://github.com/example/trains/blob/0123456789012345678901234567890123456789/sample.csv","calls":calls]
+            try JSONSerialization.data(withJSONObject:["version":1,"sheets":[entry]]).write(to:sheetFile)
+        }
+        let refRide=RailJourney(date:"2023-12-14",train:"Z123",from:"乙",to:"丙",departure:"00:05")
+        try archive("reference",[]);try require(try await imported.importArchiveSheets(sheetFile)==1,"导入快照")
+        try require(try await imported.importArchiveSheets(sheetFile)==0,"同一资料幂等")
+        try require(try await imported.evidence(for:refRide)?.referenceOnly==true,"单一快照只能参考")
+        var otherTime=refRide;otherTime.departure="00:06"
+        try require(try await imported.evidence(for:otherTime)==nil,"参考版次需匹配票面发时")
+        try archive("exact",["2023-12-13"]);_ = try await imported.importArchiveSheets(sheetFile)
+        try require(try await imported.evidence(for:refRide)?.referenceOnly==false,"按前夜的始发日期核对")
+        var priorYear=refRide;priorYear.date="2022-12-14"
+        try require(try await imported.evidence(for:priorYear)==nil,"不拿跨年的旧版次填行程")
         func dict(_ names:[String],_ ids:[Int],spare:Bool=false)throws -> LuluRouteDatabase {
             var lines=[[String:Any]](),routes=[[String:Any]]()
             for (i,id) in ids.enumerated() {

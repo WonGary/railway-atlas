@@ -12,6 +12,8 @@ COMMIT = "d06894b12261b07c75e54274d0731b5f4bf0dd77"
 ROOT = f"https://raw.githubusercontent.com/gpx0214/gpx0214.github.io/{COMMIT}"
 FILES = {
     "station.min.csv": (56882, "bc9883ce94ee1f040240bc9d7a9d9416abce8376"),
+    "cr240410.min.csv": (1244564, "ac7dcdb91f6b458afa794da26adbc0b4a828eef1"),
+    "cr240615.min.csv": (3378092, "6fecab68c496fd610a3c26770c51c1ed6f4ad377"),
     "cr241011.min.csv": (2392268, "07f4e76a385292c4c5633acff2c480effcdbcae2"),
     "cr250105.min.csv": (2401640, "7dd156a716f51c05e565be65a2eca1d1221a53dd"),
     "cr250410.min.csv": (2958403, "bd1456457712b8e4ddef63ae61329d23f3d695f0"),
@@ -60,7 +62,16 @@ def collect(folder):
     target = folder/"source.json"
     if not target.exists():
         with target.open("x") as f: json.dump(receipt, f, indent=2)
-    elif json.loads(target.read_bytes()) != receipt: raise ValueError("source metadata conflict")
+    else:
+        previous = json.loads(target.read_bytes())
+        if previous.get("repository") != receipt["repository"] or previous.get("commit") != COMMIT or any(
+            items.get(k) != v for k, v in previous.get("files", {}).items()
+        ):
+            raise ValueError("source metadata conflict")
+        if previous != receipt:
+            pending = folder/"source.pending.json"
+            with pending.open("x") as out: json.dump(receipt, out, indent=2)
+            pending.replace(target)
     print(f"verified {len(items)} public source files")
 
 

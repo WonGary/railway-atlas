@@ -45,6 +45,7 @@ struct RailwayPassportView: View {
     @EnvironmentObject private var model: ExperienceStore
     @State private var importing = false
     @State private var databasesOnly = false
+    @State private var passportJSONOnly = false
     @State private var reading = false
     @State private var batch: JourneyImportBatch?
     private struct EditTarget: Identifiable {
@@ -251,7 +252,7 @@ struct RailwayPassportView: View {
             PassengerRouteView(journey: journey).environmentObject(model)
         }
         .fileImporter(isPresented: $importing,
-                      allowedContentTypes: databasesOnly ? [.passportDatabase, .database, .data]
+                      allowedContentTypes: passportJSONOnly ? [.json] : databasesOnly ? [.passportDatabase, .database, .data]
                          : [.json, .commaSeparatedText, .tabSeparatedText, .plainText, .pdf, .image, .passportDatabase, .database, .data],
                       allowsMultipleSelection: true) { result in
             switch result {
@@ -595,7 +596,7 @@ struct RailwayPassportView: View {
     }
 
     @ViewBuilder private var databaseActions: some View {
-        Button("导入护照数据库") { databasesOnly = true; importing = true }
+        Button("导入护照数据库") { passportJSONOnly = false; databasesOnly = true; importing = true }
             .disabled(reading || passport.readOnly)
         Button("导出护照数据库") {
             do {
@@ -663,12 +664,17 @@ struct RailwayPassportView: View {
 
     @ViewBuilder
     private var actions: some View {
-        Button("导入票据", systemImage: "square.and.arrow.down") { databasesOnly = false; importing = true }
+        Button("导入票据", systemImage: "square.and.arrow.down") { passportJSONOnly = false; databasesOnly = false; importing = true }
             .buttonStyle(.borderedProminent).disabled(passport.readOnly)
         Button("补记旅程", systemImage: "plus") { editing = EditTarget(journey: RailJourney()) }.disabled(passport.readOnly)
         Button("检查重复行程", systemImage: "doc.on.doc") { checkingDuplicates = true }
             .disabled(passport.journeys.count < 2)
         Menu("备份与模板") {
+            Button("导入护照 JSON…", systemImage: "square.and.arrow.down") {
+                databasesOnly = false
+                passportJSONOnly = true
+                importing = true
+            }.disabled(reading || passport.readOnly)
             Button("导出完整护照 JSON") {
                 do {
                     exportFile = ExperienceFile(try RailJourneyArchive(journeys: passport.journeys).encode())

@@ -33,6 +33,7 @@ const stationLibrary = object("station-library", 'isa = PBXFileReference; lastKn
 const stationLatin = object("station-latin", 'isa = PBXFileReference; lastKnownFileType = file; path = Web/data/station-transliterations.js; sourceTree = SOURCE_ROOT;');
 const gamesScript = object("games-script", 'isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = Web/rail-games.js; sourceTree = SOURCE_ROOT;');
 const gamesPack = object("games-pack", 'isa = PBXFileReference; lastKnownFileType = folder; path = Web/games; sourceTree = SOURCE_ROOT;');
+const datedCalendar = ["Web/dated-calendar.js","Web/data/dated-calendar.json"].map(p => object(p,`isa = PBXFileReference; lastKnownFileType = file; path = ${quote(p)}; sourceTree = SOURCE_ROOT;`));
 // On iOS an app is a flat bundle. A top-level "Resources" directory makes
 // Apple's bundle reader look there for Info.plist and misidentify the binary.
 const iosResources = fs.readdirSync(path.join(sourceRoot, "Resources"), {withFileTypes: true})
@@ -49,7 +50,7 @@ const products = [];
 for (const platform of ["macOS", "iOS"]) {
   const prefix = `RailwayAtlas-${platform}`;
   const sourceBuilds = files.map((file, n) => object(`${prefix}-source-${n}`, `isa = PBXBuildFile; fileRef = ${file};`));
-  const sharedAssets = [catalog, stationDirectory, stationLibrary, metroDirectory, ...metroFiles, gamesScript, gamesPack, stationLatin];
+  const sharedAssets = [catalog, stationDirectory, stationLibrary, metroDirectory, ...metroFiles, gamesScript, gamesPack, stationLatin, ...datedCalendar];
   const resourceBuilds = [...(platform === "iOS" ? iosResources : [resources]), ...sharedAssets].map((file, n) => object(`${prefix}-resource-${n}`, `isa = PBXBuildFile; fileRef = ${file};`));
   const dependency = object(`${prefix}-core`, `isa = XCSwiftPackageProductDependency; package = ${id("package")}; productName = RailwayCore;`);
   const link = object(`${prefix}-link`, `isa = PBXBuildFile; productRef = ${dependency};`);
@@ -111,7 +112,7 @@ const testDependency = object("board-ui-dependency", `isa = PBXTargetDependency;
 targets.push(object(testName, `isa = PBXNativeTarget; name = ${testName}; productName = ${testName}; productType = "com.apple.product-type.bundle.ui-testing"; productReference = ${testProduct}; buildConfigurationList = ${testConfigList}; buildPhases = (${testSources}); buildRules = (); dependencies = (${testDependency});`));
 products.push(testProduct);
 const productGroup = object("products", `isa = PBXGroup; name = Products; children = ${list(products)}; sourceTree = "<group>";`);
-const mainGroup = object("main-group", `isa = PBXGroup; children = ${list([...files, testFile, resources, ...iosResources, catalog, stationDirectory, stationLibrary, metroDirectory,...metroFiles, gamesScript, gamesPack, stationLatin, productGroup])}; sourceTree = "<group>";`);
+const mainGroup = object("main-group", `isa = PBXGroup; children = ${list([...files, testFile, resources, ...iosResources, catalog, stationDirectory, stationLibrary, metroDirectory,...metroFiles, gamesScript, gamesPack, stationLatin, ...datedCalendar, productGroup])}; sourceTree = "<group>";`);
 const projectConfigs = ["Debug", "Release"].map((name) => object(`project-${name}`, `isa = XCBuildConfiguration; name = ${name}; buildSettings = { CLANG_ENABLE_MODULES = YES; };`));
 const projectConfigList = object("project-configs", `isa = XCConfigurationList; buildConfigurations = ${list(projectConfigs)}; defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;`);
 object("project", `isa = PBXProject; attributes = { LastUpgradeCheck = 1600; }; buildConfigurationList = ${projectConfigList}; compatibilityVersion = "Xcode 14.0"; developmentRegion = zh_CN; knownRegions = (en, zh_CN, Base); mainGroup = ${mainGroup}; productRefGroup = ${productGroup}; projectDirPath = ""; projectRoot = ""; targets = ${list(targets)}; packageReferences = (${id("package")});`);

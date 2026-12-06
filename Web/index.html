@@ -19,7 +19,7 @@
 </head>
 <body>
   <header id="mapTopbar" class="topbar" data-ui-surface="topbar" data-window-name="顶部栏">
-    <div class="brand"><h1>铁道漫游</h1><span title="构建 15 · r22.9 · 票面字体 0.6.1" id="versionBadge">0.9.0</span></div>
+    <div class="brand"><h1>铁道漫游</h1><span title="构建 20 · r23 · 票面字体 0.6.1" id="versionBadge">0.9.0</span></div>
     <div class="top-actions">
       <button id="toggleWorkspace" class="text-button" aria-controls="workspacePanel" title="打开面板">面板</button>
       <button id="homeMap" class="text-button" title="返回全国视野">全国</button>
@@ -147,6 +147,8 @@
               <summary>足迹地图与护照章</summary>
               <label>查看记录<select id="footprintKind"><option value="travelled">实际乘坐</option><option value="simulated">模拟旅行</option><option value="browsed">浏览过的区间</option></select></label>
               <div class="footprint-head"><p id="footprintStats" class="panel-note" role="status"></p><button id="footprintOnMap" class="text-button" type="button" disabled>在地图上看</button></div>
+              <button id="footprintHistory" class="text-button" type="button" hidden>批量核对历史停站</button>
+              <div id="footprintHistoryResult" class="panel-note" aria-live="polite"></div>
               <label class="toggle-row"><input id="footprintHeat" type="checkbox" checked> 同径路只画一次，按乘车次数加深颜色</label>
               <div id="footprintMap" style="height:260px;min-width:0" aria-label="所选记录的实际区间地图"></div>
               <div id="footprintStamps" class="record-actions"></div>
@@ -174,7 +176,7 @@
               <div class="record-actions">
                 <button id="exportPassport" class="text-button">导出 JSON</button>
                 <button id="exportPassportCSV" class="text-button">导出 CSV</button>
-                <label class="file-button">导入记录<input id="importPassport" type="file" accept=".json,.csv,.tsv,application/json,text/csv,text/tab-separated-values"></label>
+                <label class="file-button">导入护照 JSON / 表格<input id="importPassport" type="file" accept=".json,.csv,.tsv,application/json,text/csv,text/tab-separated-values"></label>
               </div>
               <details id="passportPointsHelp">
                 <summary>用 12306 积分助手导入（桌面 Edge）</summary>
@@ -225,7 +227,13 @@
               <label>乘车人<select id="passportBulkOwner"><option value="">不改乘车人</option><option value="本人">本人</option><option value="非本人">非本人</option><option value="待核对">待核对</option></select></label>
               <label>票价<input id="passportBulkFare" type="text" inputmode="decimal" placeholder="留空不改"></label>
               <button id="passportApplyBulk" class="primary-button" type="button">应用到所选</button>
+              <div class="passport-bulk-cards">
+                <select id="passportCardStyle" aria-label="批量明信片票样"><option value="stock-receipt">报销凭证</option><option value="stock-blue">蓝色磁介票</option><option value="stock-red">红色纸票</option></select>
+                <button id="passportZipCards" class="text-button" type="button">全部打包</button>
+                <button id="passportSaveCards" class="text-button" type="button">全部收藏</button>
+              </div>
             </div>
+            <div id="passportCardWork" hidden><span id="passportCardProgress" role="status"></span> <button id="passportCancelCards" class="text-button" type="button">取消</button></div>
             <label class="toggle-row"><input id="passportMissingFare" type="checkbox">只看缺票价</label>
             <div id="passportList" class="record-list"></div>
             <dialog id="passportFareDialog" class="station-dialog" aria-labelledby="passportFareTitle">
@@ -705,7 +713,7 @@
         <div class="empty-conversation">点选地图要素后，可以询问线路、站点或换乘。也可以选择不附带地图资料。</div>
       </div>
       <form id="assistantForm" class="composer">
-        <textarea id="questionInput" rows="3" placeholder="输入问题，按 ⌘/Ctrl + Enter 发送"></textarea>
+        <textarea id="questionInput" rows="1" placeholder="输入问题，按 ⌘/Ctrl + Enter 发送"></textarea>
         <div class="composer-footer">
           <span id="assistantStatus" class="assistant-status">未连接</span>
           <button id="sendQuestion" class="primary-button" type="submit">发送</button>

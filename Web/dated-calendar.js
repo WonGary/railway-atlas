@@ -110,6 +110,60 @@ const DatedCalendar = (() => {
     }
     return out.at(-1).d===null?out:null;
   }
+  // The same code runs in the browser and in JavaScriptCore on the phone and Mac.
+  // The archive is national. All passenger filters are applied on the device.
+  function indexEdition(text,stationText,meta,base,end){
+    const byCode=new Map(), stationCodes=stations(stationText);
+    for(const block of text.trim().split(/\r?\n\r?\n/)){
+      const lines=block.split(/\r?\n/), entries=[];
+      let i=0;
+      for(;i<lines.length;i++){
+        const row=lines[i].split(",");
+        if(!header.test(row[0]))break;
+        entries.push(row);
+      }
+      const schedule={lines:lines.slice(i),calls:undefined};
+      for(const row of entries){
+        const codes=aliases(row), item={codes,rule:row[2]||"",schedule};
+        for(const code of codes){
+          if(!byCode.has(code))byCode.set(code,[]);
+          byCode.get(code).push(item);
+        }
+      }
+    }
+    return (date,codes,from,to,departure)=>{
+      const results=new Map();
+      for(const item of new Set(codes.flatMap(code=>byCode.get(code)||[]))){
+        const schedule=item.schedule;
+        if(schedule.calls===undefined){
+          schedule.calls=stops(schedule.lines.map(line=>line.split(",")),stationCodes);
+          delete schedule.lines;
+        }
+        const calls=schedule.calls;
+        if(!calls)continue;
+        const pairs=[];
+        for(let a=0;a<calls.length-1;a++)if(calls[a].n===from)
+          for(let b=a+1;b<calls.length;b++)if(calls[b].n===to)pairs.push([a,b]);
+        if(pairs.length!==1)continue;
+        const [a,b]=pairs[0], dep=calls[a].d;
+        if(dep==null||!Number.isFinite(epoch(date))||(departure&&(!time.test(departure)||clock(departure)!==dep%1440)))continue;
+        const offset=Math.floor(dep/1440), origin=new Date((epoch(date)-offset)*dayMs).toISOString().slice(0,10);
+        if(origin<base||origin>=end||active(item.rule,origin,base)!==true)continue;
+        const bulletin=meta.bulletins.find(b=>b.period===base&&item.codes.some(code=>Object.hasOwn(b.services,code)));
+        if(bulletin){
+          const rule=bulletin.services[item.codes.find(code=>Object.hasOwn(bulletin.services,code))];
+          if(!bulletin.weekdays.includes(new Date(epoch(origin)*dayMs).getUTCDay()||7)||
+             JSON.stringify(rule.stops)!==JSON.stringify(calls.map(c=>c.n))||rule.start!==calls[0].d||rule.end!==calls.at(-1).a)continue;
+        }
+        const part=calls.slice(a,b+1).map((s,i)=>[s.n,i===0?null:s.a-offset*1440,i===b-a?null:s.d-offset*1440]);
+        const key=JSON.stringify([origin,part]), passed=results.get(key);
+        // A secondary number is usable for routing only if every matching record shares it.
+        const common=passed?passed.codes.filter(c=>item.codes.includes(c)):item.codes;
+        results.set(key,{origin,base,calls:part,codes:common});
+      }
+      return [...results.values()];
+    };
+  }
   function lookup(text,names,meta,base,day,train){
     const selected=new Set(RailLibrary.trainNames(normalize(train))), results=new Map();
     for(const block of text.trim().split(/\r?\n\r?\n/)){
@@ -142,5 +196,23 @@ const DatedCalendar = (() => {
     return {covered:true,base,rows:lookup(csv,stations(stationText),meta,base,date,train),
       source:`https://github.com/${meta.repository}/blob/${meta.commit}/js/${name}`};
   }
-  return {read,active};
+  async function readPassengerBatch(rides,progress){
+    const meta=await settings(), results=rides.map(()=>({matches:[],failed:false}));
+    for(let i=0;i<meta.boundaries.length-1;i++){
+      const base=meta.boundaries[i],end=meta.boundaries[i+1];
+      const batch=rides.map((ride,j)=>({ride,j})).filter(({ride})=>
+        ride.date>=base && epoch(ride.date)-14<epoch(end));
+      if(!batch.length)continue;
+      progress?.(base);
+      try {
+        const file="cr"+base.slice(2).replaceAll("-","")+".min.csv";
+        const [data,names]=await Promise.all([memo(meta,file),memo(meta,"station.min.csv")]);
+        const lookup=indexEdition(data,names,meta,base,end);
+        for(const {ride,j} of batch)
+          results[j].matches.push(...lookup(ride.date,RailLibrary.trainNames(ride.train),ride.from,ride.to,ride.departure||""));
+      }catch{for(const {j} of batch)results[j].failed=true;}
+    }
+    return results;
+  }
+  return {read,active,indexEdition,readPassengerBatch};
 })();

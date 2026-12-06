@@ -28,15 +28,18 @@ enum PassportPartialValidation {
         // Reuse a real stop table but feed artificial short lines only to the snapshot calculator.
         let stops=history.table.stops.map(\.station)
         var intervals=Array(repeating:PassportRouteCoverage.Match.unresolved("验证缺口"),count:stops.count-1)
-        intervals[0] = .verified([Coordinate(30,108),Coordinate(30.001,108)],source:"仅测试")
+        if intervals.count > 1 {
+            intervals[0] = .verified([Coordinate(30,108),Coordinate(30.001,108)],source:"仅测试")
+        }
         let coverage=try PassportRouteCoverage(stops:stops,intervals:intervals)
         let shown=try await PassportFootprint.load([journey],timetableEvidence:{_ in history},partialRoute:{_,_ in coverage}) {
             _ in throw DataError.invalid("整段未匹配")
         }
-        guard shown.missing.first?.coverage?.matched==1, shown.sections.isEmpty, shown.metres==0,
+        guard shown.missing.first?.coverage?.matched == (intervals.count > 1 ? 1 : 0), shown.sections.isEmpty, shown.metres==0,
               shown.stamps.map(\.id)==rejected.stamps.map(\.id) else {throw DataError.invalid("部分径路改变了完整里程或印章")}
         // 每段都有轨迹（其余用自动补全）时拼成一条足迹，自动补全的长度单列，不算整段核实。
         var filled=intervals
+        filled[0] = .verified([Coordinate(30,108),Coordinate(30.001,108)],source:"仅测试")
         for i in filled.indices.dropFirst() {
             let lat=30+Double(i)*0.001
             filled[i] = .inferred([Coordinate(lat,108),Coordinate(lat+0.001,108)],source:"仅测试",manual:false,choice:"test",kilometres:1)

@@ -1999,6 +1999,9 @@ function setupPanels() {
     renderPassport();
   });
   $("passportApplyBulk").addEventListener("click", applyPassportBulk);
+  $("passportZipCards").onclick = () => batchPassportCards("zip");
+  $("passportSaveCards").onclick = () => batchPassportCards("save");
+  $("passportCancelCards").onclick = () => passportCardJob?.abort();
   $("passportBulkFare").oninput = e => e.target.setCustomValidity("");
   $("passportLedgerOpen").onclick = openPassportLedger;
   if (globalThis.RailwayTicketScan) {
@@ -2403,6 +2406,79 @@ function savePassportFare(event) {
 function visiblePassportIndices() {
   return new Set(state.journeys.flatMap((row,i) =>
     !$("passportMissingFare").checked || String(row.ticket?.fare ?? "") === "" ? [i] : []));
+}
+let passportCardJob;
+async function batchPassportCards(mode) {
+  if (passportCardJob) return;
+  const rides = [...state.passportSelected].sort((a,b)=>a-b).map(i=>state.journeys[i]);
+  if (!rides.length) return;
+  const style = $("passportCardStyle").value, saving = mode === "save";
+  if (saving && rides.length + state.postcards.length > 500) return showToast("合集最多可存 500 张。本批可以直接打包。");
+  const controller = new AbortController(), signal = controller.signal;
+  const work = $("passportCardWork"), progress = $("passportCardProgress");
+  const frame = document.createElement("iframe");
+  frame.hidden = true; frame.title = "批量纪念票绘制";
+  passportCardJob = controller; work.hidden = false; $("passportCancelCards").hidden = false;
+  for (const id of ["passportZipCards","passportSaveCards","passportCardStyle"]) $(id).disabled = true;
+  let index = 0;
+  try {
+    progress.textContent = "正在打开制票页…";
+    await new Promise((resolve,reject) => {
+      const timeout = setTimeout(() => finish(Error("制票页打开超时。")), 12000);
+      const cancel = () => finish(new DOMException("取消","AbortError"));
+      function finish(error) {
+        clearTimeout(timeout); frame.onload = frame.onerror = null;
+        signal.removeEventListener("abort",cancel);
+        error ? reject(error) : resolve();
+      }
+      signal.addEventListener("abort",cancel,{once:true});
+      frame.onload = () => finish(); frame.onerror = () => finish(Error("无法打开本机制票页。"));
+      frame.src = "./ticket/index.html"; document.body.append(frame);
+    });
+    const editor = frame.contentWindow;
+    if (typeof editor.preparePassportCard !== "function") throw Error("制票页版本不一致，请刷新后重试。");
+    await editor.PaperTicket?.readyFonts?.();
+    const items = [], files = [], used = new Set();
+    let nextNumber = $("postcardTicketNo").value || "R000001";
+    for (const ride of rides) {
+      signal.throwIfAborted();
+      progress.textContent = `${saving ? "准备收藏" : "正在打包"} ${index + 1} / ${rides.length}`;
+      if (![ride.train, ride.date, ride.from, ride.to].every(v=>String(v||"").trim())) throw Error("行程缺日期、车次或上下车站。");
+      const card = await editor.preparePassportCard(ride, style, nextNumber);
+      nextNumber = card.nextNumber;
+      let title = card.stem;
+      for (let n=2; used.has(title); n++) title = `${card.stem}-${n}`;
+      used.add(title);
+      if (saving) items.push({id:crypto.randomUUID(),title,fields:card.fields});
+      else files.push({name:title+".png",bytes:await canvasBytes(frame.contentDocument.getElementById("postcardPreview"))});
+      ++index;
+      await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    signal.throwIfAborted();
+    if (saving) {
+      const latest = readStored(STORAGE.postcards, []);
+      if (latest.length+items.length>500) throw Error("合集空间已变化，请直接打包。");
+      const names = new Set(latest.map(i=>i.title));
+      for (const item of items) {
+        const stem=item.title;
+        for (let n=2; names.has(item.title); n++) item.title=`${stem}-${n}`;
+        names.add(item.title);
+      }
+      const collection=[...items,...latest];
+      if (!writeStored(STORAGE.postcards,collection)) throw Error("本机空间不足，整批收藏未写入。");
+      state.postcards=collection; renderPostcardCollection();
+      progress.textContent=`已收藏 ${items.length} 张。`;
+    } else {
+      await downloadFile(`铁路明信片-${files.length}张.zip`,zipArchive(files));
+      progress.textContent=`已生成 ${files.length} 张明信片的 ZIP。`;
+    }
+  } catch (error) {
+    progress.textContent = error.name==="AbortError" ? "已取消。" : `批量制票未完成（${index}/${rides.length}）。${error.message}`;
+  } finally {
+    frame.remove(); passportCardJob=null;
+    for (const id of ["passportZipCards","passportSaveCards","passportCardStyle"]) $(id).disabled=false;
+    $("passportCancelCards").hidden=true;
+  }
 }
 let ledgerBase;
 const ledgerColumns = {fare:"票价",seatClass:"席别",coach:"车厢",seat:"座铺位",attribute:"票种"};

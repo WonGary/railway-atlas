@@ -26,7 +26,7 @@
     select.replaceChildren(...values.map(value => new Option(value,value)),new Option("其他（手填）","__other"));
     if (values.includes(previous) || previous === "__other") select.value = previous;
   }
-  let applyPrintedImpl = async () => {};
+  let applyPrintedImpl = async () => {}, pendingStation = Promise.resolve();
   function updateSaleNote() {
     const note = element("paperSaleNote");
     if (note) note.textContent = globalThis.TicketSaleCode?.describe(rawField("paperMiddleCode")) || "";
@@ -121,7 +121,7 @@
       }
       if (!printStation.dataset.manual && printStation.value !== rawField("postcardFrom")) {
         printStation.value = rawField("postcardFrom");
-        void applyPrintStation();
+        pendingStation = applyPrintStation();
       }
       if (!middle.dataset.manual) {
         const seed = ["postcardFrom","postcardTo","postcardDate","postcardTrain"].map(id => rawField(id)).join("|");
@@ -1698,6 +1698,7 @@
     palettes: PALETTES,
     readData: resolveData,
     applyPrinted(number, serial) { return applyPrintedImpl(number, serial); },
+    readyStation() { return pendingStation; },
     randomizeFields({ onlyEmpty = true, group = "all" } = {}) {
       const from = inputValue(["postcardFrom"], "出发");
       const to = inputValue(["postcardTo"], "到达");

@@ -25,7 +25,11 @@ struct ExperienceRootView: View {
         self.map = map
     }
     private var experienceScale: Double {
+        #if os(iOS)
+        map?.uiScale ?? 1
+        #else
         min(1.6, (map?.uiScale ?? 1) + 0.12)
+        #endif
     }
     var body: some View {
         Group {
@@ -60,6 +64,7 @@ struct ExperienceRootView: View {
                     content
                 }
                 .navigationTitle("铁道漫游")
+                .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             }
             #endif

@@ -2,16 +2,26 @@ import Foundation
 import RailwayCore
 
 extension ExperienceStore {
+    func passportRiderRoute(_ ride:RailJourney) async throws -> PassportRouteCoverage? {
+        guard ride.isPersonalTravel else {return nil}
+        let key=PassportMapChoices.riderKey(ride)
+        guard let id=UserDefaults.standard.string(forKey:key), !id.isEmpty else {return nil}
+        let options=try await NationalJourneyPaths.shared.mapAlternatives(from:ride.from,to:ride.to)
+        guard let pick=NationalJourneyPaths.assignedCandidate(options,saved:id,allowUnique:false) else{return nil}
+        return try PassportRouteCoverage(stops:[ride.from,ride.to],intervals:[
+            .inferred(pick.points,source:"本人按乘车记忆选定的参考径路",manual:true,choice:id,kilometres:nil)])
+    }
     /// For an otherwise unresolved *personal* journey. Resolve every interval, including
     /// those after a gap; leave uncertain alignments blank. Never updates passport records.
     func passportPartialRoute(_ journey: RailJourney, evidence ev: HistoricalPassengerRoutes.Evidence) async throws -> PassportRouteCoverage? {
         guard journey.isPersonalTravel, ev.table.serviceDate == journey.date, ev.table.stops.first?.station == journey.from,
               ev.table.stops.last?.station == journey.to,
               !LuluRouteDatabase.trainNames(journey.train).isDisjoint(with: ev.trainNumbers),
-              ev.kilometres.count == ev.table.stops.count else { return nil }
+              ev.table.stops.count >= 2,
+              ev.kilometres.isEmpty || ev.kilometres.count == ev.table.stops.count else { return nil }
         let atlas = NationalJourneyPaths.shared, current = library.lulu?.routing, edition = library.lulu?.edition ?? ""
         var numbered: (DatedServiceKey, HistoricalPassengerRoutes.Evidence, [String])?
-        if let proof = try await historicalPassengerRoutes.serviceKey(ride: journey, history: ev),
+        if !ev.kilometres.isEmpty, !ev.referenceOnly, let proof = try await historicalPassengerRoutes.serviceKey(ride: journey, history: ev),
            let (plan, dates) = try await library.archived.datedPlan(proof, current: current, edition: edition) {
             var timetable = proof.timetable; timetable.routing = plan
             let section = try timetable.passengerSection(from: journey.from, to: journey.to)
@@ -20,9 +30,20 @@ extension ExperienceStore {
             }
             numbered = (proof, try HistoricalPassengerRoutes.operatingEvidence(ev, table: section, plan: route), dates)
         }
+        let serviceLines = ev.kilometres.isEmpty && !ev.referenceOnly ? try await atlas.sameServiceReference(ev) : nil
         var intervals = [PassportRouteCoverage.Match]()
         for i in 0..<(ev.table.stops.count-1) {
             try Task.checkCancellation()
+            if ev.kilometres.isEmpty || ev.referenceOnly {
+                let key=PassportMapChoices.key(journey.id,ev.table.stops[i].station,ev.table.stops[i+1].station)
+                if let serviceLines, (UserDefaults.standard.string(forKey:key) ?? "").isEmpty {
+                    intervals.append(.inferred(serviceLines[i],source:"同期停站及到发时刻与同号车地图相符，按参考轨迹估算",
+                                               manual:false,choice:"same-service",kilometres:nil))
+                    continue
+                }
+                intervals.append(.unresolved(ev.referenceOnly ? "历史版次间隔较长，可按已知行程核对参考径路。" : "已知停站，缺少同期区间里程。可手动选择参考径路。"))
+                continue
+            }
             do {
                 let part = try ev.adjacentLeg(at:i)
                 let points: [Coordinate], source: String
@@ -61,28 +82,32 @@ extension ExperienceStore {
                 intervals.append(.unresolved(error.localizedDescription))
             }
         }
-        // 仍未定的区段：用户在“参考径路”里选过的用那一条；否则从现行公开轨迹中按车型和计价里程自动选。
-        // 有同期经由时只留经过其中间站所的轨迹。这些区段标为自动补全，不算核实。
+        var eligibleChoices = [Int:Set<String>]()
         for i in intervals.indices {
-            guard case .unresolved = intervals[i] else { continue }
+            guard case let .unresolved(reason) = intervals[i] else { continue }
             try Task.checkCancellation()
             let from = ev.table.stops[i].station, to = ev.table.stops[i+1].station
-            let km = Double(ev.kilometres[i+1] - ev.kilometres[i])
-            guard km > 0 else { continue }
-            let plan = numbered.flatMap { (try? $0.1.adjacentLeg(at:i))?.table.routing }
-            guard let options = try? await atlas.passportCandidates(from:from, to:to, kilometres:km, plan:plan),
-                  !options.isEmpty else { continue }
+            let km = ev.kilometres.isEmpty ? nil : Double(ev.kilometres[i+1] - ev.kilometres[i])
             let saved = UserDefaults.standard.string(forKey:PassportMapChoices.key(journey.id, from, to)) ?? ""
-            // 改选列表不按经由过滤；用户选过的那条即使不在过滤后的候选里也照用。
-            let everything = plan == nil || saved.isEmpty ? options
-                : (try? await atlas.passportCandidates(from:from, to:to, kilometres:km)) ?? options
-            if let pick = everything.first(where:{ $0.id == saved }) {
-                intervals[i] = .inferred(pick.points, source:"手动选定 · 现行公开轨迹约 \(Int(pick.kilometres.rounded())) km", manual:true, choice:pick.id, kilometres:km)
-            } else if let pick = NationalJourneyPaths.preferredCandidate(options, train:journey.train) {
-                let note = pick.fitsPlan == false ? "自动补全（未经过同期经由的中间站，仅示意）" : "自动补全"
-                intervals[i] = .inferred(pick.points, source:"\(note) · \(NationalJourneyPaths.familyName(pick.mainFamilies))走廊 · 现行公开轨迹约 \(Int(pick.kilometres.rounded())) km", manual:false, choice:pick.id, kilometres:km)
+            // Without a distance witness, map alternatives are read on demand when the picker opens.
+            if (km == nil || ev.referenceOnly) && saved.isEmpty { continue }
+            let plan = numbered.flatMap { (try? $0.1.adjacentLeg(at:i))?.table.routing }
+            let options: [NationalJourneyPaths.MapAlternative]
+            if let km {
+                options = try await atlas.passportCandidates(from:from, to:to, kilometres:km, plan:plan)
+            } else {
+                options = try await atlas.mapAlternatives(from:from, to:to)
+            }
+            if plan != nil { eligibleChoices[i] = Set(options.filter { $0.fitsPlan != false }.map(\.id)) }
+            if let pick = NationalJourneyPaths.assignedCandidate(options, saved:saved, allowUnique:km != nil && !ev.referenceOnly) {
+                let mode = saved.isEmpty ? "单一参考径路" : "手动选定"
+                intervals[i] = .inferred(pick.points, source:"\(mode) · 公开轨迹约 \(Int(pick.kilometres.rounded())) km", manual:!saved.isEmpty, choice:pick.id, kilometres:km)
+            } else if options.count > 1 {
+                intervals[i] = .unresolved("\(reason) 有 \(options.count) 条参考走向，请核对后选择。")
             }
         }
-        return try .init(stops:ev.table.stops.map(\.station), intervals:intervals)
+        var result = try PassportRouteCoverage(stops:ev.table.stops.map(\.station), intervals:intervals)
+        result.eligibleChoices = eligibleChoices
+        return result
     }
 }

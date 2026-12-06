@@ -17,7 +17,7 @@ spec = importlib.util.spec_from_file_location("public_sources", Path(__file__).w
 sources = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sources)
 
-PERIODS = ("241011","250105","250410","250701","251011","260126","260415","260701")
+PERIODS = ("240410","240615","241011","250105","250410","250701","251011","260126","260415","260701")
 NUMBER = re.compile(r"[A-Z]{0,3}[0-9]{1,6}")
 CLOCK = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")
 

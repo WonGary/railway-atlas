@@ -69,6 +69,15 @@ enum PassportCoverageChecks {
         let line = [Coordinate(34,113),Coordinate(34.01,113)]
         let conventional = Option(id:"conventional", points:line, kilometres:537, counts:SIMD3(8,35,31), deviation:0.002)
         let highSpeed = Option(id:"high-speed", points:line, kilometres:472, counts:SIMD3(316,35,23), deviation:0.12)
+        let conflict = Option(id:"out-of-plan",points:line,kilometres:500,fitsPlan:false)
+        guard NationalJourneyPaths.assignedCandidate([highSpeed,conventional],saved:"",allowUnique:true)==nil,
+              NationalJourneyPaths.assignedCandidate([highSpeed,conventional],saved:"conventional",allowUnique:true)?.id=="conventional",
+              NationalJourneyPaths.assignedCandidate([highSpeed],saved:"",allowUnique:true)?.id=="high-speed",
+              NationalJourneyPaths.assignedCandidate([highSpeed],saved:"",allowUnique:false)==nil,
+              NationalJourneyPaths.assignedCandidate([highSpeed],saved:"old-id",allowUnique:true)==nil,
+              NationalJourneyPaths.assignedCandidate([conflict],saved:"out-of-plan",allowUnique:true)==nil else {
+            throw DataError.invalid("参考径路的选择、同期经由或里程边界不符")
+        }
         guard NationalJourneyPaths.preferredCandidate([conventional,highSpeed],train:"G79")?.id=="high-speed",
               NationalJourneyPaths.preferredCandidate([conventional,highSpeed],train:"K1")?.id=="conventional",
               NationalJourneyPaths.preferredCandidate([conventional,highSpeed],train:"D2")?.id=="conventional",

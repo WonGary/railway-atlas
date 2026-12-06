@@ -16,6 +16,8 @@ public actor HistoricalPassengerRoutes {
         public let editions:[String]
         /// Public run numbers shared by every dated witness (a train can change number en route).
         public let trainNumbers:Set<String>
+        /// Distant editions can supply candidate calls without establishing the itinerary on the ticket date.
+        public internal(set) var referenceOnly = false
         public internal(set) var corridorDistance = false
         var corridorSignature:[String] = []
         var originDay:String? = nil
@@ -43,12 +45,37 @@ public actor HistoricalPassengerRoutes {
                 }
             }
             return Self(table:try table.passengerSection(indices:index...index+1),
-                        kilometres:[0,kilometres[index+1]-kilometres[index]],editions:editions,trainNumbers:trainNumbers,corridorDistance:corridorDistance,corridorSignature:signature,originDay:originDay)
+                        kilometres:[0,kilometres[index+1]-kilometres[index]],editions:editions,trainNumbers:trainNumbers,referenceOnly:referenceOnly,corridorDistance:corridorDistance,corridorSignature:signature,originDay:originDay)
         }
     }
     private let directory:URL
+    private let publicArchive: PassengerCalendarArchive?
+    private var importedSheets: PassengerArchiveSheets?
+    private var readSheets = false
+    private var sheetURL: URL {directory.deletingLastPathComponent().appendingPathComponent("public-archive-sheets.json")}
     private var versions:[String]?
-    public init(directory:URL) { self.directory=directory }
+    public init(directory:URL) {
+        self.directory=directory
+        publicArchive = PassengerCalendarArchive(directory:directory.deletingLastPathComponent().appendingPathComponent("PublicCalendarEditions"),
+                                                 resources:Bundle.main.resourceURL)
+    }
+    public func prepareEditions(_ rides:[RailJourney]) async throws -> (ready:Int, failed:Int) {
+        guard let publicArchive else { throw DataError.invalid("缺少历史调图目录") }
+        return try await publicArchive.prepare(Set(rides.filter(\.isPersonalTravel).map(\.date)))
+    }
+    public func importArchiveSheets(_ url:URL)throws -> Int {
+        let addition=try PassengerArchiveSheets.read(url)
+        var existing=FileManager.default.fileExists(atPath:sheetURL.path) ? try PassengerArchiveSheets.read(sheetURL) : .init(version:1,sheets:[])
+        let before=existing.sheets.count
+        var seen=Set(existing.sheets)
+        for sheet in addition.sheets where seen.insert(sheet).inserted {existing.sheets.append(sheet)}
+        let bytes=try JSONEncoder().encode(existing)
+        guard existing.sheets.count<=12000,bytes.count<=16_000_000 else {throw DataError.invalid("本机历史资料超过容量上限")}
+        try FileManager.default.createDirectory(at:sheetURL.deletingLastPathComponent(),withIntermediateDirectories:true)
+        try bytes.write(to:sheetURL,options:.atomic)
+        importedSheets=existing;readSheets=true
+        return existing.sheets.count-before
+    }
     /// Explicit user action only. The server sees public train numbers and published edition
     /// identifiers. Ticket dates, IDs, endpoints, price, passenger names and notes stay local.
     public func prepare(_ rides:[RailJourney]) async throws -> (found:Int,empty:Int,unavailable:Int) {
@@ -76,12 +103,14 @@ public actor HistoricalPassengerRoutes {
         try raw.write(to:directory.appendingPathComponent("versions.json"),options:.atomic);versions=editions
         var jobs=[String:(String,String)]()
         for ride in rides where ride.isPersonalTravel {
-            let code=ride.train.uppercased().split(separator:"/").first.map(String.init) ?? ""
-            guard code.range(of:#"^[A-Z]{0,3}[0-9]{1,6}$"#,options:.regularExpression) != nil else{continue}
+            let codes = LuluRouteDatabase.trainNames(ride.train).filter { $0.range(of:#"^[A-Z]{0,3}[0-9]{1,6}$"#,options:.regularExpression) != nil }
             let date=ride.date.replacingOccurrences(of:"-",with:".")
             guard let i=editions.lastIndex(where:{$0<=date}) else{continue}
-            for j in i...min(i+1,editions.count-1) {
-                let v=editions[j];jobs[v+"_"+code]=(v,code)
+            let earliest = RailCivilDate.addingDays(-14,to:ride.date)?.replacingOccurrences(of:"-",with:".") ?? date
+            let first = editions.lastIndex(where: { $0 <= earliest }) ?? 0
+            for index in first...min(i+1,editions.count-1) {
+                let v=editions[index]
+                for code in codes { jobs[v+"_"+code]=(v,code) }
             }
         }
         var found=0,empty=0,failed=0
@@ -103,9 +132,25 @@ public actor HistoricalPassengerRoutes {
         return (found,empty,failed)
     }
     public func evidence(for j:RailJourney)throws->Evidence? {
-        if let existing=try logEvidence(for:j) {return existing}
-        guard let url=calendarLocation() else{return nil}
-        return try PublicPassengerCalendar.evidence(at:url,for:j)
+        let local = try logEvidence(for:j)
+        let indexed = try calendarLocation().flatMap { try PublicPassengerCalendar.evidence(at:$0, for:j) }
+        if let dated = try indexed ?? publicArchive?.evidence(for:j) {
+            if dated.kilometres.isEmpty, let local,
+               dated.originDay == local.originDay, dated.table.stops == local.table.stops,
+               !local.kilometres.isEmpty, !dated.trainNumbers.isDisjoint(with:local.trainNumbers) {
+                var table = dated.table
+                table.source.note += " 区间各站和到发时刻也与 RailLog 快照相符，里程据 " + local.editions.joined(separator:" / ") + "。"
+                return Evidence(table:table,kilometres:local.kilometres,editions:dated.editions+local.editions,
+                                trainNumbers:dated.trainNumbers.intersection(local.trainNumbers),originDay:dated.originDay)
+            }
+            return dated
+        }
+        if let local, !local.referenceOnly {return local}
+        if !readSheets {
+            if FileManager.default.fileExists(atPath:sheetURL.path) { importedSheets=try PassengerArchiveSheets.read(sheetURL) }
+            readSheets=true
+        }
+        return try importedSheets?.evidence(j) ?? local
     }
     private func calendarLocation()->URL? {
         let installed=directory.deletingLastPathComponent().appendingPathComponent("public-passenger-calendar.sqlite")
@@ -125,8 +170,18 @@ public actor HistoricalPassengerRoutes {
             guard all.count<=10000,all.allSatisfy({RailCivilDate.valid($0.replacingOccurrences(of:".",with:"-"))}) else {throw DataError.invalid("历史快照索引格式无效")}
             versions=Array(Set(all)).sorted();self.versions=versions
         }
-        let code=j.train.uppercased().split(separator:"/").first.map(String.init) ?? ""
-        guard code.range(of:#"^[A-Z]{0,3}[0-9]{1,6}$"#,options:.regularExpression) != nil else {return nil}
+        var candidates = [Evidence]()
+        for code in LuluRouteDatabase.trainNames(j.train).sorted()
+        where code.range(of:#"^[A-Z]{0,3}[0-9]{1,6}$"#,options:.regularExpression) != nil {
+            if let result = try logEvidence(for:j,code:code,versions:versions) { candidates.append(result) }
+        }
+        guard let first=candidates.first else { return nil }
+        guard candidates.allSatisfy({ $0.table.stops == first.table.stops && $0.kilometres == first.kilometres && $0.originDay == first.originDay }) else {
+            throw DataError.invalid("同组车次号的历史停站或里程不一致，需要核对乘车区间")
+        }
+        return first
+    }
+    private func logEvidence(for j:RailJourney, code:String, versions:[String]) throws -> Evidence? {
         let day=j.date.replacingOccurrences(of:"-",with:".")
         guard let prior=versions.lastIndex(where:{$0<=day}) else {return nil}
         func read(_ v:String, checkDeparture: Bool = true)throws->([RailTimetable.Stop],[Int],String,Set<String>)? {
@@ -162,15 +217,25 @@ public actor HistoricalPassengerRoutes {
         }
         // Boarding after midnight belongs to the originating train's day, not necessarily the ticket date's edition.
         var idx=prior
-        if let trial=try read(versions[idx]),trial.2 < versions[idx] {guard idx>0 else{return nil};idx-=1}
+        // The boarding date can be in the next edition even if that edition changed the departure time.
+        // Match each possible originating edition to its own date range.
+        let earliest = RailCivilDate.addingDays(-14,to:j.date)?.replacingOccurrences(of:"-",with:".") ?? day
+        let first = versions.lastIndex(where:{$0<=earliest}) ?? 0
+        let possible = try (first...prior).filter { i in
+            guard let row=try read(versions[i]), versions[i]<=row.2 else {return false}
+            return i+1==versions.count || row.2<versions[i+1]
+        }
+        guard possible.count==1, let selected=possible.first else{return nil}
+        idx=selected
         let v=versions[idx]
         guard let (calls,km,origin,priorNumbers)=try read(v),v<=origin else{return nil}
-        var evidence=[v], sharedOnly=false
+        var evidence=[v], sharedOnly=false, ticketAndBothEditionsAgree=false
         var matchedCalls=calls, matchedKm=km, numbers=priorNumbers
         if v != origin {
             guard idx+1<versions.count,versions[idx+1]>origin,let (later,marks,laterOrigin,laterNumbers)=try read(versions[idx+1],checkDeparture:false),
                   laterOrigin==origin,marks.last==km.last else{return nil}
             numbers.formIntersection(laterNumbers)
+            ticketAndBothEditionsAgree = !j.departure.isEmpty && later == calls && marks == km
             if later.map(\.station) != calls.map(\.station) || marks != km {
                 // A changed stopping pattern does not establish a changed line. Only
                 // accept strict nesting: every station and relative mileage of the
@@ -195,12 +260,15 @@ public actor HistoricalPassengerRoutes {
         let stamp=(try? loc.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? Date()
         var calendar=Calendar(identifier:.gregorian);calendar.timeZone=TimeZone(identifier:"Asia/Shanghai")!
         let d=calendar.dateComponents([.year,.month,.day],from:stamp)
-        let source=RailEvidence(title:"RailLog 历史时刻快照 · "+evidence.joined(separator:" / "),
+        let days = evidence.compactMap {PublicPassengerCalendar.day($0.replacingOccurrences(of:".",with:"-"))}
+        let widelySpaced = days.count == 2 && days[1] - days[0] > 31
+        let referenceOnly = widelySpaced && !ticketAndBothEditionsAgree
+        let source=RailEvidence(title:(referenceOnly ? "RailLog 历史参考版次 · " : "RailLog 历史时刻快照 · ")+evidence.joined(separator:" / "),
             url:"https://api.raillog.top/api/train-timetables?trainNumber=\(code)&version=\(v)",
             retrievedOn:String(format:"%04d-%02d-%02d",d.year!,d.month!,d.day!),
-            note:"上车日前一版的车次、方向及已填发时均核对。用另一版复核空间区间，未把后版时刻当作票面发时。\(sharedOnly ? "两版增减了停站，仅显示共同站及相同里程。" : "")按快照重建，非当天实测。")
+            note:"已核对始发日所属版次、车次、方向和票面发时。\(sharedOnly ? "两版增减了停站，仅显示共同站及相同里程。" : "")\(referenceOnly ? "两版相隔 \(days[1] - days[0]) 天，票面及两版时刻不足以确定当期停站。" : (ticketAndBothEditionsAgree ? "票面发时与前后两版相符，区间各站到发时刻和里程一致。径路按快照重建。" : "径路按历史快照重建。"))")
         let tt=RailTimetable(id:"history:\(j.id.uuidString):\(v)",train:j.train,serviceDate:j.date,source:source,stops:matchedCalls)
-        try tt.validate();return Evidence(table:tt,kilometres:matchedKm,editions:evidence,trainNumbers:numbers,originDay:origin.replacingOccurrences(of:".",with:"-"))
+        try tt.validate();return Evidence(table:tt,kilometres:matchedKm,editions:evidence,trainNumbers:numbers,referenceOnly:referenceOnly,originDay:origin.replacingOccurrences(of:".",with:"-"))
     }
 }
 

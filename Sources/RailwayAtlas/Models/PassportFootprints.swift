@@ -77,6 +77,7 @@ struct PassportFootprint {
     static func load(_ records: [RailJourney], reusing previous: Self? = nil,
                      timetableEvidence: ((RailJourney) async throws -> HistoricalPassengerRoutes.Evidence?)? = nil,
                      partialRoute: ((RailJourney, HistoricalPassengerRoutes.Evidence) async throws -> PassportRouteCoverage?)? = nil,
+                     riderRoute: ((RailJourney) async throws -> PassportRouteCoverage?)? = nil,
                      route: (RailJourney) async throws -> RailTrackJourney) async throws -> Self {
         var result = Self(confirmed: records.filter(\.isPersonalTravel))
         let cached = Dictionary(uniqueKeysWithValues: (previous?.sections ?? []).map { ($0.id, $0) })
@@ -103,20 +104,28 @@ struct PassportFootprint {
                 let routeIssue = error.localizedDescription
                 var evidence: HistoricalPassengerRoutes.Evidence?
                 var coverage: PassportRouteCoverage?
+                var riderSelected = false
                 var issue: String?
                 do {
                     evidence = try await timetableEvidence?(journey)
                     try Task.checkCancellation()
                     if let evidence, let partialRoute { coverage = try await partialRoute(journey, evidence) }
+                    else if evidence == nil, let riderRoute {
+                        coverage = try await riderRoute(journey)
+                        riderSelected = coverage != nil
+                    }
                 } catch {
                     try Task.checkCancellation()
                     issue = error.localizedDescription
                 }
                 try Task.checkCancellation()
-                if let coverage, let evidence, let legs = coverage.assembledLegs {
-                    var source = evidence.table.source
+                if let coverage, let legs = coverage.assembledLegs, evidence != nil || riderSelected {
+                    var source = evidence?.table.source ?? RailEvidence(title:"本人选定的参考径路",
+                        url:"https://github.com/wensimehrp/chinese-railway-gtfs", retrievedOn:journey.date,
+                        note:"本人按乘车记忆选择了上下车站之间的走向。历史停站和时刻待补。")
                     if !coverage.inferred.isEmpty {
-                        source.note += " 其中 \(coverage.inferred.count) 段自动补全：取现行公开轨迹，按车型和计价里程选取，不是乘车当日实测。"
+                        let manual=coverage.inferred.filter(\.manual).count
+                        source.note += " \(coverage.inferred.count) 段使用参考轨迹，其中 \(manual) 段由本人选定。里程按地图轨迹估算。"
                     }
                     let metres = legs.reduce(0) { $0 + RailTrackJourney.length($1) }, note = source, parts = coverage.inferred
                     let section = await Task.detached(priority: .utility) {

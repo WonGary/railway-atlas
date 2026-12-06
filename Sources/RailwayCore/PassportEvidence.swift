@@ -91,7 +91,17 @@ public enum PassportEvidence {
         for values in rows.dropFirst() {
             let row = values.map(trim)
             let project = column(row,["积分项目"])
-            guard JourneyImport.eligible(Dictionary(uniqueKeysWithValues:zip(header,row))),
+            var eligibility = Dictionary(uniqueKeysWithValues:zip(header,row))
+            // This reader prepares review candidates. On a legacy named statement the owner's
+            // checkbox itself may be the disputed field, so compare the name before trusting it.
+            if source == .points, !personalName.isEmpty, !header.contains("核对决定"),
+               PassportPointsPassenger.fields.contains(where:{ label in
+                   header.firstIndex(of:label).map { !row[$0].isEmpty } == true
+               }) {
+                eligibility.removeValue(forKey:"乘车人归属")
+                eligibility.removeValue(forKey:"归属标记")
+            }
+            guard JourneyImport.eligible(eligibility),
                   ["兑换车票","车票兑换","积分兑换车票"].contains(project) || !excluded(project),
                   !header.contains("航班号") else { result.skipped += 1; continue }
             let day = column(row, dateLabels + ["date"] + (header.contains(where: { containsAny($0, accountDates) }) ? [] : ["日期"]))

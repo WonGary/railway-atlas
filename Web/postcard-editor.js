@@ -36,8 +36,39 @@ function showToast(message) {
   state.toastTimer = setTimeout(() => { toast.hidden = true; }, 2800);
 }
 
+async function exportAndroidArchive(name, blob, bridge) {
+  const id=crypto.randomUUID(), size=blob.size, chunkSize=192*1024;
+  if (bridge.onmessage) throw Error("请先完成当前文件的保存。");
+  let pending;
+  bridge.onmessage = e => {
+    const result=JSON.parse(e.data);
+    if (result.id===id && pending) pending(result.error);
+  };
+  const send = (op, fields={}, timeout=30000) => new Promise((resolve,reject) => {
+    const timer=setTimeout(()=>{pending=null; reject(Error("Android 文件保存超时。"));},timeout);
+    pending=error=>{clearTimeout(timer);pending=null;error?reject(Error(error)):resolve();};
+    bridge.postMessage(JSON.stringify({id,op,...fields}));
+  });
+  try {
+    await send("begin",{name,size});
+    for (let offset=0;offset<size;offset+=chunkSize) {
+      const bytes=new Uint8Array(await blob.slice(offset,offset+chunkSize).arrayBuffer());
+      let binary="";
+      for (let at=0;at<bytes.length;at+=8192) binary+=String.fromCharCode(...bytes.subarray(at,at+8192));
+      await send("part",{offset,data:btoa(binary)});
+    }
+    await send("finish",{},600000);
+  } catch(e) {
+    bridge.postMessage(JSON.stringify({id,op:"cancel"})); throw e;
+  } finally { bridge.onmessage=null; }
+}
+
 function downloadFile(name, blob) {
   if (location.hostname==="appassets.androidplatform.net" && window.RailwayFileExport) {
+    if (name.endsWith(".zip")) {
+      if (!window.RailwayArchiveExport) return Promise.reject(Error("请更新 Android 版以导出 ZIP。"));
+      return exportAndroidArchive(name,blob,window.RailwayArchiveExport);
+    }
     const reader=new FileReader();reader.onload=()=>RailwayFileExport.postMessage(JSON.stringify({name,data:reader.result.split(",")[1]}));
     reader.readAsDataURL(blob);return;
   }
@@ -304,7 +335,7 @@ async function zipPostcardCollection() {
       used.add(name);
       files.push({name: name + ".png", bytes: await canvasBytes($("postcardPreview"))});
     }
-    downloadFile(`铁路明信片-${files.length}张.zip`, zipArchive(files));
+    await downloadFile(`铁路明信片-${files.length}张.zip`, zipArchive(files));
     showToast(`已打包 ${files.length} 张明信片。`);
   } catch (error) {
     showToast(error.message || "明信片打包失败。");

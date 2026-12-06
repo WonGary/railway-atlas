@@ -48,29 +48,31 @@ struct RailGamesPane: View {
 #if os(iOS)
 import UIKit
 
-struct RailGameShortcuts: UIViewRepresentable {
+struct RailGameShortcuts: View {
     let open: (ExperienceTab) -> Void
-    func makeCoordinator() -> Coordinator { Coordinator(open: open) }
-    final class Coordinator {
-        var open: (ExperienceTab) -> Void
-        init(open: @escaping (ExperienceTab) -> Void) { self.open = open }
-    }
-    func makeUIView(context: Context) -> UIStackView {
-        let row = UIStackView()
-        row.distribution = .fillEqually; row.spacing = 4
-        for game in ExperienceTab.games {
-            let button = UIButton(type: .system)
-            var style = UIButton.Configuration.tinted()
-            style.title = game.title
-            style.contentInsets = .init(top: 4, leading: 2, bottom: 4, trailing: 2)
-            button.configuration = style
-            button.titleLabel?.adjustsFontSizeToFitWidth = true
-            button.accessibilityIdentifier = "rail-game-entry-" + game.rawValue
-            button.addAction(UIAction { [weak coordinator = context.coordinator] _ in coordinator?.open(game) }, for: .touchUpInside)
-            row.addArrangedSubview(button)
+    @Environment(\.atlasUIScale) private var scale
+    @ScaledMetric(relativeTo: .caption) private var captionSize: CGFloat = 13
+
+    var body: some View {
+        let size = max(11, captionSize * scale)
+        let column = GridItem(.adaptive(minimum: max(56, size * 4 + 12)), spacing: 5)
+        LazyVGrid(columns: [column], spacing: 0) {
+            ForEach(ExperienceTab.games) { game in
+                Button { open(game) } label: {
+                    Text(game.title)
+                        .font(.system(size: size, weight: .medium))
+                        .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                        .padding(.vertical, 5)
+                        .frame(maxWidth: .infinity)
+                        .background(.secondary.opacity(0.13), in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier("rail-game-entry-" + game.rawValue)
+            }
         }
-        return row
     }
-    func updateUIView(_ row: UIStackView, context: Context) { context.coordinator.open = open }
 }
 #endif

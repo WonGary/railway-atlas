@@ -1,5 +1,6 @@
 import RailwayCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PassportFootprintPanel: View {
     @Environment(\.colorScheme) private var scheme
@@ -11,6 +12,7 @@ struct PassportFootprintPanel: View {
     @State private var retry = 0
     @State private var focus: UUID?
     @State private var syncingHistory=false
+    @State private var importingHistory=false
     @State private var historyMessage=""
     @State private var mapOpen = false
     @State private var yearOpen = false
@@ -80,14 +82,15 @@ struct PassportFootprintPanel: View {
                 if auto.contains(where: { !$0.inferred.isEmpty }) {
                     DisclosureGroup("自动补全 · \(auto.filter { !$0.inferred.isEmpty }.count) 条") {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("历史停站之间缺少可核实的轨迹时，从现行公开排图中按车型和计价里程选取。不是乘车当日实测，可逐段改选。")
+                            Text("参考径路取自现行公开排图。多个走向可以逐段核对，手动选择会留有标记。")
                                 .foregroundStyle(.secondary)
                             ForEach(auto.filter { !$0.inferred.isEmpty }) { section in
                                 let ride = section.journey
                                 Text("\(ride.date) · \(ride.train) · \(ride.from) → \(ride.to)").fontWeight(.medium)
                                 ForEach(section.inferred) { part in
                                     PassportMapChoices(rideID: ride.id, from: part.from, to: part.to, kilometres: part.kilometres,
-                                                       train: ride.train, autoID: part.manual ? "" : part.choice) { retry += 1 }
+                                                       train: ride.train, autoID: part.manual ? "" : part.choice,
+                                                       riderKey:section.evidence?.title=="本人选定的参考径路" ? PassportMapChoices.riderKey(ride) : nil) { retry += 1 }
                                     Text(part.source).font(.caption2).foregroundStyle(.secondary)
                                 }
                             }
@@ -96,7 +99,19 @@ struct PassportFootprintPanel: View {
                     .accessibilityIdentifier("passport-auto-completed")
                 }
                 if !snapshot.missing.isEmpty {
-                    Button("按历史时刻批量补径路",systemImage:"clock.arrow.circlepath") {
+                    Button("导入历史停站资料",systemImage:"tray.and.arrow.down") { importingHistory=true }
+                    Button("按调图期补历史停站",systemImage:"calendar.badge.plus") {
+                        syncingHistory=true
+                        Task {
+                            defer { syncingHistory=false }
+                            do {
+                                let result = try await model.historicalPassengerRoutes.prepareEditions(snapshot.missing.map(\.journey))
+                                historyMessage = "已就绪 \(result.ready) 期公开排图，\(result.failed) 期下载失败。"
+                                retry += 1
+                            } catch { historyMessage=error.localizedDescription }
+                        }
+                    }.disabled(syncingHistory)
+                    Button("按车次补历史快照",systemImage:"clock.arrow.circlepath") {
                         syncingHistory=true
                         Task {
                             defer{syncingHistory=false}
@@ -110,9 +125,10 @@ struct PassportFootprintPanel: View {
                     Text(syncingHistory ? "正在查询历史车次快照…" : "查询只发送公共车次号和版本号，不发送票面、乘车日期或上下车站。已缓存的时刻可离线使用。")
                         .font(.caption2).foregroundStyle(.secondary)
                     if !historyMessage.isEmpty {Text(historyMessage).font(.caption)}
-                    let withStops=snapshot.missing.filter { $0.timetable != nil }.count
-                    if withStops>0 {
-                        Text("另有 \(withStops) 条已查到历史停站。展开记录可看哪些区段有轨迹、哪些还缺资料。")
+                    let dated=snapshot.missing.filter { $0.timetable?.referenceOnly == false }.count
+                    let references=snapshot.missing.filter { $0.timetable?.referenceOnly == true }.count
+                    if dated+references>0 {
+                        Text("\(dated) 条已查到当期停站，\(references) 条有其他版次供核对，另有 \(snapshot.missing.count-dated-references) 条待补时刻。")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     DisclosureGroup("径路不完整 · \(snapshot.missing.count) 条，未计入里程") {
@@ -124,8 +140,8 @@ struct PassportFootprintPanel: View {
                                         VStack(alignment:.leading,spacing:4) {
                                             Text(ev.table.stops.map(\.station).joined(separator:" → "))
                                             if let km=ev.kilometres.last {Text("\(ev.corridorDistance ? "经由参考里程" : "区间计价里程")：\(km) 公里。未计入地图轨道里程。")}
-                                            else {Text("已查到乘车日站序，来源未提供可核对的区间里程。")}
-                                            if let coverage=item.coverage { PassportPartialRouteView(coverage:coverage,rideID:item.journey.id) }
+                                            else {Text(ev.referenceOnly ? "此版的停站供核对，仍缺乘车日时刻。" : "已查到乘车日站序，来源未提供可核对的区间里程。")}
+                                            if let coverage=item.coverage { PassportPartialRouteView(coverage:coverage,rideID:item.journey.id,kilometres:ev.kilometres,train:item.journey.train) { retry += 1 } }
                                             else { PassportMapChoices(rideID:item.journey.id,from:item.journey.from,to:item.journey.to) }
                                             if let issue=item.coverageIssue, issue != item.reason { Text("分段核对：\(issue)") }
                                             Text("\(ev.table.source.title)\n\(ev.table.source.note)\n\(item.reason)").foregroundStyle(.secondary)
@@ -133,7 +149,8 @@ struct PassportFootprintPanel: View {
                                     }
                                 } else {
                                     Text("\(title)\n\(item.coverageIssue ?? item.reason)").textSelection(.enabled)
-                                    PassportMapChoices(rideID:item.journey.id,from:item.journey.from,to:item.journey.to)
+                                    PassportMapChoices(rideID:item.journey.id,from:item.journey.from,to:item.journey.to,
+                                                       train:item.journey.train,riderKey:PassportMapChoices.riderKey(item.journey)) { retry += 1 }
                                 }
                             }
                             Button("重新检查本机径路") { retry += 1 }
@@ -147,6 +164,17 @@ struct PassportFootprintPanel: View {
             if let message = activity.message { Text(message).font(.caption).foregroundStyle(.orange) }
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+        .fileImporter(isPresented:$importingHistory,allowedContentTypes:[.json]) { result in
+            guard case let .success(url)=result else {return}
+            Task {
+                let access=url.startAccessingSecurityScopedResource()
+                defer { if access {url.stopAccessingSecurityScopedResource()} }
+                do {
+                    let count=try await model.historicalPassengerRoutes.importArchiveSheets(url)
+                    historyMessage="已加入 \(count) 份历史停站资料。"; retry+=1
+                } catch { historyMessage="导入历史停站资料失败。\(error.localizedDescription)" }
+            }
+        }
         .background(Color.railwayAccent.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
         .sheet(isPresented: $yearOpen) {
             if let snapshot {
@@ -164,7 +192,8 @@ struct PassportFootprintPanel: View {
             do {
                 let result = try await PassportFootprint.load(rides, reusing: snapshot, timetableEvidence: {
                     try await model.historicalPassengerRoutes.evidence(for:$0)
-                }, partialRoute: { try await model.passportPartialRoute($0,evidence:$1) }) {
+                }, partialRoute: { try await model.passportPartialRoute($0,evidence:$1) },
+                   riderRoute:{try await model.passportRiderRoute($0)}) {
                     try await model.passengerRoute($0, allowNetwork: false)
                 }
                 try Task.checkCancellation()

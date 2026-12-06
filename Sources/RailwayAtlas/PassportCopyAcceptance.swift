@@ -22,9 +22,9 @@ enum PassportCopyAcceptance {
             let temporary=URL(fileURLWithPath:"/private/tmp",isDirectory:true).resolvingSymlinksInPath().standardizedFileURL
             let detail = CommandLine.arguments.contains("--passport-local-diagnostics") && root.path.hasPrefix(temporary.path+"/") &&
                 ((try? FileManager.default.attributesOfItem(atPath:root.path)[.posixPermissions] as? NSNumber)?.intValue == 0o700)
-            struct Leg:Encodable {var from:String,to:String,km:Int,reason:String}
+            struct Leg:Encodable {var from:String,to:String,km:Int?,reason:String}
             struct Span:Encodable {var from:String,to:String,count:Int}
-            struct Entry:Encodable {var id:UUID,complete:Bool,reason:String?,legs:[Leg];var spans:[Span]=[],joins:[String]=[];var coverageIssue:String?;var auto:[Leg]=[]}
+            struct Entry:Encodable {var id:UUID,complete:Bool,reason:String?,legs:[Leg];var spans:[Span]=[],joins:[String]=[];var coverageIssue:String?;var auto:[Leg]=[];var included=false;var hasTimetable=false;var referenceOnly=false}
             var entries=[Entry]()
             let url = directory.appendingPathComponent("passport/railway-atlas-passport.railwaydb")
             let before = try Data(contentsOf: url)
@@ -105,7 +105,7 @@ enum PassportCopyAcceptance {
                 report.autoIntervals+=section.inferred.count
                 report.autoManual+=section.inferred.filter(\.manual).count
                 if detail, let index=entries.firstIndex(where:{$0.id==section.id}) {
-                    entries[index].auto=section.inferred.map{Leg(from:$0.from,to:$0.to,km:Int($0.kilometres),reason:$0.source)}
+                    entries[index].auto=section.inferred.map{Leg(from:$0.from,to:$0.to,km:$0.kilometres.map(Int.init),reason:$0.source)}
                 }
             }
             report.assembled=joined.count
@@ -128,7 +128,7 @@ enum PassportCopyAcceptance {
                 if let index {
                     entries[index].spans=c.runs.map{Span(from:$0.from,to:$0.to,count:$0.count)}
                     entries[index].joins=c.brokenJoins
-                    entries[index].legs=c.gaps.map{Leg(from:$0.from,to:$0.to,km:ev.kilometres[$0.id+1]-ev.kilometres[$0.id],reason:$0.reason)}
+                    entries[index].legs=c.gaps.map{Leg(from:$0.from,to:$0.to,km:ev.kilometres.indices.contains($0.id+1) ? ev.kilometres[$0.id+1]-ev.kilometres[$0.id] : nil,reason:$0.reason)}
                 }
             }
             if let sample=actual.missing.first(where:{$0.timetable != nil}),let ev=sample.timetable {
@@ -147,6 +147,14 @@ enum PassportCopyAcceptance {
             }
             #endif
             if detail {
+                let byID=Dictionary(uniqueKeysWithValues:actual.missing.map{($0.id,$0)})
+                let onMap=Set(actual.sections.map(\.id))
+                for i in entries.indices {
+                    entries[i].included=onMap.contains(entries[i].id)
+                    let row=byID[entries[i].id]
+                    entries[i].hasTimetable=row?.timetable != nil
+                    entries[i].referenceOnly=row?.timetable?.referenceOnly ?? false
+                }
                 let file=root.appendingPathComponent("local-route-inspection.json")
                 try JSONEncoder().encode(entries).write(to:file,options:.withoutOverwriting)
                 try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:file.path)

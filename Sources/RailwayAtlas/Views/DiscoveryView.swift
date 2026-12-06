@@ -47,7 +47,7 @@ struct DiscoveryView: View {
             RailGameShortcuts { tab in
                 store.journeyWorkspace.tab = tab
                 showsExperiences = true
-            }.frame(height: 44)
+            }
             #endif
             favoriteSection
             citySection

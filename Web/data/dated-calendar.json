@@ -7,6 +7,16 @@
       "blob": "bc9883ce94ee1f040240bc9d7a9d9416abce8376",
       "sha256": "31837c51274b72972b2dfe85e2080835b0bc1d4c05d5ece6586ad8f37397995d"
     },
+    "cr240410.min.csv": {
+      "bytes": 1244564,
+      "blob": "ac7dcdb91f6b458afa794da26adbc0b4a828eef1",
+      "sha256": "71d554f775e5714aa898624bd08e39db7ed7c01935e1cdc60c16908ce087bac1"
+    },
+    "cr240615.min.csv": {
+      "bytes": 3378092,
+      "blob": "6fecab68c496fd610a3c26770c51c1ed6f4ad377",
+      "sha256": "514d5eea9019ba8a68ea607b0f4834758b452c7add84a7c4b5ce14f2974e3542"
+    },
     "cr241011.min.csv": {
       "bytes": 2392268,
       "blob": "07f4e76a385292c4c5633acff2c480effcdbcae2",
@@ -44,6 +54,8 @@
     }
   },
   "boundaries": [
+    "2024-04-10",
+    "2024-06-15",
     "2024-10-11",
     "2025-01-05",
     "2025-04-10",

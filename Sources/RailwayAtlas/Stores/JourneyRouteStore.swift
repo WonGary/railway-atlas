@@ -94,6 +94,7 @@ extension ExperienceStore {
                 return r
             }
             guard let ev=try await historicalPassengerRoutes.evidence(for:journey) else {throw original}
+            guard !ev.referenceOnly else { throw DataError.invalid("已找到历史参考版次，缺少能确认乘车当日走向的排图。") }
             guard ev.kilometres.count==ev.table.stops.count else {
                 throw DataError.invalid("已查到乘车日停站，缺少独立的区间里程，暂不能核验轨迹")
             }

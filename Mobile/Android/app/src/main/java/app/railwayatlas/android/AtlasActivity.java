@@ -14,6 +14,9 @@ import android.widget.Toast;
 import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
+import androidx.webkit.JavaScriptReplyProxy;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.OutputStream;
 import java.util.Collections;
@@ -36,6 +39,12 @@ public final class AtlasActivity extends Activity {
     private WebViewAssetLoader assets;
     private ValueCallback<Uri[]> chooser;
     private byte[] exportBytes;
+    private static final int ARCHIVE_EXPORT = 5;
+    private File archiveFile;
+    private FileOutputStream archiveStream;
+    private String archiveId, archiveName;
+    private long archiveSize, archiveWritten;
+    private JavaScriptReplyProxy archiveReply;
     private static final int PHOTO=3, ALBUM=4;
     private File cameraFile;
     private void ticketSource(String mode) {
@@ -167,6 +176,8 @@ public final class AtlasActivity extends Activity {
                     (v, msg, origin, top, reply) -> { if (top) requestExport(msg.getData()); });
             WebViewCompat.addWebMessageListener(view,"RailwayTicketScan",Collections.singleton(ORIGIN),
                     (v,msg,origin,top,reply)->{if(top && v==main) ticketSource(msg.getData());});
+            WebViewCompat.addWebMessageListener(view,"RailwayArchiveExport",Collections.singleton(ORIGIN),
+                    (v,msg,origin,top,reply)->{if(top && (v==main || v==popup)) archiveMessage(msg.getData(),reply);});
         }
         return view;
     }
@@ -189,9 +200,73 @@ public final class AtlasActivity extends Activity {
                     .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,name),EXPORT);
         } catch (Exception e) { exportBytes = null; notice("无法保存这份文件。"); }
     }
+    private static void archiveResponse(JavaScriptReplyProxy reply,String id,String error) {
+        if(reply==null) return;
+        try { reply.postMessage(new JSONObject().put("id",id).put("error",error).toString()); }
+        catch(Exception ignored) {}
+    }
+    private void discardArchive() {
+        if(archiveStream!=null) try { archiveStream.close(); } catch(Exception ignored) {}
+        if(archiveFile!=null) archiveFile.delete();
+        archiveFile=null; archiveStream=null; archiveId=null; archiveReply=null;
+    }
+    private void archiveMessage(String message,JavaScriptReplyProxy reply) {
+        String id="";
+        try {
+            if(message==null || message.length()>270000) throw new IllegalArgumentException();
+            JSONObject args=new JSONObject(message);
+            id=args.getString("id");
+            if(!id.matches("[a-fA-F0-9-]{36}")) throw new IllegalArgumentException();
+            String op=args.getString("op");
+            if("begin".equals(op)) {
+                if(archiveId!=null) { archiveResponse(reply,id,"请先完成当前保存。"); return; }
+                String name=args.getString("name");
+                long size=args.getLong("size");
+                if(!name.matches("[\\p{L}\\p{N} ._-]{1,120}\\.zip") || size<22 || size>512L*1024*1024)
+                    throw new IllegalArgumentException();
+                archiveId=id; archiveReply=reply; archiveName=name; archiveSize=size; archiveWritten=0;
+                archiveFile=File.createTempFile("railway-postcards-", ".zip",getCacheDir());
+                archiveStream=new FileOutputStream(archiveFile);
+            } else {
+                if(!id.equals(archiveId) || reply!=archiveReply) { archiveResponse(reply,id,"这个导出任务已结束。"); return; }
+                if("cancel".equals(op)) { discardArchive(); return; }
+                if(archiveStream==null) throw new IllegalStateException();
+                if("part".equals(op)) {
+                    byte[] bytes=Base64.decode(args.getString("data"),Base64.DEFAULT);
+                    if(args.getLong("offset")!=archiveWritten || bytes.length==0 || bytes.length>192*1024 ||
+                            archiveWritten+bytes.length>archiveSize) throw new IllegalArgumentException();
+                    archiveStream.write(bytes); archiveWritten+=bytes.length;
+                } else if("finish".equals(op) && archiveWritten==archiveSize) {
+                    archiveStream.close(); archiveStream=null;
+                    startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip")
+                        .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,archiveName),ARCHIVE_EXPORT);
+                    return;
+                } else throw new IllegalArgumentException();
+            }
+            archiveResponse(reply,id,null);
+        } catch(Exception e) {
+            if(id.equals(archiveId)) discardArchive();
+            archiveResponse(reply,id,"ZIP 导出失败，请检查剩余空间或减小本批数量。");
+        }
+    }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request,result,data);
         Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+        if(request==ARCHIVE_EXPORT && archiveFile!=null) {
+            File file=archiveFile; String id=archiveId; JavaScriptReplyProxy reply=archiveReply;
+            archiveFile=null; discardArchive();
+            if(uri==null) { file.delete(); archiveResponse(reply,id,"已取消保存。"); return; }
+            new Thread(()->{
+                String failure=null;
+                try(FileInputStream input=new FileInputStream(file); OutputStream output=getContentResolver().openOutputStream(uri,"wt")) {
+                    byte[] block=new byte[65536]; int n;
+                    while((n=input.read(block))!=-1) output.write(block,0,n);
+                } catch(Exception e) { failure="ZIP 写入失败。"; }
+                finally { file.delete(); }
+                String resultMessage=failure;
+                runOnUiThread(()->archiveResponse(reply,id,resultMessage));
+            }).start();
+        }
         if(request==PHOTO && cameraFile!=null) {
             File temp=cameraFile;cameraFile=null;
             if(result==RESULT_OK)recognize(Uri.fromFile(temp),temp);else temp.delete();
@@ -217,6 +292,7 @@ public final class AtlasActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); main.saveState(out); }
     @Override protected void onDestroy() {
+        discardArchive();
         if (popup != null) closePopup(popup);
         frame.removeView(main); main.destroy(); super.onDestroy();
     }

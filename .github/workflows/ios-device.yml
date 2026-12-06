@@ -55,6 +55,8 @@ jobs:
           diff -qr "$app/world-stations" Sources/RailwayAtlas/Resources/world-stations
           cmp "$app/RailGames/native.html" Sources/RailwayAtlas/Resources/RailGames/native.html
           cmp "$app/rail-games.js" Web/rail-games.js
+          cmp "$app/dated-calendar.js" Web/dated-calendar.js
+          cmp "$app/dated-calendar.json" Web/data/dated-calendar.json
           cmp "$app/RailSpecimenTrain-Regular.ttf" Sources/RailwayAtlas/Resources/RailSpecimenTrain-Regular.ttf
           cmp "$app/specimen-editor.json" Sources/RailwayAtlas/Resources/specimen-editor.json
           cmp "$app/games/outlines.json" Web/games/outlines.json

@@ -109,6 +109,8 @@ const JourneyKeepsakes = (() => {
     const bounds = L.latLngBounds([]), stations = new Set(), trains = new Set(), stamps = new Set();
     let distance = 0, longest = null, missing = 0;
     const colour = colours[kind];
+    const unresolved=[], historyButton=$("footprintHistory"), historyOutput=$("footprintHistoryResult");
+    historyButton.hidden=true; historyOutput.replaceChildren();
     $("footprintStats").textContent = `正在核对 ${records.length} 条区间…`;
     drawnRoutes = []; drawnKind = kind;
     if ($("footprintOnMap")) $("footprintOnMap").disabled = true;
@@ -122,7 +124,7 @@ const JourneyKeepsakes = (() => {
         const entry = batch[i];
         for (const name of [entry.from, entry.to]) if (name) stations.add(name);
         if (entry.train) trains.add(entry.train);
-        if (!route) { missing++; return; }
+        if (!route) { missing++; unresolved.push(entry); return; }
         const length = routeLength(route);
         distance += length;
         if (!longest || length > longest.length) longest = {length, train:entry.train};
@@ -154,6 +156,35 @@ const JourneyKeepsakes = (() => {
     const parts = [`${records.length} 条记录`, `${stations.size} 座经停车站`, `已匹配 ${km} km`];
     if (longest) parts.push(`最长 ${longest.train} ${Math.round(longest.length / 1000)} km`);
     if (missing) parts.push(`${missing} 条待补径路`);
+    if(kind==="travelled"&&unresolved.length){
+      historyButton.hidden=false; historyButton.disabled=false;
+      historyButton.onclick=async()=>{
+        historyButton.disabled=true;
+        try{
+          const checked=await DatedCalendar.readPassengerBatch(unresolved,base=>{
+            if(version===footprintVersion)historyOutput.textContent=`正在读取 ${base} 调图…`;
+          });
+          if(version!==footprintVersion)return;
+          const confirmed=checked.filter(v=>!v.failed&&v.matches.length===1).length;
+          const disputed=checked.filter(v=>!v.failed&&v.matches.length>1).length;
+          const failed=checked.filter(v=>v.failed).length;
+          historyOutput.textContent=`${confirmed} 条找到当期停站，${disputed} 条有多个时刻，${failed} 条资料未读完，其余 ${checked.length-confirmed-disputed-failed} 条缺匹配时刻。`;
+          checked.forEach(({matches,failed},i)=>{
+            if(failed||!matches.length)return;
+            const ride=unresolved[i], details=document.createElement("details"),label=document.createElement("summary");
+            label.textContent=`${ride.date} ${ride.train} · ${ride.from} → ${ride.to}`;
+            details.append(label);
+            for(const hit of matches){
+              const p=document.createElement("p");
+              p.textContent=`${hit.base} 调图，${hit.origin} 始发 · ${hit.calls.map(call=>call[0]).join(" → ")}`;
+              details.append(p);
+            }
+            historyOutput.append(details);
+          });
+        }catch(e){if(version===footprintVersion)historyOutput.textContent=e.message||"历史排图读取失败。";}
+        finally{if(version===footprintVersion)historyButton.disabled=false;}
+      };
+    }
     $("footprintStats").textContent = parts.join(" · ");
     if ($("footprintOnMap")) $("footprintOnMap").disabled = !drawnRoutes.length;
     for (const title of [...stamps, ...trains, ...stations]) {

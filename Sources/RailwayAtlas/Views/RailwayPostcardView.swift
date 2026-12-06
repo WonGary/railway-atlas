@@ -609,6 +609,10 @@ struct RailwayPostcardView: View {
     @State private var albumFiles: [URL] = []
     @State private var albumSelection = Set<URL>()
     @State private var albumArchive: AlbumArchive?
+    @State private var batchArchive: AlbumArchive?
+    @State private var running: Task<Void, Never>?
+    @State private var progress = ""
+    @State private var lastArchiveURL: URL?
     @State private var confirmingAlbumDelete = false
     @State private var albumMessage = ""
     private func albumDirectory() throws -> URL {
@@ -639,22 +643,69 @@ struct RailwayPostcardView: View {
     }
     private func packageAlbumSelection() {
         let urls = albumFiles.filter { albumSelection.contains($0) }
-        guard !urls.isEmpty else { return }
-        do {
-            var used = Set<String>(), files: [(name: String, data: Data)] = []
-            for url in urls {
-                let stem = url.deletingPathExtension().lastPathComponent
-                var name = stem, copy = 1
-                while used.contains(name) { copy += 1; name = "\(stem)-\(copy)" }
-                used.insert(name)
-                files.append((name + ".png", try Data(contentsOf: url)))
+        guard !urls.isEmpty, running == nil else { return }
+        running = Task {
+            defer { running = nil; progress = "" }
+            do {
+                let target = newArchiveURL(count: urls.count)
+                let zip = try PostcardZip(at: target)
+                for (index, url) in urls.enumerated() {
+                    progress = "正在打包 \(index + 1) / \(urls.count)"
+                    try await zip.append(stem: url.deletingPathExtension().lastPathComponent,
+                                         png: Data(contentsOf: url, options: .mappedIfSafe))
+                }
+                try await zip.finish()
+                lastArchiveURL = target
+                albumArchive = AlbumArchive(url: target, count: urls.count)
+                albumMessage = ""
+            } catch is CancellationError { albumMessage = "已取消打包。" }
+            catch { albumMessage = error.localizedDescription }
+        }
+    }
+
+    private func newArchiveURL(count: Int) -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("铁路明信片-\(count)张-\(UUID().uuidString.prefix(8)).zip")
+    }
+
+    private func clearArchive() {
+        if let url = lastArchiveURL { try? FileManager.default.removeItem(at: url) }
+        lastArchiveURL = nil
+    }
+
+    private func archivePanel(_ archive: AlbumArchive, done: @escaping () -> Void) -> some View {
+        VStack(spacing: 16) {
+            Text("已打包 \(archive.count) 张明信片").font(.headline)
+            ShareLink(item: archive.url) { Label("导出 ZIP", systemImage: "square.and.arrow.up") }
+            Button("完成", action: done)
+        }.padding()
+        #if os(macOS)
+        .frame(minWidth: 320, minHeight: 180)
+        #else
+        .presentationDetents([.height(200), .medium])
+        #endif
+    }
+
+    private var workProgress: some View {
+        HStack {
+            ProgressView().controlSize(.small)
+            Text(progress).font(.caption).monospacedDigit()
+            Spacer()
+            Button("取消") { running?.cancel() }
+        }
+    }
+
+    private func collect(_ bytes: Data, stem: String, directory: URL) throws -> URL {
+        var copy = 1
+        while true {
+            let filename = copy == 1 ? "\(stem).png" : "\(stem)-\(copy).png"
+            let url = directory.appendingPathComponent(filename)
+            do {
+                try bytes.write(to: url, options: .withoutOverwriting)
+                return url
+            } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                copy += 1
             }
-            let target = FileManager.default.temporaryDirectory
-                .appendingPathComponent("铁路明信片-\(files.count)张-\(UUID().uuidString).zip")
-            try PostcardZip.archive(files).write(to: target, options: .atomic)
-            albumArchive = AlbumArchive(url: target, count: files.count)
-            albumMessage = ""
-        } catch { albumMessage = error.localizedDescription }
+        }
     }
     @State private var retry = 0
     @State private var ticket = RailwayPostcardTicket()
@@ -775,18 +826,23 @@ struct RailwayPostcardView: View {
         .sheet(isPresented:$albumOpen) {
             VStack(alignment:.leading) {
                 HStack {
-                    Text("本机明信片合集 · \(albumFiles.count) 张").font(.headline)
+                    Text("明信片合集 · \(albumFiles.count) 张").font(.headline)
                     Spacer()
+                    Button("关闭") { albumOpen = false }.disabled(running != nil)
+                }
+                HStack(spacing: 12) {
                     Button(albumFiles.count == albumSelection.count && !albumFiles.isEmpty ? "取消全选" : "全选") {
                         albumSelection = albumSelection.count == albumFiles.count ? [] : Set(albumFiles)
                     }
                     .disabled(albumFiles.isEmpty)
-                    Button("打包下载所选", systemImage:"archivebox") { packageAlbumSelection() }
+                    Button("打包所选", systemImage:"archivebox") { packageAlbumSelection() }
                         .disabled(albumSelection.isEmpty)
-                    Button("删除所选", role:.destructive) { confirmingAlbumDelete = true }
+                    Spacer(minLength: 0)
+                    Menu { Button("删除所选", role:.destructive) { confirmingAlbumDelete = true } }
+                        label: { Label("更多", systemImage: "ellipsis.circle").labelStyle(.iconOnly) }
                         .disabled(albumSelection.isEmpty)
-                    Button("关闭") { albumOpen = false }
-                }
+                }.font(.subheadline).lineLimit(1).disabled(running != nil)
+                if running != nil { workProgress }
                 if albumFiles.isEmpty { Text("还没有收藏。请在票面预览上方点「收藏当前票面」。") }
                 if !albumMessage.isEmpty { Text(albumMessage).font(.caption).foregroundStyle(.secondary) }
                 ScrollView { LazyVStack {
@@ -812,8 +868,9 @@ struct RailwayPostcardView: View {
                             }
                         }.padding(.bottom,6)
                     }
-                } }
+                } }.disabled(running != nil)
             }.padding()
+            .interactiveDismissDisabled(running != nil)
             #if os(macOS)
             .frame(minWidth:520,minHeight:420)
             #endif
@@ -821,17 +878,10 @@ struct RailwayPostcardView: View {
                 Button("删除", role:.destructive) { deleteAlbum(Array(albumSelection)) }
                 Button("取消", role:.cancel) {}
             } message: { Text("只删除本机合集里的图片，不影响票面编辑。") }
-            .sheet(item:$albumArchive) { archive in
-                VStack(spacing:16) {
-                    Text("已打包 \(archive.count) 张明信片").font(.headline)
-                    ShareLink(item:archive.url) { Label("导出 ZIP", systemImage:"square.and.arrow.up") }
-                    Button("完成") { albumArchive = nil }
-                }.padding()
-                #if os(macOS)
-                .frame(minWidth:320,minHeight:180)
-                #endif
-            }
+            .sheet(item:$albumArchive, onDismiss: clearArchive) { archive in archivePanel(archive) { albumArchive = nil } }
         }
+        .sheet(item:$batchArchive, onDismiss: clearArchive) { archive in archivePanel(archive) { batchArchive = nil } }
+        .onDisappear { running?.cancel() }
         .fileExporter(
             isPresented: $exporting,
             document: output,
@@ -845,7 +895,26 @@ struct RailwayPostcardView: View {
     }
 
     // MARK: 预览栏：样式、图层、收藏与导出都在票面上方一行。
-    private var previewToolbar: some View {
+    @ViewBuilder private var previewToolbar: some View {
+        #if os(iOS)
+        if horizontalSizeClass == .compact {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    stylePicker.layoutPriority(1)
+                    Spacer(minLength: 4)
+                    layersMenu.fixedSize()
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) { previewActions }.fixedSize(horizontal: true, vertical: false)
+                        .frame(minHeight: 44)
+                }
+            }.font(.subheadline).controlSize(.small).lineLimit(1)
+        } else { widePreviewToolbar }
+        #else
+        widePreviewToolbar
+        #endif
+    }
+    private var widePreviewToolbar: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: AtlasMetrics.s) {
                 stylePicker
@@ -910,34 +979,42 @@ struct RailwayPostcardView: View {
     private var previewColumn: some View {
         VStack(alignment: .leading, spacing: AtlasMetrics.m) {
             if !model.postcardBatch.isEmpty {
-                HStack(spacing: AtlasMetrics.s) {
-                    Label("批量明信片", systemImage: "rectangle.stack")
+                VStack(alignment: .leading, spacing: 4) {
+                  HStack(spacing: 10) {
+                    Text("批量明信片")
                     Text("\(model.postcardBatchIndex + 1) / \(model.postcardBatch.count)")
                         .monospacedDigit()
                     Spacer(minLength: AtlasMetrics.s)
-                    Button("上一张", systemImage: "chevron.left") { stepBatch(-1) }
+                    Button("上一张", systemImage: "chevron.left") { stepBatch(-1) }.labelStyle(.iconOnly)
                         .disabled(model.postcardBatchIndex == 0)
-                    Button("下一张", systemImage: "chevron.right") { stepBatch(1) }
+                    Button("下一张", systemImage: "chevron.right") { stepBatch(1) }.labelStyle(.iconOnly)
                         .disabled(model.postcardBatchIndex >= model.postcardBatch.count - 1)
-                    Button("收藏并下一张") {
-                        guard canExport else { return }
-                        export(.png, toAlbum: true)
-                        stepBatch(1)
-                    }
-                    .disabled(!canExport || model.postcardBatchIndex >= model.postcardBatch.count - 1)
                     Menu {
+                        Button("收藏并下一张") {
+                            if export(.png, toAlbum: true) { stepBatch(1) }
+                        }.disabled(!canExport || model.postcardBatchIndex >= model.postcardBatch.count - 1)
                         Button("移除当前", role: .destructive) { model.removeCurrentPostcardFromBatch() }
                         Button("完成批量") { model.clearPostcardBatch() }
                     } label: { Image(systemName: "ellipsis.circle") }
                     .menuStyle(.borderlessButton).fixedSize()
                     .accessibilityLabel("批量明信片选项")
-                }
+                  }.disabled(running != nil)
+                  if running != nil { workProgress }
+                  else {
+                    HStack(spacing: 14) {
+                        Button("全部打包", systemImage: "archivebox") { startBatch(zipOnly: true) }
+                            .accessibilityIdentifier("postcard-batch-zip")
+                        Button("全部收藏", systemImage: "star") { startBatch(zipOnly: false) }
+                            .accessibilityIdentifier("postcard-batch-save")
+                    }.buttonStyle(.bordered).controlSize(.small)
+                  }
+                }.lineLimit(1)
                 .font(.caption)
                 .padding(.horizontal, 10).padding(.vertical, 8)
                 .background(.quaternary.opacity(0.32), in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityIdentifier("postcard-batch-bar")
             }
-            previewToolbar
+            previewToolbar.disabled(running != nil)
             GeometryReader { proxy in
                     TicketPostcardArt(
                         style: style,
@@ -1128,60 +1205,142 @@ struct RailwayPostcardView: View {
                                 train: journey.train, from: journey.from, to: journey.to)
     }
 
-    private func export(_ selected: PostcardOutput, toAlbum: Bool = false) {
-        guard canExport else {
-            error = "请先完成实际乘车区间匹配"
-            return
+    private func startBatch(zipOnly: Bool) {
+        guard running == nil, !model.postcardBatch.isEmpty else { return }
+        var rides = model.postcardBatch
+        let index = model.postcardBatchIndex
+        guard rides.indices.contains(index) else { return }
+        rides[index] = journey
+        let template = ticket, selectedStyle = style, selectedCaption = caption, layers = mapLayers
+        let currentCode = ticketCode, draftRoute = currentRoute
+        let passenger = useLocalPassenger ? localPassenger : nil
+        var remembered = model.batchNumbers
+        let currentNumbers = PostcardBatchNumbers(top: template.ticketNumber,
+                                                 manualBottom: template.linksNumbers ? nil : template.manualSerial)
+        if remembered[rides[index].id] != currentNumbers {
+            for ride in rides.dropFirst(index + 1) { remembered.removeValue(forKey: ride.id) }
         }
+        let target = newArchiveURL(count: rides.count)
+        albumMessage = ""
+        running = Task { @MainActor in
+            var additions: [URL] = []
+            var activeRow = 0
+            defer { running = nil; progress = "" }
+            do {
+                let writer = zipOnly ? try PostcardZip(at: target) : nil
+                let directory = zipOnly ? nil : try albumDirectory()
+                var next = PostcardBatchNumbers(top: "R000000", manualBottom: nil)
+                for (position, ride) in rides.enumerated() {
+                    activeRow = position
+                    progress = "\(zipOnly ? "打包" : "收藏") \(position + 1) / \(rides.count)"
+                    try Task.checkCancellation()
+                    var value: RailwayPostcardTicket
+                    if position == index {
+                        value = template
+                    } else {
+                        value = .forJourney(ride)
+                        value.selectKind(template.kind)
+                        value.usage = template.usage
+                        value.customUsage = template.customUsage
+                        value.framed = template.framed; value.stripe = template.stripe
+                        value.fullTicketQR = template.fullTicketQR
+                        value.back = template.back; value.backText = template.backText
+                        value.named = template.named
+                        value.notice = template.notice; value.secondNotice = template.secondNotice
+                        let numbers = remembered[ride.id] ?? next
+                        value.ticketNumber = numbers.top
+                        value.linkNumbers(numbers.manualBottom == nil)
+                        value.manualSerial = numbers.manualBottom ?? ""
+                        value.seatClass = ""; value.coachNumber = ""; value.seatNumber = ""
+                        value.applyPassport(ride.ticket)
+                    }
+                    next = PostcardBatchNumbers(top: value.ticketNumber,
+                                                manualBottom: value.linksNumbers ? nil : value.manualSerial).next
+                    let track: RailTrackJourney?
+                    if selectedStyle.usesTicketStock {
+                        guard [ride.train, ride.date, ride.from, ride.to].allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+                        else { throw DataError.invalid("请补全日期、车次和起讫站。") }
+                        track = position == index ? draftRoute : nil
+                    } else if position == index, let draftRoute {
+                        track = draftRoute
+                    } else {
+                        track = try await model.passengerRoute(ride)
+                    }
+                    try Task.checkCancellation()
+                    let data = try autoreleasepool {
+                        try render(.png, style: selectedStyle, ride: ride, caption: selectedCaption, route: track,
+                                   ticket: value.withDefaultPassenger(passenger), layers: layers,
+                                   code: position == index ? currentCode : nil)
+                    }
+                    let stem = TicketText.postcardName(style: selectedStyle, date: value.date,
+                                                      train: ride.train, from: ride.from, to: ride.to)
+                    if let writer { try await writer.append(stem: stem, png: data) }
+                    if let directory { additions.append(try collect(data, stem: stem, directory: directory)) }
+                    await Task.yield()
+                }
+                try Task.checkCancellation()
+                if let writer {
+                    try await writer.finish()
+                    lastArchiveURL = target
+                    batchArchive = AlbumArchive(url: target, count: rides.count)
+                } else { albumMessage = "已将 \(additions.count) 张明信片存入本机合集。" }
+            } catch {
+                // Only URLs created by this operation are eligible for rollback.
+                var retained = 0
+                for url in additions {
+                    do { try FileManager.default.removeItem(at: url) } catch { retained += 1 }
+                }
+                let ride = rides[activeRow]
+                albumMessage = error is CancellationError ? "已取消。" :
+                    "第 \(activeRow + 1) 张（\(ride.date) \(ride.train)）未完成：\(error.localizedDescription)"
+                if retained > 0 { albumMessage += " 合集中仍有 \(retained) 张本次生成的图片。" }
+            }
+        }
+    }
 
+    private func render(_ selected: PostcardOutput, style: PostcardStyle, ride: RailJourney, caption: String,
+                        route: RailTrackJourney?, ticket: RailwayPostcardTicket, layers: PostcardMapLayers,
+                        code: CGImage?) throws -> Data {
         let renderer = ImageRenderer(
             content: TicketPostcardArt(
                 style: style,
-                journey: journey,
+                journey: ride,
                 caption: caption,
-                legs: currentRoute?.legs,
-                referenceLegs: currentRoute?.referenceLegs ?? [],
-                stations: currentRoute?.stations ?? [],
-                ticket: printedTicket,
-                mapLayers: mapLayers,
-                shareCode: ticketCode
+                legs: route?.legs,
+                referenceLegs: route?.referenceLegs ?? [],
+                stations: route?.stations ?? [],
+                ticket: ticket,
+                mapLayers: layers,
+                shareCode: code
             )
             .frame(width: 760, height: 440)
             .environment(\.colorScheme, .light)
         )
         renderer.scale = 2
 
-        guard let cgImage = renderer.cgImage else {
-            error = "图片生成失败"
-            return
-        }
+        guard let cgImage = renderer.cgImage else { throw DataError.invalid("图片生成失败") }
+        let w = Int((Double(cgImage.height) * 85.6 / 54).rounded())
+        let crop = CGRect(x:(cgImage.width-w)/2,y:0,width:w,height:cgImage.height)
+        let image = style.usesTicketStock ? (cgImage.cropping(to:crop) ?? cgImage) : cgImage
+        return try selected.encode(image)
+    }
 
+    @discardableResult private func export(_ selected: PostcardOutput, toAlbum: Bool = false) -> Bool {
+        guard canExport else { error = "请先完成实际乘车区间匹配"; return false }
         do {
-            let stock = style.usesTicketStock
-            let w = Int((Double(cgImage.height) * 85.6 / 54).rounded())
-            let crop = CGRect(x:(cgImage.width-w)/2,y:0,width:w,height:cgImage.height)
-            let image = stock ? (cgImage.cropping(to:crop) ?? cgImage) : cgImage
-            let data = try selected.encode(image)
+            let data = try render(selected, style: style, ride: journey, caption: caption, route: currentRoute,
+                                  ticket: printedTicket, layers: mapLayers, code: ticketCode)
             if toAlbum {
-                let directory = try albumDirectory()
-                let stem = postcardName
-                var copy = 1
-                while true {
-                    let name = copy == 1 ? "\(stem).png" : "\(stem)-\(copy).png"
-                    do {
-                        try data.write(to: directory.appendingPathComponent(name), options: .withoutOverwriting)
-                        break
-                    } catch let error as CocoaError where error.code == .fileWriteFileExists {
-                        copy += 1
-                    }
-                }
-                albumMessage = "已收藏，可在本机明信片合集中查看。"; return
+                _ = try collect(data, stem: postcardName, directory: albumDirectory())
+                albumMessage = "已收藏，可在本机明信片合集中查看。"
+                return true
             }
             output = PostcardDocument(data)
             format = selected
             error = nil
             exporting = true
-        } catch { self.error = error.localizedDescription }
+            return true
+        } catch { self.error = error.localizedDescription; return false }
     }
 }
 

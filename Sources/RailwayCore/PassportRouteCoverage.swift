@@ -7,7 +7,7 @@ public struct PassportRouteCoverage: Sendable {
     public enum Match: Sendable {
         case verified([Coordinate], source: String)
         /// 从现行公开轨迹中按车型和计价里程自动选取，或由用户改选的区段。不是核实结果。
-        case inferred([Coordinate], source: String, manual: Bool, choice: String, kilometres: Double)
+        case inferred([Coordinate], source: String, manual: Bool, choice: String, kilometres: Double?)
         case unresolved(String)
     }
     public struct Inferred: Identifiable, Sendable {
@@ -18,7 +18,7 @@ public struct PassportRouteCoverage: Sendable {
         /// 所选候选的编号，与 `NationalJourneyPaths.MapAlternative.id` 一致。
         public let choice: String
         /// 历史停站给出的计价里程，用于列候选。
-        public let kilometres: Double
+        public let kilometres: Double?
     }
     public struct Run: Identifiable, Sendable {
         public let id: Int
@@ -34,6 +34,7 @@ public struct PassportRouteCoverage: Sendable {
     public let total: Int
     public let runs: [Run], gaps: [Gap], brokenJoins: [String]
     public let inferred: [Inferred]
+    public var eligibleChoices = [Int:Set<String>]()
     private let ordered: [[Coordinate]?]
     public var matched: Int { runs.reduce(0) { $0 + $1.count } }
     /// 每个区段都有轨迹（核实或自动补全），且相邻区段在车站处相距不超过 1.5 km 时，按区段顺序给出全程轨迹。

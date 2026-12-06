@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; script-src 'sha256-vR9c/jfHPahXe9kqJc2UBgyGHbKPZiYGXLxF5ddefRg='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; script-src 'sha256-Njw+e5jPFTbESWFQLUsYA7Lp2mjhZoBzpCVlux4C35o='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; object-src 'none'">
   <base href="../">
   <title>铁路纪念票 · 铁道漫游</title>
   <meta name="description" content="用自己的乘车记录制作红纸票、蓝色磁介票和历史报销凭证纪念票，收藏或导出打印。">
@@ -3106,6 +3106,8 @@ const JourneyKeepsakes = (() => {
     const bounds = L.latLngBounds([]), stations = new Set(), trains = new Set(), stamps = new Set();
     let distance = 0, longest = null, missing = 0;
     const colour = colours[kind];
+    const unresolved=[], historyButton=$("footprintHistory"), historyOutput=$("footprintHistoryResult");
+    historyButton.hidden=true; historyOutput.replaceChildren();
     $("footprintStats").textContent = `正在核对 ${records.length} 条区间…`;
     drawnRoutes = []; drawnKind = kind;
     if ($("footprintOnMap")) $("footprintOnMap").disabled = true;
@@ -3119,7 +3121,7 @@ const JourneyKeepsakes = (() => {
         const entry = batch[i];
         for (const name of [entry.from, entry.to]) if (name) stations.add(name);
         if (entry.train) trains.add(entry.train);
-        if (!route) { missing++; return; }
+        if (!route) { missing++; unresolved.push(entry); return; }
         const length = routeLength(route);
         distance += length;
         if (!longest || length > longest.length) longest = {length, train:entry.train};
@@ -3151,6 +3153,35 @@ const JourneyKeepsakes = (() => {
     const parts = [`${records.length} 条记录`, `${stations.size} 座经停车站`, `已匹配 ${km} km`];
     if (longest) parts.push(`最长 ${longest.train} ${Math.round(longest.length / 1000)} km`);
     if (missing) parts.push(`${missing} 条待补径路`);
+    if(kind==="travelled"&&unresolved.length){
+      historyButton.hidden=false; historyButton.disabled=false;
+      historyButton.onclick=async()=>{
+        historyButton.disabled=true;
+        try{
+          const checked=await DatedCalendar.readPassengerBatch(unresolved,base=>{
+            if(version===footprintVersion)historyOutput.textContent=`正在读取 ${base} 调图…`;
+          });
+          if(version!==footprintVersion)return;
+          const confirmed=checked.filter(v=>!v.failed&&v.matches.length===1).length;
+          const disputed=checked.filter(v=>!v.failed&&v.matches.length>1).length;
+          const failed=checked.filter(v=>v.failed).length;
+          historyOutput.textContent=`${confirmed} 条找到当期停站，${disputed} 条有多个时刻，${failed} 条资料未读完，其余 ${checked.length-confirmed-disputed-failed} 条缺匹配时刻。`;
+          checked.forEach(({matches,failed},i)=>{
+            if(failed||!matches.length)return;
+            const ride=unresolved[i], details=document.createElement("details"),label=document.createElement("summary");
+            label.textContent=`${ride.date} ${ride.train} · ${ride.from} → ${ride.to}`;
+            details.append(label);
+            for(const hit of matches){
+              const p=document.createElement("p");
+              p.textContent=`${hit.base} 调图，${hit.origin} 始发 · ${hit.calls.map(call=>call[0]).join(" → ")}`;
+              details.append(p);
+            }
+            historyOutput.append(details);
+          });
+        }catch(e){if(version===footprintVersion)historyOutput.textContent=e.message||"历史排图读取失败。";}
+        finally{if(version===footprintVersion)historyButton.disabled=false;}
+      };
+    }
     $("footprintStats").textContent = parts.join(" · ");
     if ($("footprintOnMap")) $("footprintOnMap").disabled = !drawnRoutes.length;
     for (const title of [...stamps, ...trains, ...stations]) {
@@ -3474,7 +3505,7 @@ const JourneyKeepsakes = (() => {
     select.replaceChildren(...values.map(value => new Option(value,value)),new Option("其他（手填）","__other"));
     if (values.includes(previous) || previous === "__other") select.value = previous;
   }
-  let applyPrintedImpl = async () => {};
+  let applyPrintedImpl = async () => {}, pendingStation = Promise.resolve();
   function updateSaleNote() {
     const note = element("paperSaleNote");
     if (note) note.textContent = globalThis.TicketSaleCode?.describe(rawField("paperMiddleCode")) || "";
@@ -3569,7 +3600,7 @@ const JourneyKeepsakes = (() => {
       }
       if (!printStation.dataset.manual && printStation.value !== rawField("postcardFrom")) {
         printStation.value = rawField("postcardFrom");
-        void applyPrintStation();
+        pendingStation = applyPrintStation();
       }
       if (!middle.dataset.manual) {
         const seed = ["postcardFrom","postcardTo","postcardDate","postcardTrain"].map(id => rawField(id)).join("|");
@@ -5146,6 +5177,7 @@ const JourneyKeepsakes = (() => {
     palettes: PALETTES,
     readData: resolveData,
     applyPrinted(number, serial) { return applyPrintedImpl(number, serial); },
+    readyStation() { return pendingStation; },
     randomizeFields({ onlyEmpty = true, group = "all" } = {}) {
       const from = inputValue(["postcardFrom"], "出发");
       const to = inputValue(["postcardTo"], "到达");
@@ -5247,8 +5279,39 @@ function showToast(message) {
   state.toastTimer = setTimeout(() => { toast.hidden = true; }, 2800);
 }
 
+async function exportAndroidArchive(name, blob, bridge) {
+  const id=crypto.randomUUID(), size=blob.size, chunkSize=192*1024;
+  if (bridge.onmessage) throw Error("请先完成当前文件的保存。");
+  let pending;
+  bridge.onmessage = e => {
+    const result=JSON.parse(e.data);
+    if (result.id===id && pending) pending(result.error);
+  };
+  const send = (op, fields={}, timeout=30000) => new Promise((resolve,reject) => {
+    const timer=setTimeout(()=>{pending=null; reject(Error("Android 文件保存超时。"));},timeout);
+    pending=error=>{clearTimeout(timer);pending=null;error?reject(Error(error)):resolve();};
+    bridge.postMessage(JSON.stringify({id,op,...fields}));
+  });
+  try {
+    await send("begin",{name,size});
+    for (let offset=0;offset<size;offset+=chunkSize) {
+      const bytes=new Uint8Array(await blob.slice(offset,offset+chunkSize).arrayBuffer());
+      let binary="";
+      for (let at=0;at<bytes.length;at+=8192) binary+=String.fromCharCode(...bytes.subarray(at,at+8192));
+      await send("part",{offset,data:btoa(binary)});
+    }
+    await send("finish",{},600000);
+  } catch(e) {
+    bridge.postMessage(JSON.stringify({id,op:"cancel"})); throw e;
+  } finally { bridge.onmessage=null; }
+}
+
 function downloadFile(name, blob) {
   if (location.hostname==="appassets.androidplatform.net" && window.RailwayFileExport) {
+    if (name.endsWith(".zip")) {
+      if (!window.RailwayArchiveExport) return Promise.reject(Error("请更新 Android 版以导出 ZIP。"));
+      return exportAndroidArchive(name,blob,window.RailwayArchiveExport);
+    }
     const reader=new FileReader();reader.onload=()=>RailwayFileExport.postMessage(JSON.stringify({name,data:reader.result.split(",")[1]}));
     reader.readAsDataURL(blob);return;
   }
@@ -5515,7 +5578,7 @@ async function zipPostcardCollection() {
       used.add(name);
       files.push({name: name + ".png", bytes: await canvasBytes($("postcardPreview"))});
     }
-    downloadFile(`铁路明信片-${files.length}张.zip`, zipArchive(files));
+    await downloadFile(`铁路明信片-${files.length}张.zip`, zipArchive(files));
     showToast(`已打包 ${files.length} 张明信片。`);
   } catch (error) {
     showToast(error.message || "明信片打包失败。");
@@ -5693,6 +5756,42 @@ function setupPostcardEditor(openSettings = () => {}, onRouteInput = () => {}) {
 const STORAGE = {postcards: "railway-atlas-postcard-collection"};
 const state = {postcards: readStored(STORAGE.postcards, [])};
 const cardRoute = null;
+let batchDefaults;
+
+async function preparePassportCard(ride, style, sequence) {
+  const ticket=ride.ticket || {};
+  batchDefaults ??= postcardCollectionSnapshot();
+  applyPostcardFields({fields:batchDefaults});
+  $("postcardStyle").value=style;
+  $("postcardStyle").dispatchEvent(new Event("change"));
+  $("paperKind").value=style==="stock-receipt"?"报销凭证":"乘车票";
+  $("paperKind").dispatchEvent(new Event("change"));
+  for (const [name,value] of Object.entries({
+    From:ride.from, To:ride.to, Train:ride.train, Date:ride.date, TicketNo:sequence, Departure:ride.departure,
+    Arrival:ride.arrival, Gate:ride.gate, Price:ticket.fare, BottomNo:""
+  })) $("postcard"+name).value=value ?? "";
+  for (const [id,value] of [["postcardSeatClass",ticket.seatClass],["postcardCar",ticket.coach],["postcardSeat",ticket.seat]]) {
+    const select=$(id), text=String(value ?? "");
+    select.value=[...select.options].some(o=>o.value===text)?text:"__other";
+    select.dispatchEvent(new Event("change"));
+    $(id+"Other").value=text;
+  }
+  for (const mark of $("postcardMarks").querySelectorAll("input")) {
+    mark.checked=!mark.disabled && (mark.value==="学" ? /学生|学票/.test(ticket.attribute||"") :
+      mark.value==="惠" ? /优惠/.test(ticket.attribute||"") : false);
+  }
+  for (const id of ["paperMiddleCode","paperPrintStation"]) delete $(id).dataset.manual;
+  delete $("paperMiddleCode").dataset.rideKey;
+  $("paperPrintStation").value="";
+  $("linkTicketNumbers").checked=true;
+  globalThis.dispatchEvent(new Event("railway-ticket-ride"));
+  await RailwayTicketFace.readyStation();
+  await RailwayTicketFace.applyPrinted(ticket.printedNumber,ticket.printedSerial);
+  drawPostcard();
+  const actual=$("postcardTicketNo").value;
+  const nextNumber=actual.replace(/\d+$/, digits=>String(BigInt(digits)+1n).padStart(digits.length,"0"));
+  return {stem:postcardFilename(),fields:postcardCollectionSnapshot(),nextNumber};
+}
 
 function canExportPostcard() {
   return ["postcardFrom", "postcardTo", "postcardTrain", "postcardDate"].every(id => $(id).value.trim());

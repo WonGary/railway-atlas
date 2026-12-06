@@ -219,6 +219,14 @@ button { color: inherit; }
   background: rgba(76,168,255,.06);
 }
 .passport-compact .journey-detail { display: none; }
+.passport-bulk-cards { display:flex; flex-flow:row wrap; align-items:center; gap:5px; }
+.passport-bulk-cards button, .passport-toolbar button, .head-actions button { white-space:nowrap; flex-shrink:0; }
+#passportCardWork { padding-block:5px; font-size:var(--fs-note); }
+@media (max-width:600px) {
+  .head-actions { flex-wrap:wrap; }
+  .passport-bulk-cards { flex-basis:100%; }
+  .passport-bulk-cards button { padding:5px 8px; }
+}
 .passport-compact .journey-record { padding-block: 7px; }
 .passport-record-check { flex: 0 0 auto; margin-top: 2px; }
 .postcard-saved { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
