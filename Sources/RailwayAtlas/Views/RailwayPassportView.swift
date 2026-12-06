@@ -131,6 +131,17 @@ struct RailwayPassportView: View {
                         Button("拍摄纸票", systemImage:"camera") { cameraOnScreen = true; scanning = true }
                     }
                     PhotosPicker(selection: $selectedPhoto, matching: .images) { Label("从照片识票", systemImage:"photo") }
+                        .onChange(of: selectedPhoto) { _, item in
+                            guard let item else { return }
+                            Task {
+                                reading = true
+                                defer { reading = false; selectedPhoto = nil }
+                                do {
+                                    guard let data = try await item.loadTransferable(type: Data.self) else { throw DataError.invalid("无法打开这张照片") }
+                                    await reviewPhoto(data)
+                                } catch { passport.error = error.localizedDescription }
+                            }
+                        }
                 }.disabled(passport.readOnly || reading || !inbox.loaded)
                 .task { await inbox.restore() }
                 .fullScreenCover(isPresented:$scanning,onDismiss:{
@@ -163,17 +174,6 @@ struct RailwayPassportView: View {
                 }
                 if let issue = inbox.issue {
                     HStack { Text(issue).font(.caption).foregroundStyle(.orange); Button("重试") { Task { await inbox.restore() } } }
-                }
-                .onChange(of:selectedPhoto) { _, item in
-                    guard let item else { return }
-                    Task {
-                        reading = true
-                        defer { reading = false; selectedPhoto = nil }
-                        do {
-                            guard let data = try await item.loadTransferable(type:Data.self) else { throw DataError.invalid("无法打开这张照片") }
-                            await reviewPhoto(data)
-                        } catch { passport.error = error.localizedDescription }
-                    }
                 }
             }
             #endif
