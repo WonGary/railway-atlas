@@ -10,6 +10,10 @@ struct PaperScanReview: Decodable, Sendable {
 
 enum PaperTicketScan {
     typealias Parsed = (RailJourney?, PaperScanReview)
+    static func readFramed(_ data: Data) throws -> Parsed {
+        let framed = try PaperImageReader.upright(data, longestSide: 4096)
+        return try recognize(framed, correctFirst: true) { try PaperImageReader.read(framed) }
+    }
     private struct Fields: Decodable {
         var from: String?, to: String?, train: String?, date: String?, departure: String?
         var ticket: PassportTicket?

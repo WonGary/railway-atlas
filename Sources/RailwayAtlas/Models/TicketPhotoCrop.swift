@@ -1,7 +1,20 @@
 import CoreImage
 import Vision
+import ImageIO
+import UniformTypeIdentifiers
 
 enum TicketPhotoCrop {
+    /// Persist only the upright guide, without source metadata, neighbouring tickets or original file.
+    static func stage(_ data: Data, guide: CGRect) throws -> Data {
+        let upright = try PaperImageReader.upright(data, longestSide: 4096)
+        guard let crop = insideGuide(guide, in: upright) else { throw CocoaError(.fileReadCorruptFile) }
+        let bytes = NSMutableData()
+        guard let output = CGImageDestinationCreateWithData(bytes, UTType.jpeg.identifier as CFString, 1, nil)
+        else { throw CocoaError(.fileWriteUnknown) }
+        CGImageDestinationAddImage(output, crop, [kCGImageDestinationLossyCompressionQuality: 0.97] as CFDictionary)
+        guard CGImageDestinationFinalize(output) else { throw CocoaError(.fileWriteUnknown) }
+        return bytes as Data
+    }
     /// Both rectangles are in the oriented preview layer, including any letterboxing.
     static func normalizedGuide(_ guide: CGRect, in previewImage: CGRect) -> CGRect? {
         guard !previewImage.isEmpty, !previewImage.isInfinite, !guide.isEmpty,

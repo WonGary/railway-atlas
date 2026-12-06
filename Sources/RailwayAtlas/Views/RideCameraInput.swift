@@ -31,7 +31,10 @@ struct TicketCameraInput: UIViewControllerRepresentable {
         /// Guide in the upright full photo, measured from the top left.
         let guide: CGRect
     }
-    let onImage: (Photo) -> Void
+    let saved: Int
+    let processed: Int
+    let onImage: (Photo) async throws -> Void
+    let onDone: () -> Void
     let onCancel: () -> Void
 
     static var available: Bool {
@@ -39,9 +42,11 @@ struct TicketCameraInput: UIViewControllerRepresentable {
     }
 
     func makeUIViewController(context: Context) -> UIViewController {
-        TicketCameraController(onImage: onImage, onCancel: onCancel)
+        TicketCameraController(saved: saved, processed: processed, onImage: onImage, onDone: onDone, onCancel: onCancel)
     }
-    func updateUIViewController(_ controller: UIViewController, context: Context) {}
+    func updateUIViewController(_ controller: UIViewController, context: Context) {
+        (controller as? TicketCameraController)?.updateCounts(saved, processed)
+    }
 }
 
 private final class TicketCameraPreview: UIView {
@@ -60,10 +65,18 @@ private final class TicketCameraController: UIViewController {
     private let guide = CAShapeLayer()
     private let focusMarker = CALayer()
     private let instruction = UILabel()
-    private let framingHint = "将一张票完整放入白框，轻点文字对焦。只识别框内内容。"
+    private let framingHint = "一张票放入白框，按一次拍一张。可轻点文字对焦。"
     private let shutter = UIButton(type: .system)
     private let cancel = UIButton(type: .system)
-    private let onImage: (TicketCameraInput.Photo) -> Void
+    private let done = UIButton(type: .system)
+    private let macro = UIButton(type: .system)
+    private let counter = UILabel()
+    private var saved: Int
+    private var processed: Int
+    private var manualMacro = false
+    private var saving = false
+    private let onImage: (TicketCameraInput.Photo) async throws -> Void
+    private let onDone: () -> Void
     private let onCancel: () -> Void
     private var guideRect = CGRect.zero
     private var visible = false
@@ -79,8 +92,12 @@ private final class TicketCameraController: UIViewController {
     override var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation { .portrait }
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
 
-    init(onImage: @escaping (TicketCameraInput.Photo) -> Void, onCancel: @escaping () -> Void) {
+    init(saved: Int, processed: Int, onImage: @escaping (TicketCameraInput.Photo) async throws -> Void,
+         onDone: @escaping () -> Void, onCancel: @escaping () -> Void) {
+        self.saved = saved
+        self.processed = processed
         self.onImage = onImage
+        self.onDone = onDone
         self.onCancel = onCancel
         super.init(nibName: nil, bundle: nil)
     }
@@ -126,10 +143,36 @@ private final class TicketCameraController: UIViewController {
         shutter.isEnabled = false
         shutter.addTarget(self, action: #selector(capture), for: .touchUpInside)
         view.addSubview(shutter)
-        cancel.setTitle("取消", for: .normal)
+        cancel.setTitle("返回", for: .normal)
         cancel.tintColor = .white
         cancel.addTarget(self, action: #selector(close), for: .touchUpInside)
         view.addSubview(cancel)
+        done.setTitle("完成", for: .normal)
+        done.tintColor = .white
+        done.addTarget(self, action: #selector(finishBatch), for: .touchUpInside)
+        view.addSubview(done)
+        counter.textColor = .white
+        counter.font = .preferredFont(forTextStyle: .subheadline)
+        counter.adjustsFontSizeToFitWidth = true
+        counter.minimumScaleFactor = 0.7
+        counter.backgroundColor = UIColor.black.withAlphaComponent(0.7)
+        counter.accessibilityIdentifier = "ticket-camera-count"
+        view.addSubview(counter)
+        macro.tintColor = .white
+        macro.backgroundColor = UIColor.black.withAlphaComponent(0.7)
+        macro.layer.cornerRadius = 10
+        macro.setTitle("微距：自动", for: .normal)
+        macro.accessibilityHint = "切换自动镜头和超广角近摄"
+        macro.isHidden = true
+        macro.addTarget(self, action: #selector(toggleMacro), for: .touchUpInside)
+        view.addSubview(macro)
+        updateCounts(saved, processed)
+    }
+
+    func updateCounts(_ n: Int, _ completed: Int) {
+        saved = n; processed = completed
+        counter.text = " 已拍 \(n) 张 · 已处理 \(completed) 张 "
+        done.isEnabled = n > 0 && !saving
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -142,9 +185,10 @@ private final class TicketCameraController: UIViewController {
                 instruction.text = "请在设置中允许使用相机，也可以从相册选票。"
                 return
             }
-            camera.start { [weak self] ready in
+            camera.start { [weak self] ready, supportsMacro in
                 guard let self, visible else { return }
                 shutter.isEnabled = ready
+                macro.isHidden = !supportsMacro
                 if !ready { instruction.text = "相机暂时无法打开，可返回后从相册选票。" }
                 view.setNeedsLayout()
             }
@@ -182,6 +226,9 @@ private final class TicketCameraController: UIViewController {
         let diameter = controlsHeight - 6
         shutter.frame = CGRect(x: safe.midX - diameter / 2, y: previewFrame.maxY + 3, width: diameter, height: diameter)
         cancel.frame = CGRect(x: safe.minX + 8, y: previewFrame.maxY, width: 66, height: controlsHeight)
+        done.frame = CGRect(x: safe.maxX - 82, y: previewFrame.maxY, width: 74, height: controlsHeight)
+        counter.frame = CGRect(x: safe.minX + 8, y: safe.minY + 4, width: max(1, safe.width - 126), height: 36)
+        macro.frame = CGRect(x: safe.maxX - 105, y: safe.minY + 2, width: 97, height: 40)
     }
 
     @objc private func tapToFocus(_ tap: UITapGestureRecognizer) {
@@ -203,7 +250,7 @@ private final class TicketCameraController: UIViewController {
             case .scanning:
                 showFocus(at: marker, color: .systemYellow, message: "镜头正在调焦。")
             case .settled:
-                showFocus(at: marker, color: .systemGreen, message: "调焦已结束，请看票面文字是否清楚。", dismiss: true)
+                showFocus(at: marker, color: .white, message: "请看车次小字，清楚就可以拍。", dismiss: true)
             case .noFeedback:
                 showFocus(at: marker, color: .systemOrange, message: "没有收到调焦反馈。请稍微拉远，再点一次票号。", dismiss: true)
             case .stillScanning:
@@ -231,7 +278,19 @@ private final class TicketCameraController: UIViewController {
         }
     }
 
-    @objc private func close() { visible = false; onCancel() }
+    @objc private func close() { guard !saving else { return }; visible = false; onCancel() }
+    @objc private func finishBatch() { guard saved > 0, !saving else { return }; visible = false; onDone() }
+    @objc private func toggleMacro() {
+        guard !saving else { return }
+        let next = !manualMacro
+        macro.isEnabled = false
+        camera.setMacro(next) { [weak self] ok in
+            guard let self, visible else { return }
+            macro.isEnabled = true
+            if ok { manualMacro = next; macro.setTitle(next ? "微距：开启" : "微距：自动", for: .normal) }
+            else { instruction.text = "这台相机暂时无法切换微距。" }
+        }
+    }
     @objc private func capture() {
         let full = preview.layerRectConverted(fromMetadataOutputRect: CGRect(x: 0, y: 0, width: 1, height: 1))
         let inset = guide.lineWidth / 2
@@ -241,11 +300,24 @@ private final class TicketCameraController: UIViewController {
             view.setNeedsLayout()
             return
         }
-        shutter.isEnabled = false
+        guard !saving, shutter.isEnabled else { return }
+        saving = true
+        shutter.isEnabled = false; cancel.isEnabled = false; done.isEnabled = false; macro.isEnabled = false
         camera.capture(orientation: connection.videoOrientation) { [weak self] data in
             guard let self, visible else { return }
-            if let data { onImage(.init(data: data, guide: frame)) }
-            else { instruction.text = "未能拍下照片，请再拍一次。"; shutter.isEnabled = true }
+            Task { @MainActor in
+                defer {
+                    saving = false; shutter.isEnabled = true; cancel.isEnabled = true; macro.isEnabled = true
+                    updateCounts(saved, processed)
+                }
+                guard let data else { instruction.text = "这张没拍下来，请再拍一次。"; return }
+                do {
+                    try await onImage(.init(data: data, guide: frame))
+                    focusID = UUID(); focusMarker.opacity = 0
+                    instruction.text = "这张已暂存，可以拍下一张。"
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                } catch { instruction.text = "这张未暂存：\(error.localizedDescription)" }
+            }
         }
     }
 }
@@ -258,18 +330,74 @@ private final class TicketCameraSession: NSObject, AVCapturePhotoCaptureDelegate
     private let queue = DispatchQueue(label: "app.railwayatlas.ticket-camera")
     private let output = AVCapturePhotoOutput()
     private var completion: Reply?
+    private var captureID: Int64?
+    private var subjectObserver: NSObjectProtocol?
+    private var normalZoom: CGFloat = 1
+    private var macroZoom: CGFloat?
     // Only accessed on queue. A new tap or closing the camera invalidates old callbacks.
     private var activeFocusID: UUID?
     private var focusObservation: NSKeyValueObservation?
     private var focusTrace: TicketFocusTrace?
     private var announcedScan = false
 
-    func start(_ ready: @escaping @MainActor @Sendable (Bool) -> Void) {
+    private static func autoCamera() -> AVCaptureDevice? {
+        for type: AVCaptureDevice.DeviceType in [.builtInTripleCamera, .builtInDualWideCamera] {
+            if let d = AVCaptureDevice.default(type, for: .video, position: .back),
+               d.constituentDevices.contains(where: { $0.deviceType == .builtInUltraWideCamera &&
+                   ($0.isFocusModeSupported(.continuousAutoFocus) || $0.isFocusModeSupported(.autoFocus)) }),
+               d.primaryConstituentDeviceSwitchingBehavior != .unsupported { return d }
+        }
+        return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+    }
+    private func tracking(_ d: AVCaptureDevice, at point: CGPoint) {
+        if d.isFocusPointOfInterestSupported { d.focusPointOfInterest = point }
+        if d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus }
+        if d.isExposurePointOfInterestSupported { d.exposurePointOfInterest = point }
+        if d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure }
+        if d.isSmoothAutoFocusSupported { d.isSmoothAutoFocusEnabled = true }
+        d.isSubjectAreaChangeMonitoringEnabled = true
+    }
+    private func configureLens(_ d: AVCaptureDevice) {
+        guard (try? d.lockForConfiguration()) != nil else { return }
+        defer { d.unlockForConfiguration() }
+        if d.isVirtualDevice, d.primaryConstituentDeviceSwitchingBehavior != .unsupported,
+           let first = d.virtualDeviceSwitchOverVideoZoomFactors.first {
+            // Virtual zoom starts at the widest lens; 1× in the camera UI is the wide-camera threshold.
+            normalZoom = min(d.maxAvailableVideoZoomFactor, max(d.minAvailableVideoZoomFactor, CGFloat(first.doubleValue)))
+            if normalZoom > d.minAvailableVideoZoomFactor {
+                macroZoom = d.minAvailableVideoZoomFactor
+                d.setPrimaryConstituentDeviceSwitchingBehavior(.auto, restrictedSwitchingBehaviorConditions: [])
+                d.videoZoomFactor = normalZoom
+            }
+        }
+        tracking(d, at: CGPoint(x: 0.5, y: 0.5))
+        if let subjectObserver { NotificationCenter.default.removeObserver(subjectObserver) }
+        subjectObserver = NotificationCenter.default.addObserver(forName: AVCaptureDevice.subjectAreaDidChangeNotification,
+            object: d, queue: nil) { [weak self] _ in
+                guard let self else { return }
+                queue.async { [self] in
+                    guard session.isRunning, activeFocusID == nil, (try? d.lockForConfiguration()) != nil else { return }
+                    tracking(d, at: CGPoint(x: 0.5, y: 0.5)); d.unlockForConfiguration()
+                }
+            }
+    }
+    func setMacro(_ enabled: Bool, reply: @escaping @MainActor @Sendable (Bool) -> Void) {
+        queue.async { [self] in
+            guard let d = (session.inputs.first as? AVCaptureDeviceInput)?.device, let macroZoom, session.isRunning,
+                  (try? d.lockForConfiguration()) != nil else { Task { @MainActor in reply(false) }; return }
+            endFocus()
+            d.ramp(toVideoZoomFactor: enabled ? macroZoom : normalZoom, withRate: 8)
+            tracking(d, at: CGPoint(x: 0.5, y: 0.5))
+            d.unlockForConfiguration()
+            Task { @MainActor in reply(true) }
+        }
+    }
+    func start(_ ready: @escaping @MainActor @Sendable (Bool, Bool) -> Void) {
         queue.async { [self] in
             if session.inputs.isEmpty {
-                guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+                guard let device = Self.autoCamera(),
                       let input = try? AVCaptureDeviceInput(device: device) else {
-                    Task { @MainActor in ready(false) }; return
+                    Task { @MainActor in ready(false, false) }; return
                 }
                 session.beginConfiguration()
                 session.sessionPreset = .photo
@@ -282,15 +410,19 @@ private final class TicketCameraSession: NSObject, AVCapturePhotoCaptureDelegate
                 }
                 session.commitConfiguration()
             }
-            guard output.connection(with: .video) != nil else { Task { @MainActor in ready(false) }; return }
+            guard output.connection(with: .video) != nil, let d = (session.inputs.first as? AVCaptureDeviceInput)?.device
+            else { Task { @MainActor in ready(false, false) }; return }
+            configureLens(d)
             session.startRunning()
             let running = session.isRunning
-            Task { @MainActor in ready(running) }
+            let supportsMacro = macroZoom != nil
+            Task { @MainActor in ready(running, supportsMacro) }
         }
     }
     func stop() {
         queue.async { [self] in
             endFocus()
+            if let subjectObserver { NotificationCenter.default.removeObserver(subjectObserver); self.subjectObserver = nil }
             if session.isRunning { session.stopRunning() }
         }
     }
@@ -305,33 +437,14 @@ private final class TicketCameraSession: NSObject, AVCapturePhotoCaptureDelegate
             endFocus()
             guard session.isRunning, let device = (session.inputs.first as? AVCaptureDeviceInput)?.device,
                   device.isFocusPointOfInterestSupported, point.x.isFinite, point.y.isFinite,
-                  let mode = [AVCaptureDevice.FocusMode.autoFocus, .continuousAutoFocus].first(where: device.isFocusModeSupported),
-                  (try? device.lockForConfiguration()) != nil else {
+                  let mode = [AVCaptureDevice.FocusMode.continuousAutoFocus, .autoFocus].first(where: device.isFocusModeSupported) else {
                 DispatchQueue.main.async { completion(.unavailable) }
                 return
             }
             let id = UUID()
             activeFocusID = id
             let target = CGPoint(x: min(1, max(0, point.x)), y: min(1, max(0, point.y)))
-            if device.isFocusModeSupported(.locked) {
-                // Wait for the frame on which the old focus operation actually stopped.
-                // Repeated taps at the same point must each start a new AF operation.
-                device.setFocusModeLocked(lensPosition: AVCaptureDevice.currentLensPosition) { [weak self] _ in
-                    guard let self else { return }
-                    queue.async { [self] in
-                        startScan(device, at: target, mode: mode, id: id, reply: completion)
-                    }
-                }
-                device.unlockForConfiguration()
-            } else {
-                device.unlockForConfiguration()
-                startScan(device, at: target, mode: mode, id: id, reply: completion)
-            }
-            queue.asyncAfter(deadline: .now() + 1) { [weak self] in
-                guard let self, activeFocusID == id, focusObservation == nil else { return }
-                // Some devices do not report the lock frame. Still request AF once.
-                startScan(device, at: target, mode: mode, id: id, reply: completion)
-            }
+            startScan(device, at: target, mode: mode, id: id, reply: completion)
         }
     }
 
@@ -355,6 +468,7 @@ private final class TicketCameraSession: NSObject, AVCapturePhotoCaptureDelegate
         }
         device.focusPointOfInterest = point
         device.focusMode = mode
+        if device.isExposurePointOfInterestSupported { device.exposurePointOfInterest = point }
         device.unlockForConfiguration()
         let deadline = DispatchTime.now() + 2.5
         pollScan(device, id: id, oneShot: oneShot, deadline: deadline, reply: reply)
@@ -395,20 +509,22 @@ private final class TicketCameraSession: NSObject, AVCapturePhotoCaptureDelegate
             if connection.isVideoOrientationSupported { connection.videoOrientation = orientation }
             self.completion = completion
             let settings = AVCapturePhotoSettings()
+            captureID = settings.uniqueID
             settings.maxPhotoDimensions = output.maxPhotoDimensions
             output.capturePhoto(with: settings, delegate: self)
         }
     }
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
-        finish(error == nil ? photo.fileDataRepresentation() : nil)
+        finish(error == nil ? photo.fileDataRepresentation() : nil, id: photo.resolvedSettings.uniqueID)
     }
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings,
                      error: Error?) {
-        if error != nil { finish(nil) }
+        if error != nil { finish(nil, id: resolvedSettings.uniqueID) }
     }
-    private func finish(_ data: Data?) {
+    private func finish(_ data: Data?, id: Int64) {
         queue.async { [self] in
-            guard let reply = completion else { return }
+            guard captureID == id, let reply = completion else { return }
+            captureID = nil
             completion = nil
             Task { @MainActor in reply(data) }
         }

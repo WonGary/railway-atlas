@@ -28,23 +28,15 @@ struct JourneyImportBatch: Identifiable {
     var stationOptions: [UUID: [String]] = [:]
     var isBookReview = false
     var paperReviews: [UUID:PaperScanReview] = [:]
+    var captureBatchID: UUID?
 
     static func section(_ journey: RailJourney) -> Self {
         .init(journeys: [PassportActivity.pending(journey, source: journey.source)], notes: [], isSection: true)
     }
 
     static func selection(_ drafts: [RailJourney], existing: [RailJourney]) -> (selected: Set<UUID>, duplicates: Set<UUID>) {
-        var keys = Set(existing.map(\.ledgerDuplicateKey))
-        let knownIDs = Set(existing.map(\.id))
-        let conflicts = Set(Dictionary(grouping:drafts,by:\.ledgerDuplicateKey).compactMap { key,rows in
-            Set(rows.map(\.ticket)).count > 1 ? key : nil
-        })
-        var selected = Set<UUID>(), duplicates = Set<UUID>()
-        for item in drafts {
-            if conflicts.contains(item.ledgerDuplicateKey) || !keys.insert(item.ledgerDuplicateKey).inserted || knownIDs.contains(item.id) { duplicates.insert(item.id) }
-            else if item.validationMessage == nil { selected.insert(item.id) }
-        }
-        return (selected, duplicates)
+        let duplicates = Set(PassportDuplicates.review(drafts, existing: existing).keys)
+        return (Set(drafts.filter { $0.validationMessage == nil && !duplicates.contains($0.id) }.map(\.id)), duplicates)
     }
 }
 
@@ -92,9 +84,13 @@ struct RailwayPassportView: View {
     @State private var batchFareIDs: Set<UUID> = []
     private struct LedgerSelection: Identifiable { let id = UUID(); let rows: [RailJourney] }
     @State private var ledgerSelection: LedgerSelection?
+    @State private var checkingDuplicates = false
     #if os(iOS)
     @State private var scanning = false
-    @State private var capturedPhoto: TicketCameraInput.Photo?
+    @State private var cameraOnScreen = false
+    @ObservedObject private var inbox = TicketCaptureInbox.shared
+    @State private var reviewAfterCapture = false
+    @State private var discardInbox = false
     @State private var selectedPhoto: PhotosPickerItem?
     #endif
     private struct StatusChange: Identifiable {
@@ -132,16 +128,41 @@ struct RailwayPassportView: View {
             if activityKind == nil {
                 HStack {
                     if TicketCameraInput.available {
-                        Button("拍摄纸票", systemImage:"camera") { scanning = true }
+                        Button("拍摄纸票", systemImage:"camera") { cameraOnScreen = true; scanning = true }
                     }
                     PhotosPicker(selection: $selectedPhoto, matching: .images) { Label("从照片识票", systemImage:"photo") }
-                }.disabled(passport.readOnly || reading)
+                }.disabled(passport.readOnly || reading || !inbox.loaded)
+                .task { await inbox.restore() }
                 .fullScreenCover(isPresented:$scanning,onDismiss:{
-                    guard let photo = capturedPhoto else { return }
-                    capturedPhoto = nil
-                    Task { await reviewPhoto(photo.data, cameraGuide: photo.guide) }
+                    cameraOnScreen = false
+                    if reviewAfterCapture { openInboxIfReady() }
                 }) {
-                    TicketCameraInput(onImage:{ capturedPhoto=$0; scanning=false },onCancel:{ scanning=false }).ignoresSafeArea()
+                    TicketCameraInput(saved: inbox.rows.count, processed: inbox.processed,
+                        onImage: { try await inbox.stage($0.data, guide: $0.guide) },
+                        onDone: { reviewAfterCapture = true; scanning = false },
+                        onCancel: { reviewAfterCapture = false; scanning = false }).ignoresSafeArea()
+                        .interactiveDismissDisabled()
+                }
+                if !inbox.rows.isEmpty {
+                    HStack {
+                        Text("暂存 \(inbox.rows.count) 张 · 已处理 \(inbox.processed) 张").font(.caption)
+                        Button("核对本批") { reviewAfterCapture = true; openInboxIfReady() }
+                            .disabled(inbox.processed != inbox.rows.count || passport.readOnly)
+                        Menu { Button("丢弃尚未登记的暂存票", role: .destructive) { discardInbox = true } }
+                            label: { Image(systemName: "ellipsis.circle").accessibilityLabel("暂存票操作") }
+                    }
+                    .confirmationDialog("丢弃这 \(inbox.rows.count) 张暂存照片？已登记的行程不受影响。",
+                        isPresented: $discardInbox, titleVisibility: .visible) {
+                            Button("丢弃暂存照片", role: .destructive) {
+                                reviewAfterCapture = false
+                                let ids = Set(inbox.rows.map(\.id)), id = inbox.batchID
+                                Task { await inbox.remove(batch: id, ids: ids) }
+                            }
+                        }
+                    .onChange(of: inbox.processed) { _, _ in if reviewAfterCapture && !scanning { openInboxIfReady() } }
+                }
+                if let issue = inbox.issue {
+                    HStack { Text(issue).font(.caption).foregroundStyle(.orange); Button("重试") { Task { await inbox.restore() } } }
                 }
                 .onChange(of:selectedPhoto) { _, item in
                     guard let item else { return }
@@ -194,7 +215,18 @@ struct RailwayPassportView: View {
         }
         #endif
         .sheet(item: $batch) { batch in
-            JourneyImportReviewView(batch: batch).environmentObject(passport)
+            JourneyImportReviewView(batch: batch, onSaved: { ids in
+                #if os(iOS)
+                if let capture = batch.captureBatchID { Task { await inbox.remove(batch: capture, ids: ids) } }
+                #endif
+            }, onDraftChange: { row in
+                #if os(iOS)
+                if let capture = batch.captureBatchID { inbox.edit(row, batch: capture) }
+                #endif
+            }).environmentObject(passport)
+        }
+        .sheet(isPresented: $checkingDuplicates) {
+            PassportDuplicateLedgerView(rows: passport.journeys)
         }
         .sheet(item: $editing) { target in
             if target.fareOnly {
@@ -582,6 +614,21 @@ struct RailwayPassportView: View {
     }
 
     #if os(iOS)
+    private func openInboxIfReady() {
+        guard !cameraOnScreen, !scanning, reviewAfterCapture, batch == nil, !inbox.rows.isEmpty,
+              inbox.processed == inbox.rows.count else { return }
+        reviewAfterCapture = false
+        let draftRows = inbox.rows.map { row -> RailJourney in
+            if let ride = row.journey { return ride }
+            var blank = RailJourney(id: row.id, source: "纸票拍摄 · 待手填")
+            var ticket = PassportTicket(); ticket.paperKind = ""; blank.ticket = ticket
+            return blank
+        }
+        batch = .init(journeys: draftRows, notes: ["仅登记勾选的票；未选的照片继续保留在暂存箱。"],
+                      paperReviews: Dictionary(uniqueKeysWithValues: inbox.rows.map { ($0.id, inbox.review($0)) }),
+                      captureBatchID: inbox.batchID)
+    }
+
     @MainActor private func reviewPhoto(_ data: Data, cameraGuide: CGRect? = nil) async {
         reading = true
         defer { reading = false }
@@ -617,6 +664,8 @@ struct RailwayPassportView: View {
         Button("导入票据", systemImage: "square.and.arrow.down") { databasesOnly = false; importing = true }
             .buttonStyle(.borderedProminent).disabled(passport.readOnly)
         Button("补记旅程", systemImage: "plus") { editing = EditTarget(journey: RailJourney()) }.disabled(passport.readOnly)
+        Button("检查重复行程", systemImage: "doc.on.doc") { checkingDuplicates = true }
+            .disabled(passport.journeys.count < 2)
         Menu("备份与模板") {
             Button("导出完整护照 JSON") {
                 do {
@@ -857,6 +906,8 @@ struct JourneyEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State var journey: RailJourney
     @State private var fareInput: String
+    @State private var duplicateWarning = ""
+    @State private var confirmSimilar = false
     init(journey: RailJourney) {
         _journey = State(initialValue: journey)
         _fareInput = State(initialValue: journey.ticket?.fare ?? "")
@@ -875,12 +926,21 @@ struct JourneyEditorView: View {
                     guard var edited = journey.applyingFare(fareInput) else { return }
                     if passport.journeys.first(where: { $0.id == edited.id })?.duplicateKey != edited.duplicateKey,
                        let train = try? model.timetable(for: edited) { edited.timetable = train }
+                    let others = passport.journeys.filter { $0.id != edited.id }
+                    if let hit = PassportDuplicates.review([edited], existing: others)[edited.id]?.first {
+                        duplicateWarning = "\(hit.detail)（\(hit.reason)）。仍要保存这条行程吗？"
+                        journey = edited; confirmSimilar = true; return
+                    }
                     if passport.save(edited) { dismiss() }
                 }.buttonStyle(.borderedProminent)
                     .disabled(journey.validationMessage != nil || journey.applyingFare(fareInput) == nil || passport.readOnly)
                     .keyboardShortcut(.defaultAction)
             }
         }.padding(28)
+        .alert("可能重复的行程", isPresented: $confirmSimilar) {
+            Button("返回核对", role: .cancel) {}
+            Button("仍然保存") { if let ride = journey.applyingFare(fareInput), passport.save(ride) { dismiss() } }
+        } message: { Text(duplicateWarning) }
         #if os(macOS)
         .frame(minWidth: 420, idealWidth: 500, minHeight: 420, idealHeight: 570)
         #endif
@@ -902,14 +962,21 @@ struct JourneyImportReviewView: View {
     @EnvironmentObject private var passport: JourneyStore
     @Environment(\.dismiss) private var dismiss
     let batch: JourneyImportBatch
+    let onSaved: (Set<UUID>) -> Void
+    let onDraftChange: (RailJourney) -> Void
     @State private var drafts: [RailJourney]
     @State private var fareInputs: [UUID: String] = [:]
     @State private var selected: Set<UUID> = []
     @State private var duplicates: Set<UUID> = []
+    @State private var matches: [UUID:[PassportDuplicates.Hit]] = [:]
+    @State private var confirmSimilar = false
     @State private var initialized = false
 
-    init(batch: JourneyImportBatch) {
+    init(batch: JourneyImportBatch, onSaved: @escaping (Set<UUID>) -> Void = { _ in },
+         onDraftChange: @escaping (RailJourney) -> Void = { _ in }) {
         self.batch = batch
+        self.onSaved = onSaved
+        self.onDraftChange = onDraftChange
         // Normalize repeated file UUIDs before SwiftUI evaluates ForEach.
         var ids = Set<UUID>()
         let drafts = batch.journeys.map { input -> RailJourney in
@@ -925,11 +992,25 @@ struct JourneyImportReviewView: View {
         return ride.applyingFare(input)
     }
     private func recomputeDuplicates() {
-        duplicates = JourneyImportBatch.selection(drafts, existing: passport.journeys).duplicates
+        let new = PassportDuplicates.review(drafts, existing: passport.journeys)
+        let ids = Set(new.keys)
+        selected.subtract(ids.subtracting(duplicates))
+        matches = new; duplicates = ids
+        if batch.isBookReview { selected.subtract(ids) }
+    }
+    private func register(allowSimilar: Bool = false) {
+        let rows = selectedDrafts.compactMap(priced)
+        guard !rows.isEmpty, rows.count == selected.count, !passport.readOnly,
+              rows.allSatisfy({ $0.validationMessage == nil }) else { return }
+        let fresh = PassportDuplicates.review(drafts, existing: passport.journeys)
+        let conflicts = selected.intersection(Set(fresh.keys))
+        if batch.isBookReview, !conflicts.isEmpty { selected.subtract(conflicts); recomputeDuplicates(); return }
+        if !conflicts.isEmpty, !allowSimilar { matches = fresh; confirmSimilar = true; return }
+        if passport.importReviewed(rows) { onSaved(Set(rows.map(\.id))); dismiss() }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("导入前核对").font(.title2.weight(.semibold))
+            Text(batch.captureBatchID == nil ? "导入前核对" : "核对本次拍摄").font(.title2.weight(.semibold))
             Text(batch.isSection ? "区间将存为待核对。实际乘车后，可在护照里改为已乘坐。重复候选默认跳过。" : batch.isBookReview ? "这里只修改草稿。原票册不会改变，已导入的卡不会再新建。" : "请核对候选记录。重复候选默认跳过，手动勾选会另存一条。")
                 .font(.caption).foregroundStyle(.secondary)
             ForEach(Array(batch.notes.enumerated()), id: \.offset) { _, note in
@@ -972,6 +1053,9 @@ struct JourneyImportReviewView: View {
                                     if let review = batch.paperReviews[journey.id] {
                                         PaperIdentityReview(value:review.identity)
                                     }
+                                    #if os(iOS)
+                                    if batch.captureBatchID != nil { TicketCaptureThumbnail(id: journey.id) }
+                                    #endif
                                 }
                             } label: {
                                 VStack(alignment: .leading, spacing: 5) {
@@ -988,7 +1072,11 @@ struct JourneyImportReviewView: View {
                                     if batch.stationOptions[journey.id] != nil && journey.to.isEmpty {
                                         Text("有多个可能匹配，展开核对").font(.caption).foregroundStyle(.orange)
                                     }
-                                    if duplicates.contains(journey.id) { Text("重复候选 · 默认跳过").font(.caption).foregroundStyle(.orange) }
+                                    if let hits = matches[journey.id] {
+                                        ForEach(Array(hits.enumerated()), id: \.offset) { _, hit in
+                                            Text("可能重复：\(hit.detail)（\(hit.reason)）").font(.caption).foregroundStyle(.orange)
+                                        }
+                                    }
                                     if let message = journey.validationMessage { Text(message).font(.caption).foregroundStyle(.orange) }
                                 }
                             }
@@ -1000,23 +1088,17 @@ struct JourneyImportReviewView: View {
             HStack {
                 Text("\(drafts.count) 条候选 · 已选 \(selected.count) 条").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("导入所选") {
-                    let rows = selectedDrafts.compactMap(priced)
-                    guard rows.count == selectedDrafts.count else { return }
-                    if batch.isBookReview {
-                        let valid = JourneyImportBatch.selection(drafts, existing: passport.journeys).selected
-                        guard rows.allSatisfy({ valid.contains($0.id) }) else {
-                            selected.formIntersection(valid); recomputeDuplicates(); return
-                        }
-                    }
-                    if passport.importReviewed(rows) { dismiss() }
-                }.buttonStyle(.borderedProminent)
+                Button(batch.captureBatchID == nil ? "取消" : "稍后核对") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(batch.captureBatchID == nil ? "导入所选" : "登记所选") { register() }.buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("passport-import-selected")
                     .keyboardShortcut(.defaultAction)
                     .disabled(selected.isEmpty || selectedDrafts.contains { $0.validationMessage != nil || priced($0) == nil } || passport.readOnly)
             }
         }.padding(24)
+        .alert("所选行程可能重复", isPresented: $confirmSimilar) {
+            Button("返回核对", role: .cancel) {}
+            Button("仍然登记所选") { register(allowSimilar: true) }
+        } message: { Text("标有「可能重复」的条目也会另存一条，原记录保持不变。") }
         #if os(macOS)
         .frame(minWidth: 530, idealWidth: 660)
         #endif
@@ -1024,11 +1106,73 @@ struct JourneyImportReviewView: View {
             guard !initialized else { return }; initialized = true
             let result = JourneyImportBatch.selection(drafts, existing: passport.journeys)
             selected = result.selected
-            duplicates = result.duplicates
-        }
-        .onChange(of: drafts.map(\.ledgerDuplicateKey)) { _, _ in
             recomputeDuplicates()
-            if batch.isBookReview { selected.subtract(duplicates) }
+        }
+        .onChange(of: drafts) { old, next in
+            recomputeDuplicates()
+            if batch.captureBatchID != nil {
+                for (before, after) in zip(old, next) where before != after { if let r = priced(after) { onDraftChange(r) } }
+            }
+        }
+        .onChange(of: fareInputs) { old, next in
+            if batch.captureBatchID != nil {
+                for r in drafts where old[r.id] != next[r.id] { if let value = priced(r) { onDraftChange(value) } }
+            }
+        }
+        .onChange(of: passport.journeys) { _, _ in recomputeDuplicates() }
+    }
+}
+
+#if os(iOS)
+private struct TicketCaptureThumbnail: View {
+    let id: UUID
+    @State private var image: UIImage?
+    var body: some View {
+        Group {
+            if let image { Image(uiImage: image).resizable().scaledToFit().accessibilityLabel("框内票面照片") }
+            else { Text("正在读取暂存票面…").font(.caption) }
+        }.privacySensitive().task(id: id) {
+            if let data = try? await TicketCaptureInbox.shared.image(id), !Task.isCancelled { image = UIImage(data: data) }
+        }
+    }
+}
+#endif
+
+private struct PassportDuplicateLedgerView: View {
+    let rows: [RailJourney]
+    @Environment(\.dismiss) private var dismiss
+    @State private var matches: [UUID:[PassportDuplicates.Hit]]?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("检查重复行程").font(.title2.bold())
+            if let matches {
+                if matches.isEmpty { Text("没有找到疑似重复的行程。") }
+                else {
+                    Text("有 \(matches.count) 条记录与更早列出的条目相似。请核对车次、区间和席位，原记录都已保留。").font(.caption)
+                    List(rows.filter { matches[$0.id] != nil }) { row in
+                        VStack(alignment: .leading) {
+                            Text(PassportDuplicates.label(row)).bold()
+                            if let ticket = row.ticket { Text(ticket.description).font(.caption) }
+                            ForEach(Array((matches[row.id] ?? []).enumerated()), id: \.offset) { _, hit in
+                                Text("\(hit.reason)：\(hit.detail)").font(.caption)
+                            }
+                        }
+                    }
+                }
+            } else { ProgressView("正在检查护照…") }
+            Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+        }.padding()
+        .task {
+            let input = rows
+            matches = await Task.detached(priority: .userInitiated) {
+                var index = PassportDuplicates(), result: [UUID:[PassportDuplicates.Hit]] = [:]
+                for r in input {
+                    let hits = index.matches(r)
+                    if !hits.isEmpty { result[r.id] = hits }
+                    index.add(r, label: [PassportDuplicates.label(r), r.ticket?.description ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                }
+                return result
+            }.value
         }
     }
 }
