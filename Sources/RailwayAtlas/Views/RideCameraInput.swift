@@ -1,5 +1,25 @@
 import MapKit
 
+/// An accepted focus-mode assignment is not evidence of lens activity.
+struct TicketFocusTrace {
+    enum Outcome: Equatable { case waiting, scanning, settled, noFeedback, stillScanning }
+    let initialLens: Float
+    private var sawActivity = false
+    init(initialLens: Float) { self.initialLens = initialLens }
+
+    mutating func sample(adjusting: Bool, lens: Float, oneShotLocked: Bool,
+                         expired: Bool = false) -> Outcome {
+        if adjusting { sawActivity = true; return expired ? .stillScanning : .scanning }
+        if sawActivity || (lens.isFinite && initialLens.isFinite && abs(lens - initialLens) > 0.002) {
+            sawActivity = true
+            return .settled
+        }
+        // A one-shot autofocus can finish at the original position without moving the lens.
+        if oneShotLocked { return .settled }
+        return expired ? .noFeedback : .waiting
+    }
+}
+
 #if os(iOS)
 @preconcurrency import AVFoundation
 import SwiftUI
@@ -24,9 +44,19 @@ struct TicketCameraInput: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIViewController, context: Context) {}
 }
 
+private final class TicketCameraPreview: UIView {
+    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+    var videoLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+}
+
+private enum TicketFocusFeedback: Sendable {
+    case scanning, settled, noFeedback, stillScanning, unavailable
+}
+
 private final class TicketCameraController: UIViewController {
     private let camera = TicketCameraSession()
-    private lazy var preview = AVCaptureVideoPreviewLayer(session: camera.session)
+    private let previewView = TicketCameraPreview()
+    private var preview: AVCaptureVideoPreviewLayer { previewView.videoLayer }
     private let guide = CAShapeLayer()
     private let focusMarker = CALayer()
     private let instruction = UILabel()
@@ -37,6 +67,7 @@ private final class TicketCameraController: UIViewController {
     private let onCancel: () -> Void
     private var guideRect = CGRect.zero
     private var visible = false
+    private var focusID = UUID()
     private var orientation: AVCaptureVideoOrientation {
         switch view.window?.windowScene?.interfaceOrientation {
         case .landscapeLeft: return .landscapeLeft
@@ -58,18 +89,16 @@ private final class TicketCameraController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
+        view.addSubview(previewView)
+        preview.session = camera.session
         preview.videoGravity = .resizeAspect
-        view.layer.addSublayer(preview)
         focusMarker.bounds = CGRect(x: 0, y: 0, width: 52, height: 52)
         focusMarker.borderColor = UIColor.systemYellow.cgColor
         focusMarker.borderWidth = 2
         focusMarker.cornerRadius = 4
         focusMarker.opacity = 0
-        preview.addSublayer(focusMarker)
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapToFocus(_:)))
-        tap.cancelsTouchesInView = false
-        tap.delaysTouchesEnded = false
-        view.addGestureRecognizer(tap)
+        previewView.addGestureRecognizer(tap)
         guide.fillColor = UIColor.clear.cgColor
         guide.strokeColor = UIColor.white.cgColor
         guide.lineWidth = 2
@@ -78,6 +107,7 @@ private final class TicketCameraController: UIViewController {
         guide.shadowRadius = 2
         guide.shadowOffset = .zero
         view.layer.addSublayer(guide)
+        view.layer.addSublayer(focusMarker)
         instruction.text = framingHint
         instruction.textColor = .white
         instruction.backgroundColor = UIColor.black.withAlphaComponent(0.7)
@@ -123,6 +153,7 @@ private final class TicketCameraController: UIViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         visible = false
+        focusID = UUID()
         camera.stop()
     }
     override func viewDidLayoutSubviews() {
@@ -133,7 +164,7 @@ private final class TicketCameraController: UIViewController {
                                   height: max(1, safe.height - controlsHeight))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        preview.frame = previewFrame
+        previewView.frame = previewFrame
         if let connection = preview.connection, connection.isVideoOrientationSupported {
             connection.videoOrientation = orientation
         }
@@ -155,26 +186,48 @@ private final class TicketCameraController: UIViewController {
 
     @objc private func tapToFocus(_ tap: UITapGestureRecognizer) {
         guard visible, shutter.isEnabled else { return }
-        let location = preview.convert(tap.location(in: view), from: view.layer)
+        let location = tap.location(in: previewView)
         let image = preview.layerRectConverted(fromMetadataOutputRect: CGRect(x: 0, y: 0, width: 1, height: 1))
-        guard preview.bounds.contains(location), image.contains(location) else { return }
+        guard !image.isEmpty, image.contains(location) else {
+            instruction.text = "请轻点取景画面里的票面文字。"
+            return
+        }
         let point = preview.captureDevicePointConverted(fromLayerPoint: location)
-        camera.focus(at: point) { [weak self] accepted in
-            guard let self, visible, shutter.isEnabled else { return }
-            guard accepted else {
-                instruction.text = "当前无法点按对焦，请调整拍摄距离。"
-                return
+        let id = UUID()
+        focusID = id
+        let marker = previewView.convert(location, to: view)
+        showFocus(at: marker, color: .systemYellow, message: "已收到点按，正在请求对焦。")
+        camera.focus(at: point) { [weak self] feedback in
+            guard let self, visible, shutter.isEnabled, focusID == id else { return }
+            switch feedback {
+            case .scanning:
+                showFocus(at: marker, color: .systemYellow, message: "镜头正在调焦。")
+            case .settled:
+                showFocus(at: marker, color: .systemGreen, message: "调焦已结束，请看票面文字是否清楚。", dismiss: true)
+            case .noFeedback:
+                showFocus(at: marker, color: .systemOrange, message: "没有收到调焦反馈。请稍微拉远，再点一次票号。", dismiss: true)
+            case .stillScanning:
+                showFocus(at: marker, color: .systemOrange, message: "镜头仍在调焦。请稳住手机，或稍微拉远。", dismiss: true)
+            case .unavailable:
+                showFocus(at: marker, color: .systemOrange, message: "当前相机无法在所点位置对焦。", dismiss: true)
             }
+        }
+    }
+
+    private func showFocus(at point: CGPoint, color: UIColor, message: String, dismiss: Bool = false) {
+        instruction.text = message
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        focusMarker.position = point
+        focusMarker.borderColor = color.cgColor
+        focusMarker.opacity = 1
+        CATransaction.commit()
+        guard dismiss else { return }
+        let id = focusID
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, focusID == id, visible, shutter.isEnabled else { return }
+            focusMarker.opacity = 0
             instruction.text = framingHint
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            focusMarker.position = location
-            let fade = CAKeyframeAnimation(keyPath: "opacity")
-            fade.values = [1, 1, 0]
-            fade.keyTimes = [0, 0.6, 1]
-            fade.duration = 0.9
-            focusMarker.add(fade, forKey: "tapFocus")
-            CATransaction.commit()
         }
     }
 
@@ -200,10 +253,16 @@ private final class TicketCameraController: UIViewController {
 /// Configuration, capture and delegate state are serialized on queue.
 private final class TicketCameraSession: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {
     typealias Reply = @MainActor @Sendable (Data?) -> Void
+    typealias FocusReply = @MainActor @Sendable (TicketFocusFeedback) -> Void
     let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "app.railwayatlas.ticket-camera")
     private let output = AVCapturePhotoOutput()
     private var completion: Reply?
+    // Only accessed on queue. A new tap or closing the camera invalidates old callbacks.
+    private var activeFocusID: UUID?
+    private var focusObservation: NSKeyValueObservation?
+    private var focusTrace: TicketFocusTrace?
+    private var announcedScan = false
 
     func start(_ ready: @escaping @MainActor @Sendable (Bool) -> Void) {
         queue.async { [self] in
@@ -229,21 +288,102 @@ private final class TicketCameraSession: NSObject, AVCapturePhotoCaptureDelegate
             Task { @MainActor in ready(running) }
         }
     }
-    func stop() { queue.async { [self] in if session.isRunning { session.stopRunning() } } }
-    func focus(at point: CGPoint, completion: @escaping @MainActor @Sendable (Bool) -> Void) {
+    func stop() {
         queue.async { [self] in
-            let modes: [AVCaptureDevice.FocusMode] = [.autoFocus, .continuousAutoFocus]
+            endFocus()
+            if session.isRunning { session.stopRunning() }
+        }
+    }
+    private func endFocus() {
+        activeFocusID = nil
+        focusObservation?.invalidate()
+        focusObservation = nil
+        focusTrace = nil
+    }
+    func focus(at point: CGPoint, completion: @escaping FocusReply) {
+        queue.async { [self] in
+            endFocus()
             guard session.isRunning, let device = (session.inputs.first as? AVCaptureDeviceInput)?.device,
-                  device.isFocusPointOfInterestSupported,
-                  let mode = modes.first(where: { device.isFocusModeSupported($0) }),
+                  device.isFocusPointOfInterestSupported, point.x.isFinite, point.y.isFinite,
+                  let mode = [AVCaptureDevice.FocusMode.autoFocus, .continuousAutoFocus].first(where: device.isFocusModeSupported),
                   (try? device.lockForConfiguration()) != nil else {
-                Task { @MainActor in completion(false) }
+                DispatchQueue.main.async { completion(.unavailable) }
                 return
             }
-            device.focusPointOfInterest = point
-            device.focusMode = mode
-            device.unlockForConfiguration()
-            Task { @MainActor in completion(true) }
+            let id = UUID()
+            activeFocusID = id
+            let target = CGPoint(x: min(1, max(0, point.x)), y: min(1, max(0, point.y)))
+            if device.isFocusModeSupported(.locked) {
+                // Wait for the frame on which the old focus operation actually stopped.
+                // Repeated taps at the same point must each start a new AF operation.
+                device.setFocusModeLocked(lensPosition: AVCaptureDevice.currentLensPosition) { [weak self] _ in
+                    guard let self else { return }
+                    queue.async { [self] in
+                        startScan(device, at: target, mode: mode, id: id, reply: completion)
+                    }
+                }
+                device.unlockForConfiguration()
+            } else {
+                device.unlockForConfiguration()
+                startScan(device, at: target, mode: mode, id: id, reply: completion)
+            }
+            queue.asyncAfter(deadline: .now() + 1) { [weak self] in
+                guard let self, activeFocusID == id, focusObservation == nil else { return }
+                // Some devices do not report the lock frame. Still request AF once.
+                startScan(device, at: target, mode: mode, id: id, reply: completion)
+            }
+        }
+    }
+
+    private func startScan(_ device: AVCaptureDevice, at point: CGPoint, mode: AVCaptureDevice.FocusMode,
+                           id: UUID, reply: @escaping FocusReply) {
+        guard activeFocusID == id, focusObservation == nil else { return }
+        guard session.isRunning, (try? device.lockForConfiguration()) != nil else {
+            endFocus()
+            DispatchQueue.main.async { reply(.unavailable) }
+            return
+        }
+        let oneShot = mode == .autoFocus
+        focusTrace = TicketFocusTrace(initialLens: device.lensPosition)
+        announcedScan = false
+        focusObservation = device.observe(\.isAdjustingFocus, options: [.new]) { [weak self] _, change in
+            guard let self, let scanning = change.newValue else { return }
+            queue.async { [self] in
+                guard activeFocusID == id else { return }
+                receiveFocusSample(device, adjusting: scanning, oneShot: oneShot, reply: reply)
+            }
+        }
+        device.focusPointOfInterest = point
+        device.focusMode = mode
+        device.unlockForConfiguration()
+        let deadline = DispatchTime.now() + 2.5
+        pollScan(device, id: id, oneShot: oneShot, deadline: deadline, reply: reply)
+    }
+
+    private func receiveFocusSample(_ device: AVCaptureDevice, adjusting: Bool, oneShot: Bool,
+                                    expired: Bool = false, reply: @escaping FocusReply) {
+        guard let outcome = focusTrace?.sample(adjusting: adjusting, lens: device.lensPosition,
+                oneShotLocked: oneShot && device.focusMode == .locked, expired: expired) else { return }
+        let feedback: TicketFocusFeedback
+        switch outcome {
+        case .waiting: return
+        case .scanning:
+            guard !announcedScan else { return }
+            announcedScan = true
+            feedback = .scanning
+        case .noFeedback: endFocus(); feedback = .noFeedback
+        case .stillScanning: endFocus(); feedback = .stillScanning
+        case .settled: endFocus(); feedback = .settled
+        }
+        DispatchQueue.main.async { reply(feedback) }
+    }
+    private func pollScan(_ device: AVCaptureDevice, id: UUID, oneShot: Bool,
+                          deadline: DispatchTime, reply: @escaping FocusReply) {
+        queue.asyncAfter(deadline: .now() + .milliseconds(100)) { [weak self] in
+            guard let self, activeFocusID == id else { return }
+            receiveFocusSample(device, adjusting: device.isAdjustingFocus, oneShot: oneShot,
+                               expired: DispatchTime.now() >= deadline, reply: reply)
+            if activeFocusID == id { pollScan(device, id: id, oneShot: oneShot, deadline: deadline, reply: reply) }
         }
     }
 
