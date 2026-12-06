@@ -148,8 +148,7 @@ struct RailwayPassportView: View {
                     cameraOnScreen = false
                     if reviewAfterCapture { openInboxIfReady() }
                 }) {
-                    TicketCameraInput(saved: inbox.rows.count, processed: inbox.processed,
-                        onImage: { try await inbox.stage($0.data, guide: $0.guide) },
+                    TicketBatchCameraSurface(inbox: inbox,
                         onDone: { reviewAfterCapture = true; scanning = false },
                         onCancel: { reviewAfterCapture = false; scanning = false }).ignoresSafeArea()
                         .interactiveDismissDisabled()
@@ -224,6 +223,9 @@ struct RailwayPassportView: View {
                 if let capture = batch.captureBatchID { inbox.edit(row, batch: capture) }
                 #endif
             }).environmentObject(passport)
+            #if os(iOS)
+            .onDisappear { if batch.captureBatchID != nil { inbox.forgetIdentityLines() } }
+            #endif
         }
         .sheet(isPresented: $checkingDuplicates) {
             PassportDuplicateLedgerView(rows: passport.journeys)
@@ -971,6 +973,7 @@ struct JourneyImportReviewView: View {
     @State private var matches: [UUID:[PassportDuplicates.Hit]] = [:]
     @State private var confirmSimilar = false
     @State private var initialized = false
+    @State private var stagedSkip: RailJourney?
 
     init(batch: JourneyImportBatch, onSaved: @escaping (Set<UUID>) -> Void = { _ in },
          onDraftChange: @escaping (RailJourney) -> Void = { _ in }) {
@@ -1054,7 +1057,10 @@ struct JourneyImportReviewView: View {
                                         PaperIdentityReview(value:review.identity)
                                     }
                                     #if os(iOS)
-                                    if batch.captureBatchID != nil { TicketCaptureThumbnail(id: journey.id) }
+                                    if batch.captureBatchID != nil {
+                                        TicketCaptureThumbnail(id: journey.id)
+                                        Button("不登记这张，移出暂存箱", role: .destructive) { stagedSkip = journey }
+                                    }
                                     #endif
                                 }
                             } label: {
@@ -1099,6 +1105,14 @@ struct JourneyImportReviewView: View {
             Button("返回核对", role: .cancel) {}
             Button("仍然登记所选") { register(allowSimilar: true) }
         } message: { Text("标有「可能重复」的条目也会另存一条，原记录保持不变。") }
+        .confirmationDialog("移出这张暂存票？", isPresented: Binding(
+            get: { stagedSkip != nil }, set: { if !$0 { stagedSkip = nil } }
+        ), titleVisibility: .visible, presenting: stagedSkip) { row in
+            Button("移出这张", role: .destructive) {
+                selected.remove(row.id); drafts.removeAll { $0.id == row.id }
+                onSaved([row.id]); if drafts.isEmpty { dismiss() }
+            }
+        } message: { _ in Text("只移除这张待登记的票面，不修改铁路护照。") }
         #if os(macOS)
         .frame(minWidth: 530, idealWidth: 660)
         #endif
@@ -1124,6 +1138,19 @@ struct JourneyImportReviewView: View {
 }
 
 #if os(iOS)
+/// Own the observation inside the cover so its live counters don't depend on the presenting view redrawing.
+private struct TicketBatchCameraSurface: View {
+    @ObservedObject var inbox: TicketCaptureInbox
+    let onDone: () -> Void
+    let onCancel: () -> Void
+    var body: some View {
+        TicketCameraInput(saved: inbox.rows.count, processed: inbox.processed, onImage: { photo in
+            try await inbox.stage(photo.data, guide: photo.guide)
+            return (inbox.rows.count, inbox.processed)
+        }, onDone: onDone, onCancel: onCancel)
+    }
+}
+
 private struct TicketCaptureThumbnail: View {
     let id: UUID
     @State private var image: UIImage?

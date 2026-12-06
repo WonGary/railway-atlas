@@ -33,7 +33,7 @@ struct TicketCameraInput: UIViewControllerRepresentable {
     }
     let saved: Int
     let processed: Int
-    let onImage: (Photo) async throws -> Void
+    let onImage: (Photo) async throws -> (saved: Int, processed: Int)
     let onDone: () -> Void
     let onCancel: () -> Void
 
@@ -75,7 +75,7 @@ private final class TicketCameraController: UIViewController {
     private var processed: Int
     private var manualMacro = false
     private var saving = false
-    private let onImage: (TicketCameraInput.Photo) async throws -> Void
+    private let onImage: (TicketCameraInput.Photo) async throws -> (saved: Int, processed: Int)
     private let onDone: () -> Void
     private let onCancel: () -> Void
     private var guideRect = CGRect.zero
@@ -92,7 +92,7 @@ private final class TicketCameraController: UIViewController {
     override var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation { .portrait }
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
 
-    init(saved: Int, processed: Int, onImage: @escaping (TicketCameraInput.Photo) async throws -> Void,
+    init(saved: Int, processed: Int, onImage: @escaping (TicketCameraInput.Photo) async throws -> (saved: Int, processed: Int),
          onDone: @escaping () -> Void, onCancel: @escaping () -> Void) {
         self.saved = saved
         self.processed = processed
@@ -312,7 +312,8 @@ private final class TicketCameraController: UIViewController {
                 }
                 guard let data else { instruction.text = "这张没拍下来，请再拍一次。"; return }
                 do {
-                    try await onImage(.init(data: data, guide: frame))
+                    let counts = try await onImage(.init(data: data, guide: frame))
+                    updateCounts(counts.saved, counts.processed)
                     focusID = UUID(); focusMarker.opacity = 0
                     instruction.text = "这张已暂存，可以拍下一张。"
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()

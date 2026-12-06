@@ -144,6 +144,7 @@ actor TicketCaptureDisk {
         if let warning = row.warning { result.warnings.insert(warning, at: 0) }
         return result
     }
+    func forgetIdentityLines() { liveReviews.removeAll() }
     func image(_ id: UUID) async throws -> Data { try await disk.image(id) }
     private var editTail: Task<Void,Never>?
     func edit(_ r: RailJourney, batch: UUID) {
