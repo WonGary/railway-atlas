@@ -36,6 +36,9 @@ jobs:
           test "${sdk%%.*}" -ge 26
           version=$(cat Mobile/VERSION)
           build=$(plutil -extract CFBundleVersion raw Config/Info.plist)
+          ios_build=$(cat Mobile/IOS_BUILD)
+          [[ "$ios_build" =~ ^[0-9]+$ ]]
+          if (( ios_build > build )); then build="$ios_build"; fi
           archive="$RUNNER_TEMP/Railway-Atlas.xcarchive"
           xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS \
             -configuration Release -destination 'generic/platform=iOS' \

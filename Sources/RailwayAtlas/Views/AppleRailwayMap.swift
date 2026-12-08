@@ -426,8 +426,12 @@ struct AppleRailwayMap: PlatformMapRepresentable {
         var retirementTask: Task<Void, Never>?
         var geometry: [String: ([[Coordinate]], MapAlignment, [MKPolyline])] = [:]
         var stations: [String: StationAnnotation] = [:]
+        #if os(iOS)
+        let satelliteStack = SatelliteBasemapStack()
+        #else
         var basemapOverlay: BasemapTileOverlay?
         var basemapKey = ""
+        #endif
         var shade: MKPolygon?
         var overlayOrder: [ObjectIdentifier] = []
         var lastViewport: MKCoordinateRegion?
@@ -498,6 +502,9 @@ struct AppleRailwayMap: PlatformMapRepresentable {
         }
 
         func updateBasemap(_ map: MKMapView, source: BasemapSource, style: BasemapStyle, template: String?, dark: Bool) {
+            #if os(iOS)
+            satelliteStack.update(map, source: source, style: style, template: template, customDatum: store.alignment, dark: dark)
+            #else
             let key = "\(style.rawValue)|\(source.rawValue)|\(template ?? "")|\(source.isVector && dark)"
             let mapType = source == .apple ? style.mapType : MKMapType.standard
             if map.mapType != mapType { map.mapType = mapType }
@@ -513,6 +520,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                 basemapOverlay = nil
             }
             if let previous { map.removeOverlay(previous) }
+            #endif
         }
 
         func retire(_ overlays: [MKMultiPolyline], immediately: Bool, on map: MKMapView) {
@@ -604,6 +612,9 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             if let tile = overlay as? BasemapTileOverlay {
                 return MKTileOverlayRenderer(tileOverlay: tile)
             }
+            #if os(iOS)
+            if let tile = overlay as? SatelliteNameTileOverlay { return MKTileOverlayRenderer(tileOverlay: tile) }
+            #endif
             if let kind = layoutKinds[ObjectIdentifier(overlay)] {
                 let renderer: MKOverlayPathRenderer
                 if let polygon = overlay as? MKPolygon { renderer = MKPolygonRenderer(polygon: polygon) }

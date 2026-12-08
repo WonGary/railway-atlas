@@ -612,6 +612,9 @@ final class RailwayMapStore: ObservableObject {
 
     var activeBasemapStatus: String {
         if activeBasemapSource == .custom && activeBasemapTemplate == nil { return "请填写瓦片地址，当前显示 Apple 底图。" }
+        #if os(iOS)
+        if basemapStyle == .hybrid && activeBasemapTemplate != nil { return "卫星影像上叠加道路与地名；铁路站名仍由车站标签开关控制。" }
+        #endif
         if basemapStyle == .hybrid && activeBasemapSource != .apple { return "此来源显示卫星影像，铁道漫游的站名叠加在影像上。" }
         return "\(activeBasemapSource.title) · \(activeBasemapSource.detail)"
     }
@@ -623,7 +626,12 @@ final class RailwayMapStore: ObservableObject {
     }
 
     var activeBasemapAttributionTitle: String {
-        activeBasemapSource.attributionTitle
+        #if os(iOS)
+        if basemapStyle == .hybrid && activeBasemapTemplate != nil {
+            return "\(activeBasemapSource.attributionTitle) · OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors"
+        }
+        #endif
+        return activeBasemapSource.attributionTitle
     }
 
     var activeBasemapAttributionURL: URL? {

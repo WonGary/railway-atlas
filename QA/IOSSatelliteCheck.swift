@@ -1,0 +1,92 @@
+import AppKit
+import ImageIO
+import MapKit
+import RailwayCore
+
+// Mac MapKit harness for the iOS tile stack. No user defaults or live rail data.
+// Optional args: Chinese and Russian z13 vector tile fixtures, output directory.
+@main @MainActor struct IOSSatelliteCheck {
+    static func main() throws {
+        _ = NSApplication.shared
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        map.setRegion(MKCoordinateRegion(center: .init(latitude: 49.62, longitude: 117.37),
+                                         span: .init(latitudeDelta: 0.06, longitudeDelta: 0.10)), animated: false)
+        let stack = SatelliteBasemapStack()
+        var checked = 0
+        func expect(_ ok: Bool, _ message: String) throws {
+            guard ok else { throw DataError.invalid(message) }; checked += 1
+        }
+        let track = MKPolyline(coordinates: [CLLocationCoordinate2D(latitude: 49.58, longitude: 117.44),
+                                             CLLocationCoordinate2D(latitude: 49.65, longitude: 117.32)], count: 2)
+        map.addOverlay(track, level: .aboveLabels)
+        let station = MKPointAnnotation()
+        station.title = "满洲里"; station.coordinate = .init(latitude: 49.58, longitude: 117.44)
+        map.addAnnotation(station)
+        let saved = "https://tiles.example.org/{z}/{x}/{y}.jpg"
+        func set(_ source: BasemapSource, _ style: BasemapStyle, _ value: String = "", _ datum: MapAlignment = .wgs84) {
+            stack.update(map, source: source, style: style,
+                         template: source.template(for: style, customStandard: "", customSatellite: value),
+                         customDatum: datum, dark: false)
+        }
+        func order() -> [ObjectIdentifier] { map.overlays(in: .aboveLabels).map(ObjectIdentifier.init) }
+        try expect(BasemapSource.satelliteChoices.contains(.esri) && !BasemapSource.standardChoices.contains(.esri), "Esri picker")
+        try expect(BasemapSource.esri.template(for: .standard, customStandard: "", customSatellite: "") == nil, "no street Esri")
+        set(.esri, .satellite)
+        let image = try require(stack.base)
+        let path = MKTileOverlayPath(x: 6767, y: 2792, z: 13, contentScaleFactor: 2)
+        try expect(image.url(forTilePath: path).absoluteString.hasSuffix("/tile/13/2792/6767"), "Esri y/x")
+        try expect(map.preferredConfiguration is MKImageryMapConfiguration && stack.names == nil, "bare satellite")
+        try expect(order() == [ObjectIdentifier(image),ObjectIdentifier(track)], "image below rail")
+        for _ in 0..<3 {
+            set(.esri, .hybrid, "", .mainlandGCJ)
+            let names = try require(stack.names)
+            try expect(stack.base === image && names.datum == .wgs84 && !names.canReplaceMapContent, "same image, WGS84 transparent names")
+            try expect(order() == [ObjectIdentifier(image), ObjectIdentifier(names), ObjectIdentifier(track)], "labels below rail")
+            try expect(map.preferredConfiguration is MKImageryMapConfiguration, "no Apple hybrid leak")
+            set(.esri, .satellite)
+            try expect(stack.base === image && stack.names == nil && order().count == 2, "remove only labels")
+        }
+        try expect(map.annotations.contains(where: { $0 === station }), "station annotation retained")
+        set(.custom, .hybrid, saved, .mainlandOnlyGCJ)
+        try expect(stack.names?.datum == .mainlandOnlyGCJ && stack.base?.url(forTilePath:path).host == "tiles.example.org", "custom datum and URL")
+        set(.custom, .hybrid, BasemapSource.esriImagery, .mainlandGCJ)
+        try expect(stack.names?.datum == .wgs84, "old pasted Esri link")
+        set(.gaode, .hybrid)
+        try expect(stack.names?.datum == .mainlandOnlyGCJ, "Gaode imagery grid")
+        set(.apple, .hybrid)
+        try expect(map.preferredConfiguration is MKHybridMapConfiguration && stack.names == nil && stack.base == nil, "native Apple hybrid")
+        set(.apple, .satellite)
+        try expect(map.preferredConfiguration is MKImageryMapConfiguration && order() == [ObjectIdentifier(track)], "native Apple satellite")
+        set(.custom, .satellite)
+        try expect(map.preferredConfiguration is MKImageryMapConfiguration && stack.base == nil && stack.names == nil, "empty custom falls back to bare Apple satellite")
+        set(.apple, .standard)
+        try expect(map.mapType == .standard && stack.names == nil && map.annotations.contains { $0 === station }, "standard and station restored")
+        var config = AtlasConfiguration()
+        config.map.satelliteBasemapSource = "esri"; config.map.customSatelliteTileTemplate = saved
+        let decoded = try AtlasConfiguration.decode(config.encoded())
+        try expect(decoded.map.satelliteBasemapSource == "esri" && decoded.map.customSatelliteTileTemplate == saved, "Esri config keeps custom URL")
+        try expect(AtlasConfiguration().map.satelliteBasemapSource == "apple", "existing default")
+        if CommandLine.arguments.count == 4 {
+            let out = URL(fileURLWithPath: CommandLine.arguments[3])
+            for (i, tile) in [RailTile(z:13,x:6767,y:2792),RailTile(z:13,x:6764,y:2790)].enumerated() {
+                let feature = try StreetBasemapTile(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[i+1])), satelliteNamesOnly: true)
+                try expect(feature.pointCount > 0, "fixture contains name geometry \(tile.path)")
+                try expect(SatelliteNameTile.parents(for: tile, datum: .wgs84) == [tile], "WGS needs no reprojected neighbour")
+                let png = try SatelliteNameTile.png(target: tile, datum: .wgs84, parents: [(tile,feature)], scale: 2)
+                let image = try require(CGImageSourceCreateWithData(png as CFData,nil).flatMap { CGImageSourceCreateImageAtIndex($0,0,nil) })
+                try expect(image.width == 512 && image.height == 512, "Retina fixture")
+                try png.write(to: out.appendingPathComponent("names-\(tile.x)-\(tile.y).png"))
+                // A feature on either side uses its own datum once, even within one camera viewport.
+                let site = tile.coordinate(0.5,0.5,extent:1)
+                let distance = MapAlignment.distance(site,MapAlignment.mainlandOnlyGCJ.display(site))
+                try expect(i == 0 ? distance > 250 : distance < 1, "border domain \(i): \(distance)m")
+                print("\(tile.path) datum delta \(String(format: "%.1f", distance)) m")
+            }
+        }
+        print("\(checked) satellite layer, configuration and border checks passed")
+    }
+
+    static func require<T>(_ value: T?) throws -> T {
+        guard let value else { throw DataError.invalid("missing test value") }; return value
+    }
+}

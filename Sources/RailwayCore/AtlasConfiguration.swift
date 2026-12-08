@@ -324,7 +324,7 @@ public struct AtlasConfiguration: Codable, Sendable {
               ["apple", "cached", "offline"].contains(map.mode),
               ["standard", "satellite", "hybrid"].contains(map.basemapStyle),
               ["apple", "gaode", "openStreetMap", "openFreeMap", "versaTiles", "custom"].contains(map.standardBasemapSource),
-              ["apple", "gaode", "custom"].contains(map.satelliteBasemapSource),
+              ["apple", "esri", "gaode", "custom"].contains(map.satelliteBasemapSource),
               MapAlignment(rawValue: map.alignment) != nil,
               layers.categories.allSatisfy({ RailCategory(rawValue: $0) != nil }),
               layers.forcedCategories.allSatisfy({ RailCategory(rawValue: $0) != nil }),

@@ -55,7 +55,7 @@ Claude 在对话页及设置中有独立的“联网搜索”和“读取网页�
 | `map.mode` | `apple` 在线、`cached` 仅缓存、`offline` 本地地图包 |
 | `map.basemapStyle` | `standard`、`satellite`、`hybrid` |
 | `map.standardBasemapSource` | 标准地图来源：`apple`、`gaode`、`openStreetMap`、`versaTiles`、`openFreeMap`、`custom` |
-| `map.satelliteBasemapSource` | 卫星地图来源：`apple`、`gaode`、`custom`；`hybrid` 使用此字段 |
+| `map.satelliteBasemapSource` | 卫星地图来源：`apple`、`gaode`、`custom`；iOS 也可选 `esri`（Esri World Imagery）。`hybrid` 和仅卫星模式共用这一来源，不会改写自定义地址。 |
 | `map.customStandardTileTemplate` | 自定义标准地图 HTTPS 瓦片模板，必须包含 `{z}`、`{x}`、`{y}` |
 | `map.customSatelliteTileTemplate` | 自定义卫星地图 HTTPS 瓦片模板，必须包含 `{z}`、`{x}`、`{y}` |
 | `map.basemapDarkness` | 底图暗化，0–1 |

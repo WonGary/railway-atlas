@@ -8,6 +8,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const releaseVersion = fs.readFileSync(path.join(root, "VERSION"), "utf8").trim();
 const buildNumber = fs.readFileSync(path.join(root, "Config/Info.plist"), "utf8")
   .match(/<key>CFBundleVersion<\/key>\s*<string>(\d+)<\/string>/)?.[1];
+const iosBuild = fs.readFileSync(path.join(root, "Mobile/IOS_BUILD"), "utf8").trim();
+if (!/^\d+$/.test(iosBuild)) throw new Error("Invalid iOS build number");
 if (!/^\d+\.\d+\.\d+$/.test(releaseVersion) || !buildNumber) throw new Error("Invalid release version or build number");
 const id = (name) => crypto.createHash("sha256").update(name).digest("hex").slice(0, 24).toUpperCase();
 const quote = JSON.stringify;
@@ -70,7 +72,7 @@ for (const platform of ["macOS", "iOS"]) {
       INFOPLIST_FILE: "Config/XcodeInfo.plist",
       INFOPLIST_KEY_CFBundleDisplayName: "铁道漫游",
       MARKETING_VERSION: releaseVersion,
-      CURRENT_PROJECT_VERSION: buildNumber,
+      CURRENT_PROJECT_VERSION: platform === "iOS" ? String(Math.max(Number(iosBuild), Number(buildNumber))) : buildNumber,
       ASSETCATALOG_COMPILER_APPICON_NAME: "AppIcon",
       CODE_SIGN_STYLE: "Automatic",
       MACOSX_DEPLOYMENT_TARGET: "14.0",

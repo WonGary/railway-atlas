@@ -20,15 +20,15 @@ public struct StreetBasemapTile: Sendable {
     private var layers: [String: [Shape]] = [:]
     public private(set) var pointCount = 0
     private static let invalid = DataError.invalid("街道底图瓦片损坏或过大")
-    public init(_ data: Data) throws {
+    public init(_ data: Data, satelliteNamesOnly: Bool = false) throws {
         guard data.count <= VectorTileDecoder.maxBytes else { throw Self.invalid }
         var tile = ProtoReader(data)
         while let field = try tile.field() {
-            if field == 26 { try readLayer(tile.bytes()) }
+            if field == 26 { try readLayer(tile.bytes(), satelliteNamesOnly: satelliteNamesOnly) }
             else { try tile.skip(field & 7) }
         }
     }
-    private mutating func readLayer(_ bytes: Data) throws {
+    private mutating func readLayer(_ bytes: Data, satelliteNamesOnly: Bool) throws {
         var r = ProtoReader(bytes), name = "", extent = 4096
         var keys = [String](), values = [String](), features = [Data]()
         while let field = try r.field() {
@@ -47,6 +47,7 @@ public struct StreetBasemapTile: Sendable {
         }
         let area = Self.areas.contains(name), line = Self.lines.contains(name), label = Self.names.contains(name)
         guard area || line || label else { return }
+        if satelliteNamesOnly && !label { return }
         for feature in features {
             var item = ProtoReader(feature), tags = [String:String](), kind: UInt64 = 0, bytes = Data()
             while let field = try item.field() {
@@ -64,7 +65,9 @@ public struct StreetBasemapTile: Sendable {
                 }
             }
             guard label || (area && kind == 3) || (line && kind == 2) else { continue }
-            let text = ["name:zh-Hans","name_zh-Hans","name:zh","name_zh","name","name:en","name_en"].compactMap { tags[$0] }.first ?? ""
+            let text = ["name:zh-Hans","name_zh-Hans","name:zh","name_zh","name","name:en","name_en"].compactMap { tags[$0] }.first
+                ?? (satelliteNamesOnly && name == "transportation_name" ? tags["ref"] ?? "" : "")
+            if satelliteNamesOnly && ["rail", "transit", "subway", "tram"].contains(tags["class"] ?? "") { continue }
             if label && text.isEmpty { continue }
             var geometry = ProtoReader(bytes), paths = [[CGPoint]](), path = [CGPoint](), bounds = CGRect.null
             var x: Int64 = 0, y: Int64 = 0
@@ -93,6 +96,25 @@ public struct StreetBasemapTile: Sendable {
         }
     }
     private func absBound(_ n: Int64) -> Bool { (-10_000_000...10_000_000).contains(n) }
+
+    func satelliteSymbols(in parent: RailTile, target: RailTile, datum: MapAlignment) -> [SatelliteNameTile.Symbol] {
+        var result: [SatelliteNameTile.Symbol] = []
+        for layer in Self.names {
+            let road = layer == "transportation_name" || layer.hasPrefix("street_label")
+            let place = layer.contains("place")
+            guard target.z >= (place ? 0 : road ? 10 : 7) else { continue }
+            for f in layers[layer] ?? [] {
+                let smallRoad = ["minor", "service", "track", "path", "residential"].contains(f.kind)
+                if road && smallRoad && target.z < 14 { continue }
+                if let symbol = SatelliteNameTile.symbol(text: f.label, paths: f.paths, parent: parent, target: target,
+                    datum: datum, road: road, size: place ? (["country","state","city"].contains(f.kind) ? 14 : 12) : 10.5,
+                    priority: (place ? 0 : road ? (smallRoad ? 70 : 45) : 35) + min(30, max(0, f.rank))) {
+                    result.append(symbol)
+                }
+            }
+        }
+        return result
+    }
 
     public func png(zoom: Int, column: Int, row: Int, dark: Bool, retina: Bool) throws -> Data {
         guard (0...19).contains(zoom), column >= 0, row >= 0,

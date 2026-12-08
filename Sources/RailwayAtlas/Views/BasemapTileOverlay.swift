@@ -37,6 +37,84 @@ final class BasemapTileOverlay: MKTileOverlay {
     }
 }
 
+#if os(iOS) || SATELLITE_LAYER_QA
+@MainActor
+final class SatelliteBasemapStack {
+    private(set) var base: BasemapTileOverlay?
+    private(set) var names: SatelliteNameTileOverlay?
+    private var key = ""
+
+    func update(_ map: MKMapView, source: BasemapSource, style: BasemapStyle, template: String?, customDatum: MapAlignment, dark: Bool) {
+        let layers = SatelliteLayers(source, style, template, customDatum: customDatum)
+        // Native standard/hybrid road shields must not sit over external imagery.
+        switch layers.nativeType {
+        case .satellite:
+            if !(map.preferredConfiguration is MKImageryMapConfiguration) {
+                map.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .flat)
+            }
+        case .hybrid:
+            if !(map.preferredConfiguration is MKHybridMapConfiguration) {
+                let config = MKHybridMapConfiguration(elevationStyle: .flat)
+                config.pointOfInterestFilter = .excludingAll
+                map.preferredConfiguration = config
+            }
+        default:
+            if map.mapType != .standard { map.mapType = .standard }
+        }
+        let nextKey = "\(source.rawValue)|\(template ?? "")|\(layers.externalImagery)|\(source.isVector && dark)"
+        let changed = key != nextKey
+        if changed || names?.datum != layers.labelDatum {
+            if let names { map.removeOverlay(names); self.names = nil }
+        }
+        if changed {
+            key = nextKey
+            let previous = base
+            base = nil
+            if source.isVector || template != nil {
+                let next = BasemapTileOverlay(template: template, source: source, dark: dark)
+                base = next
+                map.insertOverlay(next, at: 0, level: layers.externalImagery ? .aboveLabels : .aboveRoads)
+            }
+            if let previous { map.removeOverlay(previous) }
+        }
+        if let datum = layers.labelDatum, names == nil, let base {
+            let next = SatelliteNameTileOverlay(datum: datum)
+            names = next
+            map.insertOverlay(next, above: base)
+        }
+    }
+}
+
+final class SatelliteNameTileOverlay: MKTileOverlay {
+    let datum: MapAlignment
+    init(datum: MapAlignment) {
+        self.datum = datum
+        super.init(urlTemplate: nil)
+        tileSize = CGSize(width: 256, height: 256)
+        maximumZ = 19
+        canReplaceMapContent = false
+    }
+
+    override func loadTile(at path: MKTileOverlayPath, result: @escaping @Sendable (Data?, (any Error)?) -> Void) {
+        let target = RailTile(z: path.z, x: path.x, y: path.y), scale = path.contentScaleFactor
+        let datum = self.datum
+        Task.detached(priority: .utility) {
+            do {
+                let keys = SatelliteNameTile.parents(for: target, datum: datum)
+                guard !keys.isEmpty else { throw URLError(.badURL) }
+                var decoded: [(RailTile, StreetBasemapTile)] = []
+                for key in keys {
+                    let labels = try await BasemapNetwork.shared.parent(source: "openFreeMap", z: key.z,
+                        x: key.x, y: key.y, namesOnly: true)
+                    decoded.append((key, labels))
+                }
+                result(try SatelliteNameTile.png(target: target, datum: datum, parents: decoded, scale: scale), nil)
+            } catch { result(nil, error) } // A failed label request must never replace the underlying image.
+        }
+    }
+}
+#endif
+
 private actor BasemapNetwork {
     static let shared = BasemapNetwork()
     private var metadata: Task<String, Error>?
@@ -71,8 +149,8 @@ private actor BasemapNetwork {
         do { return try await task.value } catch { metadata = nil; throw error }
     }
 
-    func parent(source: String, z: Int, x: Int, y: Int) async throws -> StreetBasemapTile {
-        let key = "\(source)/\(z)/\(x)/\(y)"
+    func parent(source: String, z: Int, x: Int, y: Int, namesOnly: Bool = false) async throws -> StreetBasemapTile {
+        let key = "\(source)/\(namesOnly)/\(z)/\(x)/\(y)"
         if let tile = tiles[key] { recent.removeAll { $0 == key }; recent.append(key); return tile }
         if let work = pending[key] { return try await work.value }
         let work = Task {
@@ -81,7 +159,7 @@ private actor BasemapNetwork {
                 .replacingOccurrences(of:"{y}",with:String(y)).replacingOccurrences(of:"{z}",with:String(z))
             guard let url = URL(string:path) else { throw URLError(.badURL) }
             let data = try await Self.fetch(url)
-            return try await Task.detached(priority:.utility) { try StreetBasemapTile(data) }.value
+            return try await Task.detached(priority:.utility) { try StreetBasemapTile(data, satelliteNamesOnly: namesOnly) }.value
         }
         pending[key] = work
         defer { pending[key] = nil }
