@@ -56,8 +56,13 @@ def tap(text, scroll=False):
 def open_viewer():
     shell("am", "force-stop", APP)
     shell("am", "start", "-W", "-n", APP + "/.AtlasActivity")
-    if not device(text="关闭工作区", packageName=APP).exists(timeout=3):
-        tap("面板")
+    find("铁道漫游")
+    opener = device(text="打开面板", packageName=APP)
+    if opener.exists(timeout=12):
+        opener.click()
+        if not device(text="收起面板", packageName=APP).exists(timeout=5) and opener.exists:
+            opener.click()
+    find("收起面板")
     tap("数据来源与区域地图", scroll=True)
     tap("全国铁路离线地图", scroll=True)
     find("2994 条线路或分段")
