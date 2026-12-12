@@ -15,11 +15,16 @@ def shell(*args):
     return subprocess.check_output(["adb", "shell", *args], text=True).strip()
 
 
-def find(text, scroll=False, timeout=18):
+def find(text, scroll=False, timeout=35):
     end = time.monotonic() + timeout
     attempts = 0
     while time.monotonic() < end:
         tree = ET.fromstring(device.dump_hierarchy())
+        if any(n.get("resource-id") == "android:id/alertTitle" and
+               n.get("text") == "Pixel Launcher isn't responding" for n in tree.iter("node")):
+            device(text="Close app").click()
+            shell("am", "start", "-W", "-n", APP + "/.AtlasActivity")
+            continue
         for node in tree.iter("node"):
             values = (node.get("text", ""), node.get("content-desc", ""))
             if any(text in value for value in values) and node.get("package") == APP:
@@ -39,7 +44,8 @@ def tap(text, scroll=False):
 
 
 def open_viewer():
-    device.app_start(APP, stop=True)
+    shell("am", "force-stop", APP)
+    shell("am", "start", "-W", "-n", APP + "/.AtlasActivity")
     tap("面板")
     tap("数据来源与区域地图", scroll=True)
     tap("全国铁路离线地图", scroll=True)
