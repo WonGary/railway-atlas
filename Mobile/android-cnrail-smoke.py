@@ -20,6 +20,7 @@ def find(text, scroll=False, timeout=35):
     attempts = 0
     while time.monotonic() < end:
         tree = ET.fromstring(device.dump_hierarchy())
+        parents = {child: parent for parent in tree.iter() for child in parent}
         if any(n.get("resource-id") == "android:id/alertTitle" and
                n.get("text") == "Pixel Launcher isn't responding" for n in tree.iter("node")):
             device(text="Close app").click()
@@ -30,10 +31,19 @@ def find(text, scroll=False, timeout=35):
             if any(text in value for value in values) and node.get("package") == APP:
                 numbers = list(map(int, re.findall(r"-?\d+", node.get("bounds", ""))))
                 if len(numbers) == 4 and numbers[2] > numbers[0] and numbers[3] > numbers[1]:
-                    return (numbers[0] + numbers[2]) // 2, (numbers[1] + numbers[3]) // 2
+                    x, y = (numbers[0] + numbers[2]) // 2, (numbers[1] + numbers[3]) // 2
+                    ancestor = parents.get(node)
+                    while ancestor is not None:
+                        if ancestor.get("scrollable") == "true":
+                            l,t,r,b = map(int, re.findall(r"-?\d+", ancestor.get("bounds")))
+                            if not l <= x < r or not t <= y < b:
+                                break
+                        ancestor = parents.get(ancestor)
+                    else:
+                        return x,y
         if scroll and attempts > 0:
-            w, h = device.window_size()
-            device.swipe(w * .46, h * .79, w * .46, h * .40, .28)
+            pane = device(scrollable=True, packageName=APP)
+            if pane.exists: pane.scroll.vert.forward(steps=25)
         attempts += 1
         time.sleep(.6)
     raise AssertionError(f"Missing Android control {text}: {device.dump_hierarchy()[:3500]}")
@@ -46,7 +56,8 @@ def tap(text, scroll=False):
 def open_viewer():
     shell("am", "force-stop", APP)
     shell("am", "start", "-W", "-n", APP + "/.AtlasActivity")
-    tap("面板")
+    if not device(text="关闭工作区", packageName=APP).exists(timeout=3):
+        tap("面板")
     tap("数据来源与区域地图", scroll=True)
     tap("全国铁路离线地图", scroll=True)
     find("2994 条线路或分段")
@@ -63,6 +74,8 @@ def small_region():
 
 
 def main():
+    shell("wm", "size", "720x2400")
+    shell("wm", "density", "240")
     open_viewer()
     small_region()
     tap("下载到本机")
