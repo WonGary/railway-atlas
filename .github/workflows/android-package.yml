@@ -5,10 +5,17 @@ on:
     branches: [codex/mobile-map-release]
     paths: ['Web/**', 'Mobile/Android/**', 'Mobile/VERSION', '.github/workflows/android-package.yml']
   workflow_dispatch:
+    inputs:
+      tested_apk_run:
+        description: Run the offline map on Android 15 using an existing signed APK from this repository
+        type: string
+        default: ''
 permissions:
   contents: read
+  actions: read
 jobs:
   apk:
+    if: ${{ !inputs.tested_apk_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 24
     steps:
@@ -62,3 +69,33 @@ jobs:
           path: Mobile/Android/app/build/outputs/apk/release/app-release-unsigned.apk
           compression-level: 0
           if-no-files-found: error
+  offline-map:
+    if: ${{ inputs.tested_apk_run != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-signed-test
+          run-id: ${{ inputs.tested_apk_run }}
+          github-token: ${{ github.token }}
+          path: apk
+      - name: Prepare emulator and UI driver
+        run: |
+          sudo chmod a+rw /dev/kvm
+          python3 -m pip install uiautomator2==3.2.10
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          script: |
+            adb install apk/app-release.apk
+            python3 Mobile/android-cnrail-smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-cnrail-ui
+          path: android-cnrail-receipts/
