@@ -96,9 +96,11 @@
   $("download").onclick=()=>{$("packs").showModal();updateProgress();loadExtras().catch(()=>{})};
   async function loadExtras(){
     const out=$("extraPacks");if(out.childElementCount)return;
-    const root=new URL("../../",api.base),m=await api.local("extras.json");
+    const root=api.base.hostname==="appassets.androidplatform.net"
+      ? new URL("https://wongary.github.io/railway-atlas/") : new URL("../../",api.base);
+    const m=await api.local("extras.json");
     for(const p of m.packages){const a=document.createElement("a");a.href=p.url||new URL(p.path,root);
-      a.textContent=`${p.title} · ${(p.bytes/1e6).toFixed(1)} MB`;if(!p.url)a.download=p.path.split("/").pop();
+      a.textContent=`${p.title} · ${(p.bytes/1e6).toFixed(1)} MB`;if(!p.url&&root.origin===location.origin)a.download=p.path.split("/").pop();
       else{a.target="_blank";a.rel="noopener"}out.append(a);}
   }
   function updateProgress(){if(!manifest)return;const k=$("region").value,items=Object.entries(manifest.cells).filter(([,e])=>k==="all"||e.region===k),have=items.filter(([key,e])=>installed.cells[key]===e.sha256).length;
@@ -109,6 +111,10 @@
     installed=await api.active(true);requestedKeys="";updateProgress();queue();
   }catch(e){$("progress").textContent=e.message+"。已安装的地区仍可用，再点下载可重试。"}finally{go.disabled=false}};
   new ResizeObserver(()=>queue()).observe(can);
+  if(api.base.hostname==="appassets.androidplatform.net"){
+    const publicPage=new URL("https://wongary.github.io/railway-atlas/station-directory/rail-offline/");
+    for(const a of document.querySelectorAll("#packs a[href]"))a.href=new URL(a.getAttribute("href"),publicPage);
+  }
   (async()=>{[catalog,manifest,pins]=await Promise.all([api.catalog(),api.local("packs.json"),api.local("pins.json")]);
     rowsByID=new Map(catalog.lines.map(r=>[r[0],r]));const raw=await api.local("coarse.json");coarse=raw.map(([id,p])=>{const [s,w,n,e]=rowsByID.get(id)[4];return [id,[...xy(n,w),...xy(s,e)],linePaths(p)]});
     try{installed=await api.active()}catch(e){msg("细轨存储不可用："+e.message)}

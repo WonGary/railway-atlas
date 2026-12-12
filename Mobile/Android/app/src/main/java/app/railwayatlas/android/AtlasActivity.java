@@ -143,8 +143,11 @@ public final class AtlasActivity extends Activity {
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
                 Uri url = req.getUrl();
-                if ("https".equals(url.getScheme()) && WebViewAssetLoader.DEFAULT_DOMAIN.equals(url.getHost())
-                        && "/atlas/index.html".equals(url.getPath())) return false;
+                boolean bundled = ORIGIN.equals(url.getScheme() + "://" + url.getEncodedAuthority());
+                String path = url.getEncodedPath();
+                if (bundled && ("/atlas/index.html".equals(path)
+                        || "/atlas/station-directory/rail-offline/index.html".equals(path))) return false;
+                if (bundled) return true;
                 if (req.isForMainFrame() && ("https".equals(url.getScheme()) || "http".equals(url.getScheme()))) {
                     try { startActivity(new Intent(Intent.ACTION_VIEW,url)); }
                     catch (ActivityNotFoundException e) { notice("手机上没有可打开链接的浏览器。"); }
