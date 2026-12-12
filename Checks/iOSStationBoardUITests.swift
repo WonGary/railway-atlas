@@ -11,13 +11,14 @@ final class StationBoardUITests: XCTestCase {
         func openPacks() {
             if !app.segmentedControls.buttons["缓存"].exists { tap(app.buttons["map-open-sidebar"], in: app) }
             tap(app.segmentedControls.buttons["缓存"], in: app)
-            let scroll = app.scrollViews.firstMatch
-            for _ in 0..<5 where !app.buttons["cnrail-region"].isHittable { scroll.swipeUp() }
+            let scroll = app.scrollViews.containing(.textField, identifier: "cnrail-search").firstMatch
+            for _ in 0..<7 where !app.buttons["cnrail-region"].isHittable { scroll.swipeUp() }
         }
         openPacks()
         tap(app.buttons["cnrail-region"], in: app)
         tap(app.buttons["青藏高原西南部"], in: app)
-        tap(app.buttons["cnrail-download"], in: app)
+        let packScroll = app.scrollViews.containing(.textField, identifier: "cnrail-search").firstMatch
+        tap(app.buttons["cnrail-download"], in: app, scrolling: packScroll)
         let saved = app.staticTexts.containing(NSPredicate(format:"label CONTAINS %@", "已保存 5/5")).firstMatch
         XCTAssertTrue(saved.waitForExistence(timeout: 80), app.debugDescription)
         app.terminate(); app.launch()
@@ -26,6 +27,7 @@ final class StationBoardUITests: XCTestCase {
         tap(app.buttons["青藏高原西南部"], in: app)
         XCTAssertTrue(saved.waitForExistence(timeout: 10), app.debugDescription)
         let field = app.textFields["cnrail-search"]
+        for _ in 0..<4 where !field.isHittable { packScroll.swipeDown() }
         tap(field, in: app)
         UIPasteboard.general.string = "甘其毛都"
         field.typeKey("v", modifierFlags: .command)
