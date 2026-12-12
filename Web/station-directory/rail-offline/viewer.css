@@ -1,0 +1,14 @@
+:root{color-scheme:light dark;font:15px system-ui,sans-serif;color:#25373e;background:#faf9f5;--bg:#faf9f5;--ink:#25373e;--edge:#aab6b3;--accent:#006a74;--rail:#718583;--mat:#edf0e9}
+@media(prefers-color-scheme:dark){:root{background:#182124;color:#e5edef;--bg:#182124;--ink:#e5edef;--edge:#617575;--accent:#6dd2ce;--rail:#7b9492;--mat:#222f31}}
+*{box-sizing:border-box}body{margin:0}main{height:100vh;height:100dvh;display:flex;flex-direction:column;position:relative}
+header,.search,#info,dialog form{display:flex;align-items:center;gap:.65rem;padding:.5rem .8rem}header{border-bottom:1px solid var(--edge)}
+header strong{font-size:1.05rem}#edition,#note,#progress,#status,dialog p{font-size:.85rem}header button,.search input{margin-left:auto}
+input,select,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--edge);border-radius:.45rem;padding:.4rem .6rem}
+button,summary{cursor:pointer}button:disabled{opacity:.55} .search input{flex:1;min-width:3rem}.map{position:relative;flex:1;min-height:100px;background:var(--mat);overflow:hidden}
+canvas{display:block;height:100%;width:100%;touch-action:none}.zoom{position:absolute;right:10px;top:10px;display:grid;gap:3px}.zoom button{font-size:1.1rem}
+#credit{position:absolute;bottom:0;right:0;padding:2px 5px;font-size:10px;background:var(--bg)}a{color:var(--accent)}
+#results{position:absolute;z-index:2;top:5.8rem;left:.7rem;right:.7rem;max-height:45vh;overflow:auto;background:var(--bg);padding:.35rem;border:1px solid var(--edge);border-radius:.5rem}
+#results button,#stops button{margin:.15rem}#info{align-items:baseline;flex-wrap:wrap;max-height:35vh;overflow:auto}#info details{flex-basis:100%}
+#status{margin:0;padding:0 .8rem;color:var(--accent)}dialog{color:var(--ink);background:var(--bg);border:1px solid var(--edge);border-radius:.75rem;max-width:min(420px,95vw)}dialog::backdrop{background:#1225}dialog form{padding:0;justify-content:space-between}h2{font-size:1.1rem}
+#baseStatus{margin:0;padding:0 .8rem;font-size:.75rem}#extraPacks a{display:block;margin:.45rem 0}
+@media(max-width:520px){#edition{font-size:.7rem}.search label{position:absolute;clip:rect(0,0,0,0)}header,.search,#info{padding:.4rem .55rem}.search{gap:.4rem}}

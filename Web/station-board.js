@@ -24,6 +24,7 @@ const StationMapBoard = (() => {
     marker.addTo(group);
   }
   function setup(map) {
+    if(globalThis.CNRailMapBridge)void CNRailMapBridge.prime(positions(),StationPanel.national.stations).then(()=>{refresh();if($("stationSearch")?.value)renderDirectory()}).catch(()=>{});
     points=L.layerGroup().addTo(map); overlay=L.layerGroup().addTo(map);
     map.on("moveend zoomend",refresh);
     refresh();
@@ -45,6 +46,7 @@ const StationMapBoard = (() => {
       locate:(rows,title,names,fit)=>LineFocus.directory(title,rows,names,fit),
       endLine:LineFocus.endDirectory,trainAction:openStationTrain});
     const share=document.createElement("button");
+    if(globalThis.CNRailMapBridge)void CNRailMapBridge.reverse(root,name,positions().get(name)).catch(()=>{});
     share.type="button";share.className="text-button";share.textContent="复制本站链接";
     share.onclick=()=>JourneyKeepsakes.copyPlace("station",name);
     root.append(share);

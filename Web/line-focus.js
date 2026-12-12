@@ -163,6 +163,8 @@ const LineFocus = (() => {
   }
   async function addDirectoryTrack(selection,name) {
     try {
+      if(!JourneyKeepsakes.publicLine(name) && globalThis.CNRailMapBridge &&
+         await CNRailMapBridge.fill(selection,name,()=>selection===current,paint,fitSelection))return;
       const [index,physical]=await Promise.all([read("index.json"),read("physical-lines.json").catch(()=>({}))]);
       if (selection!==current) return;
       const title=physical[name]?.title || name;
@@ -305,6 +307,11 @@ const LineFocus = (() => {
     }
   }
   function endDirectory(title) { if(current?.directory && (!title || title===current.title)) clear(); }
-  return {setup,clear,set,station,metro,closestPart,directory,endDirectory,addTracks,addTile,fitFullLine,fitSelection,
+  async function offline(id){
+    const r=await RailOffline.resolve(id);if(!r)return;
+    const s=set(r[1],[],[],{directory:true,fittedLine:true,note:"正在读取离线轨迹…"});
+    if(s)await CNRailMapBridge.fill(s,id,()=>current===s,paint,fitSelection);
+  }
+  return {setup,clear,set,station,metro,closestPart,directory,offline,endDirectory,addTracks,addTile,fitFullLine,fitSelection,
     get active(){return current;},refresh:()=>{if (current) paint();}};
 })();

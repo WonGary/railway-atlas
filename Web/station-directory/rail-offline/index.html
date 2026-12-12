@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark"><title>全国铁路离线地图 · 铁道漫游</title>
+<link rel="stylesheet" href="viewer.css">
+<main>
+ <header><strong>全国铁路离线地图</strong><span id="edition"></span><button id="download">下载细轨</button></header>
+ <section class="search"><label for="q">查线路或车站</label><input id="q" type="search" placeholder="输入甘泉线、甘其毛都等" autocomplete="off"><button id="country">全国</button></section>
+ <div id="results" role="list" aria-label="搜索结果" hidden></div>
+ <div class="map"><canvas id="map" tabindex="0" aria-label="全国铁路离线地图，可拖动或用方向键移动，用加减号缩放"></canvas>
+ <div class="zoom"><button id="plus" aria-label="放大">＋</button><button id="minus" aria-label="缩小">−</button></div>
+ <div id="credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a></div></div>
+ <section id="info"><strong id="title">全国简图</strong><span id="note">正在读取随包数据…</span><details id="stopBox" hidden><summary id="stopTitle">沿线站所</summary><div id="stops"></div></details></section>
+ <dialog id="packs"><form method="dialog"><h2>下载细轨</h2><button aria-label="关闭">关闭</button></form>
+  <p>简图和已有站表随包提供。放大后要看股道和道岔，可保存全国或一个地区。地区按地图网格划分，边界不等同于省界。</p>
+  <label for="region">范围</label><select id="region"></select><button id="go">下载到本机</button>
+  <p id="progress" role="status"></p><details><summary>另行下载：地铁、站台和历史车次</summary>
+  <div id="extraPacks"></div><p>地铁包是简图；站区包只覆盖有轮廓记录的地区。历史车次按日期取上游快照，可在主地图「按日期查车次」中打开。</p></details>
+  <p><a href="README.md">来源、覆盖和许可</a> · <a href="extras.json">独立分包清单</a></p></dialog>
+ <p id="baseStatus" role="status"></p>
+ <p id="status" role="status" aria-live="polite"></p>
+</main><script src="pack.js"></script><script src="viewer.js"></script></html>

@@ -491,6 +491,7 @@
           </label>
           <label class="file-button">打开自己的 .railmap 文件<input id="regionFile" type="file" accept=".railmap,.json"></label>
           <p id="regionStatus" class="panel-note" role="status"></p>
+          <p><a class="file-button" href="./station-directory/rail-offline/index.html">全国铁路离线地图 · 下载全国或分区细轨</a></p>
           <label class="file-button">导入原生 .railcache 瓦片库<input id="railCacheFile" type="file" accept=".railcache"></label>
           <p id="cacheStatus" class="panel-note" role="status">只读取你选择的文件，瓦片副本占用本机浏览器空间。</p>
           <button type="button" id="goToBasemap" class="text-button" hidden>调整底图与站点</button>
@@ -779,6 +780,8 @@
   <script src="./station-layout-layer.js"></script>
   <script src="./world-rail.js"></script>
   <script src="./metro-handoff.js"></script>
+  <script src="./station-directory/rail-offline/pack.js"></script>
+  <script src="./station-directory/rail-offline/map-bridge.js"></script>
   <script src="./packed-rail.js"></script>
   <script src="./rail-layers.js"></script>
   <link rel="stylesheet" href="./station-directory/panel.css">

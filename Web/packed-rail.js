@@ -37,7 +37,9 @@ const PackedRail = (() => {
     if (!file) return null;
     const span = index.extent/scale, left = (x%scale)*span, top = (y%scale)*span;
     const pad = span/64;
-    const rows = (await cell(file)).filter(r => r[7]>=left-pad && r[5]<=left+span+pad && r[8]>=top-pad && r[6]<=top+span+pad);
+    const key=`${Math.floor(x/scale)}/${Math.floor(y/scale)}`;
+    const offline=await globalThis.RailOffline?.cell(key).catch(()=>null);
+    const rows = (offline ?? await cell(file)).filter(r => r[7]>=left-pad && r[5]<=left+span+pad && r[8]>=top-pad && r[6]<=top+span+pad);
     if (!rows.length) return null;
     return {layers:{atlas_rail_detail:{length:rows.length, feature(i) {
       const row = rows[i], [id,name,maxspeed,usage,service] = row;

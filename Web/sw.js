@@ -1,10 +1,12 @@
 const VERSION = "0.9.0";
-const SHELL = `railway-atlas-web-${VERSION}-20-r23-cards`;
+if(typeof importScripts==="function")importScripts("station-directory/rail-offline/version.js");
+const SHELL = `railway-atlas-web-${VERSION}-20-r23-cnrail-${self.railOfflineEdition}-2`;
 // Retain immutable track, station and timetable chunks. City projections are versioned below.
 const DETAILS = "railway-atlas-detail-0.7.0";
 const base = self.registration.scope;
 const address = path => new URL(path, base).href;
 const coreFiles = [
+  ...["index.html","viewer.css","viewer.js","README.md","pack.js","map-bridge.js","catalog.json","packs.json","coarse.json","pins.json","extras.json","version.js",...Array.from({length:16},(_,i)=>`shape-${String(i).padStart(2,"0")}.json`)].map(n=>"station-directory/rail-offline/"+n),
   "index.html","styles.css","ticket-typography.css","app.js","library.js","vendor/leaflet.js","vendor/leaflet.css","vendor/vector.js",
   "fonts/AtlasTicketSong.woff2","fonts/AtlasTicketHei.woff2",
   "fonts/RailSpecimenTrain-Regular.ttf","fonts/RailSpecimenBody-Regular.ttf","fonts/RailSpecimenFare-Regular.ttf","data/specimen-editor.js",
