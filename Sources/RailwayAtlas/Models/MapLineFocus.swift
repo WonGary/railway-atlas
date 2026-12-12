@@ -66,6 +66,7 @@ struct MapLineFocus {
     var inspectionLayers: [InspectionLayer] = []
     var inspectionDirectory: InspectionLine?
     var inspectionSummary: String?
+    var offlineDrawing: ChinaRailOffline.Drawing?
 
     func includes(_ line: RailLine) -> Bool {
         if line.id == featureID { return true }
@@ -76,6 +77,11 @@ struct MapLineFocus {
     }
 
     func includes(_ station: RailStation) -> Bool {
+        if let drawing = offlineDrawing {
+            return (drawing.stops + drawing.connections).contains {
+                $0.name == station.name && RailTrackJourney.metres($0.point, station.coordinate) < 350
+            }
+        }
         if directionID != nil { return directionStops.contains(station.id) || directionStops.contains(station.tags["atlas:osm"] ?? "") }
         if let relationID { return station.routes?.contains { $0.id == relationID } == true }
         if let stationID { return station.id == stationID }

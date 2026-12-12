@@ -472,6 +472,8 @@ struct DataControls: View {
             Text("在线浏览时自动保存铁路矢量数据。缓存模式完全不发起地图网络请求；Apple 街道底图不包含在铁路缓存中。")
                 .atlasFont(.caption).foregroundStyle(.secondary)
             Divider()
+            ChinaRailOfflineControls(map: store)
+            Divider()
             SectionCaption(title: "全国地铁概览", detail: "本地可用")
             Toggle("显示全国城市轨道概览", isOn: $store.showsNationalMetroOverview)
                 .toggleStyle(.switch).atlasControlSize(.small)

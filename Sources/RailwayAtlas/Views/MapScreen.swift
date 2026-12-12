@@ -142,7 +142,9 @@ struct MapScreen: View {
                                             .buttonStyle(.plain).accessibilityLabel("收起全线站序卡")
                                     }
                                     #if !os(macOS)
-                                    if let line = focus.inspectionDirectory {
+                                    if let drawing = focus.offlineDrawing {
+                                        ChinaRailOfflineStops(drawing: drawing, map: store)
+                                    } else if let line = focus.inspectionDirectory {
                                         InspectionStationSequence(line: line, map: store).id(focus.revision)
                                     }
                                     if let note = focus.inspectionSummary {

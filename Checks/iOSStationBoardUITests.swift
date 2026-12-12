@@ -3,6 +3,41 @@ import UIKit
 
 final class StationBoardUITests: XCTestCase {
     @MainActor
+    func testNationalOfflineRailway() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        func openPacks() {
+            if !app.segmentedControls.buttons["缓存"].exists { tap(app.buttons["map-open-sidebar"], in: app) }
+            tap(app.segmentedControls.buttons["缓存"], in: app)
+            let scroll = app.scrollViews.firstMatch
+            for _ in 0..<5 where !app.buttons["cnrail-region"].isHittable { scroll.swipeUp() }
+        }
+        openPacks()
+        tap(app.buttons["cnrail-region"], in: app)
+        tap(app.buttons["青藏高原西南部"], in: app)
+        tap(app.buttons["cnrail-download"], in: app)
+        let saved = app.staticTexts.containing(NSPredicate(format:"label CONTAINS %@", "已保存 5/5")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 80), app.debugDescription)
+        app.terminate(); app.launch()
+        openPacks()
+        tap(app.buttons["cnrail-region"], in: app)
+        tap(app.buttons["青藏高原西南部"], in: app)
+        XCTAssertTrue(saved.waitForExistence(timeout: 10), app.debugDescription)
+        let field = app.textFields["cnrail-search"]
+        tap(field, in: app)
+        UIPasteboard.general.string = "甘其毛都"
+        field.typeKey("v", modifierFlags: .command)
+        if app.buttons["允许粘贴"].waitForExistence(timeout: 2) { app.buttons["允许粘贴"].tap() }
+        tap(app.buttons["cnrail-member-甘泉线"], in: app)
+        XCTAssertTrue(app.staticTexts["甘泉线"].waitForExistence(timeout: 5), app.debugDescription)
+        let stops = app.buttons.containing(NSPredicate(format:"label CONTAINS %@", "沿线站序")).firstMatch
+        XCTAssertTrue(stops.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(stops.label.contains("19"), stops.label)
+    }
+
+    @MainActor
     func testBeijingViewportFollowsPinchAndPan() async throws {
         try await exerciseBeijingViewport(withBundledOverview: false)
     }

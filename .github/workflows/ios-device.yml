@@ -18,6 +18,10 @@ on:
         description: Retest game-to-map handoff on the installed simulator app
         type: boolean
         default: false
+      cnrail_only:
+        description: Test the bundled railway map and regional download
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -64,6 +68,7 @@ jobs:
           diff -qr "$app/station-directory/paths" Web/station-directory/paths
           cmp "$app/station-directory/section-router.js" Web/station-directory/section-router.js
           diff -qr "$app/station-directory/sections" Web/station-directory/sections
+          diff -qr "$app/station-directory/rail-offline" Web/station-directory/rail-offline
           codesign --verify --deep --strict "$app"
           find "$app" -name 'metro-snapshot-beijing.json' | grep -q .
           mkdir -p out
@@ -107,6 +112,13 @@ jobs:
           wait "$boot"
           app="$RUNNER_TEMP/atlas-sim-build/Build/Products/Release-iphonesimulator/RailwayAtlas-iOS.app"
           xcrun simctl install "$device" "$app"
+          if [[ "${{ inputs.cnrail_only }}" == "true" ]]; then
+            xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS \
+              -configuration Release -destination "id=$device" -parallel-testing-enabled NO \
+              -derivedDataPath "$RUNNER_TEMP/atlas-sim-build" -resultBundlePath "$RUNNER_TEMP/station-board.xcresult" \
+              ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests/StationBoardUITests/testNationalOfflineRailway test
+            exit 0
+          fi
           if [[ "${{ inputs.games_only }}" == "true" ]]; then
             export ATLAS_SIM_EVIDENCE="$RUNNER_TEMP/atlas-sim-receipts"
             node Checks/check-rail-games-installed.cjs ios "$device" games

@@ -22,6 +22,97 @@ final class RailwayMapStore: ObservableObject {
     }()
     @Published var stationBoardPins: [RailStation] = [] { didSet { visibleNeedsRebuild = true } }
     @Published private(set) var lineFocus: MapLineFocus?
+    @Published private(set) var cnInstalled = ChinaRailPackStore.Installed()
+    @Published private(set) var cnPackStatus = ""
+    @Published private(set) var cnDownloading = false
+    private var nationalOverview: [RailLine] = []
+    private var nationalDetail: [RailLine] = []
+    private var offlineLines: [RailLine]?
+    private var nationalTracksTask: Task<Void, Never>?
+    private var nationalWindow: MapBounds?
+    private var nationalLevel = -1
+    private var nationalStarted = false
+
+    private func prepareOfflinePacks() async {
+        guard !nationalStarted else { return }
+        nationalStarted = true
+        cnInstalled = await ChinaRailPackStore.shared.installed()
+        nationalOverview = await Task.detached(priority: .utility) { ChinaRailOffline.coarseLines() }.value
+        if mapMode == .offline { updateOfflineLines(); rebuildIndex(); rebuildVisible() }
+    }
+
+    private func updateOfflineLines() {
+        guard !nationalOverview.isEmpty || !nationalDetail.isEmpty else { offlineLines = nil; return }
+        let ids = Set(nationalDetail.map(\.id))
+        offlineLines = nationalOverview + (dataset?.lines ?? []).filter { !ids.contains($0.id) } + nationalDetail
+    }
+
+    func refreshOfflineTracks(force: Bool = false) {
+        guard mapMode == .offline else { return }
+        let zoom = displayZoom, level = zoom < 9 ? 0 : zoom < 12 ? 1 : 2
+        let bounds = MapBounds(region: region)
+        if !force, nationalLevel == level, let old = nationalWindow, old.contains(bounds) { return }
+        nationalTracksTask?.cancel()
+        let buffer = bounds.expanded(by: 0.35)
+        nationalWindow = buffer; nationalLevel = level
+        guard level > 0, !cnInstalled.cells.isEmpty else {
+            if !nationalDetail.isEmpty { nationalDetail = []; updateOfflineLines(); rebuildIndex(); rebuildVisible() }
+            return
+        }
+        let installed = cnInstalled
+        nationalTracksTask = Task {
+            do {
+                let lines = try await ChinaRailPackStore.shared.visible(buffer, installed: installed, zoom: zoom)
+                try Task.checkCancellation()
+                guard mapMode == .offline else { return }
+                nationalDetail = lines; updateOfflineLines(); rebuildIndex(); rebuildVisible()
+            } catch {
+                if !Task.isCancelled { cnPackStatus = error.localizedDescription; nationalWindow = nil }
+            }
+        }
+    }
+
+    func installOfflineRegion(_ scope: String) async {
+        guard !cnDownloading, let manifest = ChinaRailOffline.manifest else { return }
+        cnDownloading = true; cnPackStatus = "正在读取细轨…"
+        defer { cnDownloading = false }
+        do {
+            try await ChinaRailPackStore.shared.install(scope, manifest: manifest) { [weak self] bytes, total in
+                await self?.showOfflineProgress(bytes, total)
+            }
+            cnInstalled = await ChinaRailPackStore.shared.installed()
+            cnPackStatus = "已保存，可在本地地图放大查看。"
+            refreshOfflineTracks(force: true)
+        } catch { cnPackStatus = error.localizedDescription + "。原有地图仍可使用。" }
+    }
+
+    private func showOfflineProgress(_ bytes: Int, _ total: Int) {
+        cnPackStatus = String(format: "已校验 %.1f / %.1f MB", Double(bytes)/1e6, Double(total)/1e6)
+    }
+
+    @discardableResult private func showOfflineLine(_ row: ChinaRailOffline.Line, featureID: String? = nil) -> Bool {
+        guard let drawing = try? ChinaRailOffline.drawing(row) else { return false }
+        let paths = drawing.parts.compactMap { try? NationalJourneyPaths.decode($0, densify: false) }
+        guard !paths.isEmpty else { return false }
+        let pins = (drawing.stops + drawing.connections).map(\.pin)
+        stationBoardPins = pins
+        lineFocus = MapLineFocus(title: row.name, featureID: featureID, trackName: row.name,
+                                 stopNames: Set(pins.map(\.name)), paths: paths, directory: true, offlineDrawing: drawing)
+        fitLine(paths.flatMap { $0 } + pins.map(\.coordinate))
+        labelRevision += 1; rebuildVisible()
+        return true
+    }
+
+    func focusOffline(_ row: ChinaRailOffline.Line) {
+        selection = nil; clearLineFocus()
+        if !showOfflineLine(row) { cnPackStatus = "无法读取这条线路的离线轨迹。" }
+    }
+
+    func openNationalOfflineMap() {
+        if mapMode != .offline { changeMode(.offline) }
+        if lineFocus == nil { region = MapBounds.china.region; cameraRevision += 1 }
+        rebuildVisible()
+    }
     private var lineFitViewport: LineFitViewport?
     private var fittedLine: (bounds: MKMapRect, camera: Int)?
 
@@ -256,6 +347,7 @@ final class RailwayMapStore: ObservableObject {
     private var prepared = PreparedMapData(lines: [], stations: [])
     private var focusedIndices: (UUID, [Int])?
     func focusedLines(_ focus: MapLineFocus) -> [RailLine] {
+        if focus.offlineDrawing != nil { return [] }
         guard focus.featureID != nil || focus.routeKey != nil || focus.trackName != nil else { return [] }
         let lines = activeLines
         if focusedIndices?.0 != focus.revision {
@@ -518,6 +610,9 @@ final class RailwayMapStore: ObservableObject {
             if let item = selection, item.id != oldValue?.id { passportActivity.browse(item) }
             if let item = selection, let line = line(withID: item.id) {
                 clearLineFocus()
+                if !line.isUrbanTransit,
+                   let row = ChinaRailOffline.resolve(line.tags["atlas:offlineID"] ?? line.name, near: item.coordinate),
+                   showOfflineLine(row, featureID: line.id) { return }
                 let routes = line.routes ?? []
                 if line.isUrbanTransit, let route = routes.first, routes.allSatisfy({ $0.id == route.id }) {
                     focusRelation(route, near: item.coordinate, selectedLine: line)
@@ -752,6 +847,7 @@ final class RailwayMapStore: ObservableObject {
     }
 
     func start() async {
+        Task { await prepareOfflinePacks() }
         #if os(iOS)
         let args = CommandLine.arguments
         if args.contains(PassportFootprintValidation.flag), let i = args.firstIndex(of: "--ui-smoke"), args.indices.contains(i + 1) {
@@ -832,13 +928,14 @@ final class RailwayMapStore: ObservableObject {
 
     private func install(_ value: RailwayDataset) {
         dataset = value
+        updateOfflineLines()
         selection = nil
         rebuildIndex()
         rebuildVisible()
         if mapMode == .offline { fitDataset() }
     }
 
-    var activeLines: [RailLine] { mapMode == .offline ? dataset?.lines ?? [] : onlineLines }
+    var activeLines: [RailLine] { mapMode == .offline ? offlineLines ?? dataset?.lines ?? [] : onlineLines }
     var activeStations: [RailStation] { mapMode == .offline ? dataset?.stations ?? [] : onlineStations }
     var activeName: String { mapMode == .offline ? dataset?.name ?? "本地地图包" : "铁路地图" }
     var assistantRoutes: [AssistantRouteChoice] { prepared.assistantRoutes }
@@ -849,6 +946,7 @@ final class RailwayMapStore: ObservableObject {
     }
 
     func station(withID id: String) -> RailStation? {
+        if id.hasPrefix("cn-node:"), let entry = ChinaRailOffline.atID[id] { return entry.stop.pin }
         if let pin=stationBoardPins.first(where:{ $0.id==id }) { return pin }
         guard let index = prepared.stationByID[id], activeStations.indices.contains(index) else { return nil }
         return activeStations[index]
@@ -921,6 +1019,7 @@ final class RailwayMapStore: ObservableObject {
 
     func rebuildVisible(in transientBounds: MapBounds? = nil) {
         guard !applyingConfiguration else { return }
+        if mapMode == .offline && transientBounds == nil { refreshOfflineTracks() }
         if mapMode == .offline && transientBounds == nil { scheduleWorldStationTiles() }
         let view = transientBounds ?? viewportBounds
         let state = VisibilityState(level: Int(displayZoom), categories: categories, networks: networks,
@@ -1037,7 +1136,12 @@ final class RailwayMapStore: ObservableObject {
         let query = RailwaySearch.normalized(searchText.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !query.isEmpty else { return [] }
         prepareSearchIndex()
-        return indexedSearch.lazy.filter { $0.1.contains(query) }.prefix(24).map(\.0)
+        let raw = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bare = raw.hasSuffix("站") ? String(raw.dropLast()) : raw
+        let pins = (ChinaRailOffline.atName[raw] ?? ChinaRailOffline.atName[bare] ?? []).map { Self.item($0.stop.pin) }
+        let found = indexedSearch.lazy.filter { $0.1.contains(query) }.prefix(24).map(\.0)
+        let others = found.filter { item in !pins.contains { item.isStation && $0.name == item.name && RailTrackJourney.metres($0.coordinate, item.coordinate) < 120 } }
+        return Array((pins + others).prefix(24))
     }
 
     var highlights: [RailwaySelection] {
@@ -1103,6 +1207,8 @@ final class RailwayMapStore: ObservableObject {
         onlineLoading = false
         lastTileKeys = []
         mapMode = mode
+        nationalTracksTask?.cancel(); nationalWindow = nil
+        if mode == .offline { updateOfflineLines() }
         if mode != .apple {
             nationalMetroWork?.cancel()
             nationalMetroWork = nil

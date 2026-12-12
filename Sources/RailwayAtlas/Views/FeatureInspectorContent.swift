@@ -230,6 +230,15 @@ struct FeatureInspectorContent: View {
             FeatureInspectorText(value: model.interchange != nil ? "换乘关联线路" : model.featureColor != nil ? "要素标注色" :
                                     (model.isStation ? "关联线路" : "所属线路"), font: .caption2)
                 .foregroundStyle(.secondary)
+            if model.isStation {
+                ForEach(ChinaRailOffline.members(item.name, at: item.coordinate)) { row in
+                    Button("所属铁路 · " + row.name) { store.focusOffline(row) }
+                }
+            }
+            if !model.isStation, let focus = store.lineFocus, focus.featureID == item.id,
+               let drawing = focus.offlineDrawing {
+                ChinaRailOfflineStops(drawing: drawing, map: store, expanded: true)
+            }
             if let id = model.item.osmReference, model.isStation,
                let directions = store.directions.byStop[id] {
                 ForEach(directions.filter { d in

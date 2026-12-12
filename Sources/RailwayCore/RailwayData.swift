@@ -50,6 +50,9 @@ public struct RailLine: Codable, Identifiable, Sendable {
     public var coordinates: [Coordinate]
     public var tags: [String: String]
     public var routes: [RailRoute]?
+    public init(id: String, name: String, coordinates: [Coordinate], tags: [String:String], routes: [RailRoute]? = nil) {
+        self.id = id; self.name = name; self.coordinates = coordinates; self.tags = tags; self.routes = routes
+    }
     public var category: RailCategory {
         .classify(tags, hasUrbanRoute: (routes ?? []).contains { RailCategory.urbanTypes.contains($0.tags["route"] ?? "") })
     }
