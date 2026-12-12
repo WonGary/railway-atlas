@@ -56,11 +56,9 @@ def open_viewer():
 
 def small_region():
     tap("下载细轨")
-    selector = device(className="android.widget.Spinner")
-    if selector.exists(timeout=2):
-        selector.click()
-    else:
-        tap("全国")
+    selector = device(text="范围", clickable=True, packageName=APP)
+    assert selector.exists(timeout=8)
+    selector.click()
     tap("青藏高原西南部")
 
 
