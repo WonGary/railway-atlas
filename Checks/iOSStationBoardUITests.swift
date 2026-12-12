@@ -32,7 +32,10 @@ final class StationBoardUITests: XCTestCase {
         UIPasteboard.general.string = "甘其毛都"
         field.typeKey("v", modifierFlags: .command)
         if app.buttons["允许粘贴"].waitForExistence(timeout: 2) { app.buttons["允许粘贴"].tap() }
-        tap(app.buttons["cnrail-member-甘泉线"], in: app)
+        let member = app.buttons["cnrail-member-甘泉线"]
+        XCTAssertTrue(member.waitForExistence(timeout: 8), app.debugDescription)
+        field.typeText("\n")
+        tap(member, in: app, scrolling: packScroll)
         XCTAssertTrue(app.staticTexts["甘泉线"].waitForExistence(timeout: 5), app.debugDescription)
         let stops = app.buttons.containing(NSPredicate(format:"label CONTAINS %@", "沿线站序")).firstMatch
         XCTAssertTrue(stops.waitForExistence(timeout: 5), app.debugDescription)
