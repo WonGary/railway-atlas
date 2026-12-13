@@ -15,7 +15,7 @@ assert con.execute("PRAGMA integrity_check").fetchall()==[("ok",)]
 assert not con.execute("PRAGMA foreign_key_check").fetchall()
 assert {r[0] for r in con.execute("SELECT name FROM sqlite_schema WHERE type='table'")}=={"edition","service","service_day","stop"}
 assert not con.execute("SELECT 1 FROM service JOIN edition ON edition.id=service.edition_id WHERE edition.mode='link' LIMIT 1").fetchall()
-assert not con.execute("SELECT 1 FROM service_day JOIN edition ON edition.id=service_day.edition_id WHERE edition.mode!='upstream-feed' LIMIT 1").fetchall()
+assert not con.execute("SELECT 1 FROM service_day JOIN edition ON edition.id=service_day.edition_id WHERE edition.mode NOT IN ('upstream-feed','dated-workbook') LIMIT 1").fetchall()
 
 def stored(code,day):
     return con.execute("""SELECT s.variant,p.station,p.arrival_min,p.departure_min FROM service s
@@ -29,6 +29,13 @@ assert stored("T97","2010-11-29")[-1][2]==24*60+12*60+56
 assert not names("G337","2010-11-29")
 g=stored("G337","2026-11-24")
 assert (g[0][1],g[0][3],g[-1][1],g[-1][2])==("北京西",16*60+55,"南昌西",22*60+53)
+if (root/"metroman-import.json").is_file():
+    # Independently read from the 2016 workbook's timetable sheet, not from its projection.
+    x=stored("G1","2016-03-10")
+    assert [(r[1],r[2],r[3]) for r in x]==[("北京南",None,540),("南京南",759,761),("上海虹桥",828,None)]
+    assert not stored("G1","2016-02-08") and stored("G1","2016-02-10")
+    assert names("D1","2016-03-10")==["北京","唐山北","北戴河","沈阳"] and not stored("D1","2016-03-11")
+    assert not con.execute("SELECT 1 FROM service WHERE code='D1' AND edition_id='metroman-20160310' AND calendar_id IS NOT NULL").fetchone()
 ids={e["id"] for e in read("editions.json")}; assert ids=={r[0] for r in con.execute("SELECT id FROM edition")}
 browser_days=read("calendars.json"); seen=set()
 for i in range(32):

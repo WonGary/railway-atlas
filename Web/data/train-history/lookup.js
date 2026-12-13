@@ -22,9 +22,10 @@ async function search(){
     const other=rows.filter(([id,,asof,cal])=>!cal&&(asof||byId.get(id).day).startsWith(day.slice(0,4))&&(asof||byId.get(id).day)!==day);
     state.textContent=found.length?`找到 ${found.length} 份对应记录。`:"离线库没有这一天的该车次记录。";
     function card([id,variant,asof,cal,stops],exact){
-      const e=byId.get(id),n=node("article"),mode=cal?"GTFS 排图":"文献时刻";
+      const e=byId.get(id),n=node("article"),book=e.mode==="dated-workbook",mode=cal?(book?"原表列日排图":"GTFS 排图"):(book?"动车组快照":"文献时刻");
       n.append(node("h2",`${train}　${stops[0][0]} → ${stops.at(-1)[0]}`));
-      n.append(node("p",(cal?`${mode} · 始发日 ${day} · ${stops.length} 个站次`:`${mode} · ${asof?"原表标注":"文献修订"} ${asof||e.day} · ${exact?"仅供对照，未证实开行":"不是所选日期的记录"}`)));
+      n.append(node("p",(cal?`${mode} · 始发日 ${day} · ${stops.length} 个站次`:`${mode} · ${book?"采集日":asof?"原表标注":"文献修订"} ${asof||e.day} · ${exact?"仅供对照，未证实开行":"不是所选日期的记录"}`)));
+      if(book&&!cal)n.append(node("p","原表标为 ALL，未给出有效期。只按采集日展示。"));
       const d=node("details");d.open=exact;d.append(node("summary",`停站与到发时刻（${stops.length}）`));
       const t=node("table"),tr=node("tr");for(const x of ["序","车站","到","发"])tr.append(node("th",x));t.append(tr);
       stops.forEach(([s,a,b],i)=>{const r=node("tr");for(const v of [i+1,s,clock(a),clock(b)])r.append(node("td",v));t.append(r)});

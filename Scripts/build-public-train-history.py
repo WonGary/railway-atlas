@@ -12,6 +12,7 @@ import json
 import re
 import sqlite3
 import zipfile
+from collections import Counter
 from pathlib import Path
 
 
@@ -35,6 +36,12 @@ CODE = re.compile(r"[A-Z]{0,3}\d{1,6}[A-Z]?")
 WIKI = "https://zh.wikipedia.org/w/index.php?oldid="
 RR = "https://api.raillog.top/api/train-timetables/versions"
 SPLIT = re.compile(r"(?m)^==\s*[时時]刻表\s*==\s*$")
+METRO_ID = "metroman-20160310"
+METRO_ORIGIN = "https://github.com/metromancn/Parse12306/blob/6fc9f94512b80238bb862b6825e15470bf83e40b/"
+METRO_EDITION = dict(id=METRO_ID, day="2016-03-10", provider="吴秋平 / MetroMan",
+    mode="dated-workbook", url=METRO_ORIGIN+"output/全国高速列车时刻表_20160310.xlsx",
+    rights="MIT", title="2016 年全国高速列车时刻表（高铁、动车、城际）",
+    sha256="ee931e4296a33a8f1154dbccac9e0e427f216db5559e547dcad2fe3d60903364", bytes=3085085)
 
 
 def train_table(raw):
@@ -221,9 +228,84 @@ def gtfs(con, zip_path, item):
         if len(trips)<500:
             raise ValueError("not a national passenger feed; check number field")
 
+def metroman(con, path):
+    """Read the published workbook only. ALL is an undated snapshot; no fabricated calendar."""
+    import openpyxl
+    from openpyxl.utils.datetime import from_excel
+    item=METRO_EDITION
+    if path.stat().st_size!=item["bytes"] or sha(path)!=item["sha256"]:
+        raise ValueError("unexpected MetroMan source bytes")
+    w=openpyxl.load_workbook(path,read_only=True,data_only=True)
+    try:
+        date=w["简介"]["B6"].value
+        if not isinstance(date,(dt.date,dt.datetime)): date=from_excel(date,w.epoch)
+        assert date.strftime("%Y-%m-%d")==item["day"]
+        rows=iter(w["时刻表"].values)
+        assert tuple(next(rows))==("车次","起点","终点","出发时间","到达时间","类别","服务","站序","站名","到站时间","出发时间","停留时间","是否开通","运行日期","其他")
+        days_seen=set(); skipped=Counter(); counts=Counter()
+        def minute(t):
+            if t is None or t=="----":return None
+            if not isinstance(t,dt.time) or t.second or t.microsecond:raise ValueError("unsupported time cell")
+            return 60*t.hour+t.minute
+        def save(raw,row_number):
+            if not raw:return
+            counts["inputVariants"]+=1
+            a=raw[0]
+            codes=a[0].split("/")
+            if not all(CODE.fullmatch(c) for c in codes):skipped["unrecognised train identifier"]+=1;return
+            if any(s[12] is not True for s in raw):
+                skipped["contains station marked not open"]+=1;return
+            if a[1]!=a[8] or a[2]!=raw[-1][8]:
+                skipped["endpoints disagree with header"]+=1;return
+            seq=[r[7] for r in raw]
+            if len(raw)<2 or seq[0]!=1 or any(not isinstance(v,int) for v in seq) or any(y<=x for x,y in zip(seq,seq[1:])):
+                skipped["ambiguous station order"]+=1;return
+            calls=[]; prev=-1;offset=0
+            if minute(a[3])!=minute(a[10]) or minute(a[4])!=minute(raw[-1][9]):
+                skipped["terminal time disagrees with header"]+=1;return
+            for i,r in enumerate(raw):
+                pair=[None if i==0 else minute(r[9]),None if i==len(raw)-1 else minute(r[10])]
+                if pair==[None,None] or not isinstance(r[8],str) or not r[8].strip():
+                    skipped["missing call"]+=1;return
+                for k,t in enumerate(pair):
+                    if t is None:continue
+                    if t+offset<prev:offset+=1440
+                    pair[k]=prev=t+offset
+                calls.append((r[7],r[8],*pair))
+            if offset>2*1440:
+                skipped["ambiguous day offset"]+=1;return
+            cal=None
+            if a[13]!="ALL":
+                cell=a[13]
+                values=[cell.strftime("%Y-%m-%d")] if isinstance(cell,dt.date) else sorted(set(cell.split("|")))
+                if not values or any(dt.date.fromisoformat(d).year!=2016 for d in values):raise ValueError("invalid date list")
+                cal="days-"+hashlib.sha256("|".join(values).encode()).hexdigest()[:24]
+                if cal not in days_seen:
+                    con.executemany("INSERT INTO service_day VALUES(?,?,?)",((METRO_ID,cal,s) for s in values))
+                    days_seen.add(cal)
+            counts["explicitDateVariants" if cal else "snapshotOnlyVariants"]+=1
+            for code in dict.fromkeys(codes):
+                key=con.execute("INSERT INTO service(edition_id,code,variant,table_as_of,calendar_id) VALUES(?,?,?,?,?)",
+                    (METRO_ID,code,"sheet-row-"+str(row_number),None if cal else item["day"],cal)).lastrowid
+                con.executemany("INSERT INTO stop VALUES(?,?,?,?,?)",((key,*s) for s in calls))
+        chunk=[];start=2
+        for i,r in enumerate(rows,2):
+            if r[0]:
+                save(chunk,start);chunk=[];start=i
+            chunk.append(r)
+        save(chunk,start)
+        assert counts["inputVariants"]==4458 and sum(skipped.values())+counts["explicitDateVariants"]+counts["snapshotOnlyVariants"]==4458
+        return dict(counts=counts,skipped=skipped)
+    finally:w.close()
+
 
 def build(a):
     editions=load(a.out/"editions.json")
+    if a.metroman:
+        editions=[e for e in editions if e["id"]!=METRO_ID]+[METRO_EDITION]
+        editions.sort(key=lambda e:(e["day"],e["id"]))
+    elif any(e["id"]==METRO_ID for e in editions):
+        raise ValueError("supply the MetroMan workbook to rebuild this edition")
     rows=load(a.out/"reference-calls.json")
     dest=a.out/"train-history.sqlite"
     tmp=dest.with_suffix(".building")
@@ -241,6 +323,7 @@ def build(a):
         for tag,p in a.feed:
             item=next(e for e in editions if e["id"]==tag and e["rights"]=="CC-BY-4.0")
             gtfs(con,Path(p),item)
+        if a.metroman: sheet_stats=metroman(con,a.metroman)
         con.commit()
         assert not con.execute("PRAGMA foreign_key_check").fetchall()
         assert con.execute("PRAGMA integrity_check").fetchone()==("ok",)
@@ -266,6 +349,9 @@ def build(a):
         raise
     con.close()
     tmp.replace(dest)
+    if a.metroman:
+        write(a.out/"editions.json",editions)
+        write(a.out/"metroman-import.json",dict(source=METRO_ID,**sheet_stats))
     write(a.out/"manifest.json",dict(schema=1,database=dest.name,bytes=dest.stat().st_size,sha256=sha(dest),
           totals=totals,packed=[dict(id=i,codes=n,variants=v,stops=k) for i,n,v,k in counts]))
 
@@ -279,5 +365,6 @@ if __name__=="__main__":
         f.add_argument("--"+k,required=True,type=Path)
     f.add_argument("--through",required=True)
     b=sub.add_parser("build");b.add_argument("--feed",nargs=2,action="append",default=[],metavar=("TAG","ZIP"))
+    b.add_argument("--metroman",type=Path,help="original 2016-03-10 MetroMan .xlsx (openpyxl needed only to rebuild)")
     a=ap.parse_args();a.out.mkdir(parents=True, exist_ok=True)
     (freeze if a.command=="freeze" else build)(a)
