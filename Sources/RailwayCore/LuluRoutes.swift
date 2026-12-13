@@ -157,13 +157,13 @@ public struct LuluRouteDatabase: Codable, Equatable, Sendable {
         var plans: [LuluRoutePlan] = []
         for candidate in candidates {
             guard let plan = try? expand(candidate, edition: edition),
-                  plan.nodes.first?.station == service.stops.first?.station,
-                  plan.nodes.last?.station == service.stops.last?.station else { continue }
+                  plan.nodes.first.map({ RailStationCall.key($0.station) }) == service.stops.first?.stationKey,
+                  plan.nodes.last.map({ RailStationCall.key($0.station) }) == service.stops.last?.stationKey else { continue }
             var selected = plan, cursor = 0, indices: [Int] = []
             for (i, stop) in service.stops.enumerated() {
                 let km = service.kilometreMarks[i] - (service.kilometreMarks.first ?? 0)
                 guard let index = selected.nodes.indices.dropFirst(cursor).first(where: {
-                    selected.nodes[$0].station == stop.station && abs(selected.nodes[$0].kilometre - km) <= 1
+                    RailStationCall.key(selected.nodes[$0].station) == stop.stationKey && abs(selected.nodes[$0].kilometre - km) <= 1
                 }) else { indices = []; break }
                 indices.append(index); cursor = index + 1
             }
@@ -182,16 +182,16 @@ public struct LuluRouteDatabase: Codable, Equatable, Sendable {
     /// All dated calls and their relative kilometres must fit one physical corridor.
     public func historicalSection(train:String, stations:[String], kilometres:[Int], edition:String) throws -> LuluRoutePlan? {
         guard stations.count >= 2, kilometres.count == stations.count,zip(kilometres,kilometres.dropFirst()).allSatisfy({$0 <= $1}),
-              let first=stations.first,let last=stations.last,first != last else {return nil}
+              let first=stations.first,let final=kilometres.last,final>kilometres[0] else {return nil}
         var answer:LuluRoutePlan?
         for r in Self.trainNames(train).flatMap({byTrain[$0] ?? []}) {
             guard let full=try? expand(r,edition:edition) else {continue}
-            for a in full.nodes.indices where full.nodes[a].station == first {
+            for a in full.nodes.indices where RailStationCall.key(full.nodes[a].station) == RailStationCall.key(first) {
                 var indices=[a], cursor=a+1
                 for i in 1..<stations.count {
                     let km=kilometres[i]-kilometres[0]
                     let choices=full.nodes.indices.dropFirst(cursor).filter {
-                        full.nodes[$0].station==stations[i] && abs(full.nodes[$0].kilometre-full.nodes[a].kilometre-km)<=1
+                        RailStationCall.key(full.nodes[$0].station)==RailStationCall.key(stations[i]) && abs(full.nodes[$0].kilometre-full.nodes[a].kilometre-km)<=1
                     }
                     guard choices.count==1,let n=choices.first else {indices=[];break}
                     indices.append(n);cursor=n+1
@@ -223,13 +223,13 @@ public struct LuluRouteDatabase: Codable, Equatable, Sendable {
             }
         }
         var p=try expand(row,edition:edition)
-        let pos=Dictionary(grouping:p.nodes.indices,by:{p.nodes[$0].station})
+        let pos=Dictionary(grouping:p.nodes.indices,by:{RailStationCall.key(p.nodes[$0].station)})
         let stops=proof.timetable.stops
         guard stops.count==proof.kilometres.count else{return nil}
         var indices=[Int]()
         for (s,k) in zip(stops,proof.kilometres) {
-            guard let ii=pos[s.station],ii.count==1,let i=ii.first,
-                  abs(p.nodes[i].kilometre-k)<=1 else{throw Self.invalid("该服务编号的全程站序或里程不符")}
+            let ii=(pos[s.stationKey] ?? []).filter { $0 > (indices.last ?? -1) && abs(p.nodes[$0].kilometre-k)<=1 }
+            guard ii.count==1,let i=ii.first else{throw Self.invalid("该服务编号的全程站序或里程不符")}
             indices.append(i)
         }
         p.stopIndices=indices;try p.validate(for:proof.timetable)
@@ -390,7 +390,7 @@ public struct LuluRoutePlan: Codable, Equatable, Sendable {
               stopIndices.count == timetable.stops.count, stopIndices.first == 0, stopIndices.last == nodes.count - 1,
               zip(stopIndices, stopIndices.dropFirst()).allSatisfy({ $0 < $1 }),
               stopIndices.allSatisfy({ nodes.indices.contains($0) }),
-              zip(stopIndices, timetable.stops).allSatisfy({ nodes[$0].station == $1.station }),
+              zip(stopIndices, timetable.stops).allSatisfy({ RailStationCall.key(nodes[$0].station) == $1.stationKey }),
               nodes.allSatisfy({ !$0.station.isEmpty && (0...100_000).contains($0.kilometre) }),
               zip(nodes, nodes.dropFirst()).allSatisfy({ $0.kilometre <= $1.kilometre }),
               edges.allSatisfy({ !$0.lineName.isEmpty && !$0.aliases.isEmpty }),
@@ -402,13 +402,17 @@ extension RailTrackJourney {
     /// Slice in train travel order; never reverse a wrong-direction ticket or
     /// substitute a direct line between the passenger's two station names.
     public func slice(from: String, to: String) throws -> Self {
-        let starts = stations.indices.filter { stations[$0] == from }
-        let ends = stations.indices.filter { stations[$0] == to }
-        let pairs = starts.flatMap { a in ends.filter { $0 > a }.map { (a, $0) } }
-        guard pairs.count == 1, legs.count == stations.count - 1 else {
+        let pairs = RailStationCall.ranges(in: stations, from: from, to: to)
+        guard pairs.count == 1 else {
             throw DataError.invalid("乘车起终点不在该车次的顺序径路上，或同名站重复，请核对")
         }
-        let (a, b) = pairs[0]
+        return try slice(indices: pairs[0])
+    }
+    public func slice(indices: ClosedRange<Int>) throws -> Self {
+        let a = indices.lowerBound, b = indices.upperBound
+        guard a >= 0, a < b, b < stations.count, legs.count == stations.count - 1 else {
+            throw DataError.invalid("所选区间超出列车径路")
+        }
         var result = self
         result.id += "/slice/\(a)-\(b)"
         result.referenceLegs = (referenceLegs ?? []) + legs[..<a] + legs[b...]
@@ -420,7 +424,10 @@ extension RailTrackJourney {
 extension RailJourney {
     public mutating func updateBoardingTime() {
         guard let timetable, !LuluRouteDatabase.trainNames(train).isDisjoint(with: LuluRouteDatabase.trainNames(timetable.train)),
-              let minute = timetable.stops.first(where: { $0.station == from })?.departure,
+              let i = timetable.passengerRange(for: self)?.lowerBound ?? {
+                  let matches = timetable.stops.indices.filter { timetable.stops[$0].stationKey == RailStationCall.key(from) && timetable.stops[$0].departure != nil }
+                  return matches.count == 1 ? matches[0] : nil
+              }(), let minute = timetable.stops[i].departure,
               let boardingDate = RailCivilDate.addingDays(minute / 1440, to: timetable.serviceDate) else { return }
         date = boardingDate
         departure = String(format: "%02d:%02d", (minute / 60) % 24, minute % 60)
@@ -429,11 +436,9 @@ extension RailJourney {
 
 extension RailTimetable {
     public func passengerSection(from: String, to: String) throws -> Self {
-        let pairs = stops.indices.filter { stops[$0].station == from }.flatMap { a in
-            stops.indices.filter { $0 > a && stops[$0].station == to }.map { (a, $0) }
-        }
+        let pairs = RailStationCall.ranges(in: stops.map(\.station), from: from, to: to)
         guard pairs.count == 1 else { throw DataError.invalid("乘车起终点未按顺序出现在该车次中，或同名停站有歧义") }
-        return try passengerSection(indices: pairs[0].0...pairs[0].1)
+        return try passengerSection(indices: pairs[0])
     }
 
     /// A station board identifies the occurrence even on a train that calls twice.
@@ -446,6 +451,7 @@ extension RailTimetable {
         let days = departure / 1440, offset = days * 1440
         guard let date = RailCivilDate.addingDays(days, to: serviceDate) else { throw DataError.invalid("乘车日期无效") }
         var result = self
+        result.selectedSection = nil
         result.id += "/section/\(a)-\(b)"; result.serviceDate = date
         result.stops = Array(stops[a...b]).map { stop in
             .init(stop.station, arrival: stop.arrival.map { $0 - offset }, departure: stop.departure.map { $0 - offset })

@@ -22,14 +22,14 @@ const RailLibrary = (() => {
         throw new Error("时刻库含无效车次，原有资料已保留。");
       }
       ids.add(row.id);
-      row.stops.forEach((stop, i) => add(stations, stop.station, { row, i }));
+      row.stops.forEach((stop, i) => add(stations, stationKey(stop.station), { row, i }));
     }
     for (const line of archive.routing?.lines || []) {
       if (typeof line.name !== "string" || !Array.isArray(line.stations) ||
           !line.stations.every(stop => typeof stop?.name === "string" && Number.isFinite(stop.kilometre))) {
         throw new Error("时刻库的线路站序不完整。");
       }
-      for (const name of new Set(line.stations.map(stop => stop.name))) add(lines, name, line);
+      for (const name of new Set(line.stations.map(stop => stationKey(stop.name)))) add(lines, name, line);
     }
     const trackByID = new Map((archive.routing?.lines || []).map(line => [line.id, line]));
     const routeByTrain = new Map(), trainsByLine = new Map(), servicesByTrain = new Map();
@@ -99,6 +99,35 @@ const RailLibrary = (() => {
     const [first, ...others] = name.toUpperCase().split("/");
     return [first, ...others.map(value => /^\d+$/.test(value) ? first.slice(0, -value.length) + value : value)];
   }
+  function stationKey(value) {
+    return typeof value==="string" ? value.trim().replace(/([\p{Script=Han}])[\p{Zs}\t]+(?=[\p{Script=Han}])/gu,"$1") : "";
+  }
+  function callRanges(names,from,to,selection) {
+    function visits(name,endpoint) {
+      if (!name) return [endpoint];
+      const key=stationKey(name),all=names.map((_,i)=>i).filter(i=>stationKey(names[i])===key);
+      const marked=key!==name?all.filter(i=>names[i]===name):[];
+      return marked.length?marked:all;
+    }
+    const starts=visits(from,0),ends=visits(to,names.length-1);
+    if (selection!=null) {
+      if(!Array.isArray(selection)||selection.length!==2)return [];
+      const [a,b]=selection;
+      return starts.includes(a)&&ends.includes(b)&&a<b?[[a,b]]:[];
+    }
+    return starts.flatMap(a=>ends.filter(b=>b>a).map(b=>[a,b]));
+  }
+  function boardingRange(ride,table) {
+    if(!table||!Array.isArray(table.stops)||table.stops.length<2||table.stops.length>250||
+       !civil(table.serviceDate)||typeof table.train!=="string"||!trainNames(table.train).some(n=>trainNames(ride.train).includes(n)))return null;
+    const stops=table.stops, ranges=callRanges(stops.map(s=>s?.station??s?.name),ride.from,ride.to,table.selectedSection);
+    const valid=ranges.filter(([a,b])=>{
+      const d=stops[a]?.departure,arrival=stops[b]?.arrival;
+      return Number.isInteger(d)&&d>=0&&Number.isInteger(arrival)&&arrival>d&&arrival<=14*1440&&
+        StationCatalog.day(table.serviceDate,Math.floor(d/1440))===ride.date&&(!ride.departure||parseMinutes(ride.departure)===d%1440);
+    });
+    return valid.length===1?valid[0]:null;
+  }
   function search(query, date) {
     if (!current || !query) return [];
     const key = query.trim().toUpperCase();
@@ -116,19 +145,20 @@ const RailLibrary = (() => {
     for (const row of rows) {
       if (hint && (hint.stops.length !== row.stops.length || !row.stops.every((s,i) => {
         const call = hint.stops[i];
-        return s.station === (call.station ?? call.name) && (s.arrival ?? null) === (call.arrival ?? null)
+        return stationKey(s.station) === stationKey(call.station ?? call.name) && (s.arrival ?? null) === (call.arrival ?? null)
           && (s.departure ?? null) === (call.departure ?? null);
       }))) continue;
-      for (const [i,stop] of row.stops.entries()) {
-        if (stop.station !== from || !Number.isInteger(stop.departure) ||
+      for (const [i] of callRanges(row.stops.map(s=>s.station),from,to,hint?.selectedSection)) {
+        const stop=row.stops[i];
+        if (!Number.isInteger(stop.departure) ||
             (departure && parseMinutes(departure) !== stop.departure % 1440)) continue;
         const origin = StationCatalog.day(date,-Math.floor(stop.departure / 1440));
         if (!runsOn(row,origin) || (hint && hint.serviceDate !== origin)) continue;
-        for (let j=i+1; j<row.stops.length; j++) if (row.stops[j].station === to) matches.push({row,origin});
+        matches.push({row,origin});
       }
     }
     if (matches.length > 1) throw Error("本机车次有多个匹配区间，请从时刻库选定排图和上下车站。");
-    return matches.length ? timetable(matches[0].row,matches[0].origin) : hint;
+    return matches.length ? {...timetable(matches[0].row,matches[0].origin),selectedSection:hint?.selectedSection} : hint;
   }
   function plan(row, library = current) {
     if (!library) return null;
@@ -153,12 +183,12 @@ const RailLibrary = (() => {
             edges.push({lineName:line.name});
           }
         }
-        if (nodes[0]?.station !== row.stops[0].station || nodes.at(-1)?.station !== row.stops.at(-1).station) continue;
+        if (stationKey(nodes[0]?.station) !== stationKey(row.stops[0].station) || stationKey(nodes.at(-1)?.station) !== stationKey(row.stops.at(-1).station)) continue;
         let cursor=0;
         const stopIndices=[];
         for (const [index,stop] of row.stops.entries()) {
           const km=row.kilometreMarks[index]-row.kilometreMarks[0];
-          while (cursor<nodes.length && (nodes[cursor].station!==stop.station || Math.abs(km-nodes[cursor].kilometre)>1)) cursor++;
+          while (cursor<nodes.length && (stationKey(nodes[cursor].station)!==stationKey(stop.station) || Math.abs(km-nodes[cursor].kilometre)>1)) cursor++;
           if (cursor===nodes.length) break;
           stopIndices.push(cursor++);
         }
@@ -186,5 +216,5 @@ const RailLibrary = (() => {
     }
     throw Error("未连接到本机 App。可以导入官网 APK 或本机的 lulutong.json。");
   }
-  return { index, install, restore, search, runsOn, timetable, boardedTimetable, plan, trainNames, fromMac, get current() { return current; } };
+  return { index, install, restore, search, runsOn, timetable, boardedTimetable, plan, trainNames, stationKey, callRanges, boardingRange, fromMac, get current() { return current; } };
 })();

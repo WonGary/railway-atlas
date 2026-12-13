@@ -77,14 +77,21 @@ const StationLabels = (() => {
       const height = Math.ceil(fontSize * 1.3);
       const radius = station.marker?.getRadius() ?? station.radius * 2 ** (zoom - station.tileZoom);
       const gap = Math.ceil(radius + 4 * uiScale);
-      const direction = x + gap + width + 2 <= size.x ? "right" : "left";
-      const left = direction === "right" ? x + gap : x - gap - width;
-      const box = {left: left - 2, right: left + width + 2, top: y - height / 2 - 1, bottom: y + height / 2 + 1};
-      if (box.left < 0 || box.top < 0 || box.bottom > size.y) continue;
       // Opposite platforms and overlapping data sources often name the same stop.
       const repeats = byName.get(station.name) || [];
       if (repeats.some(p => Math.hypot(x - p.x, y - p.y) < 55 * uiScale)) continue;
-      if (occupied.some(r => box.left < r.right && box.right > r.left && box.top < r.bottom && box.bottom > r.top)) continue;
+      const preferred=x+gap+width+2<=size.x?"right":"left";
+      const sides=station.focused && map.getContainer().classList.contains("full-line-view") && size.x<=520 ?
+        [preferred,preferred==="right"?"left":"right"] : [preferred];
+      let box,direction;
+      for(const side of sides){
+        const left=side==="right"?x+gap:x-gap-width;
+        const trial={left:left-2,right:left+width+2,top:y-height/2-1,bottom:y+height/2+1};
+        if(trial.left<0 || trial.right>size.x || trial.top<0 || trial.bottom>size.y ||
+           occupied.some(r=>trial.left<r.right&&trial.right>r.left&&trial.top<r.bottom&&trial.bottom>r.top))continue;
+        box=trial;direction=side;break;
+      }
+      if(!box)continue;
       occupied.push(box);
       repeats.push({x, y});
       byName.set(station.name, repeats);

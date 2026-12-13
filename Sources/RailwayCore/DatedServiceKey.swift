@@ -7,7 +7,7 @@ public struct DatedServiceKey: Sendable {
     public let id:String, origin:String, timetable:RailTimetable, kilometres:[Int], via:String, witnesses:[String]
     public static func match(at url:URL,ride:RailJourney,history:HistoricalPassengerRoutes.Evidence)throws -> Self? {
         guard ride.validationMessage==nil,history.table.serviceDate==ride.date,
-              history.table.stops.first?.station==ride.from,history.table.stops.last?.station==ride.to,
+              history.table.stops.first?.stationKey==RailStationCall.key(ride.from),history.table.stops.last?.stationKey==RailStationCall.key(ride.to),
               let board=PublicPassengerCalendar.day(ride.date),let datedOrigin=history.originDay,
               let low=RailCivilDate.addingDays(-190,to:ride.date),
               let sz=try? url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey]),
@@ -30,13 +30,14 @@ public struct DatedServiceKey: Sendable {
                   let base=PublicPassengerCalendar.day(row[1]),(1...200).contains(row[2].utf8.count) else{return nil}
             let calls=try JSONDecoder().decode([PublicPassengerCalendar.Call].self,from:Data(row[5].utf8))
             guard (2...250).contains(calls.count) else{return nil}
-            let aa=calls.indices.filter{calls[$0].name==ride.from},bb=calls.indices.filter{calls[$0].name==ride.to}
+            let ranges=RailStationCall.ranges(in:calls.map(\.name),from:ride.from,to:ride.to)
             var eligible=false
-            for a in aa where bb.contains(where:{$0>a}) {
+            for range in ranges {
+                let a=range.lowerBound
                 guard let dep=calls[a].departure,(0...20160).contains(dep),ride.departure.isEmpty || RailCivilDate.minute(ride.departure)==dep%1440 else{continue}
                 let delta=board-dep/1440-base,mask=Array(row[2].utf8)
                 guard mask.indices.contains(delta),mask[delta]==49 else{continue}
-                guard !eligible,bb.filter({$0>a}).count==1 else{return nil}
+                guard !eligible else{return nil}
                 eligible=true
                 guard let origin=RailCivilDate.addingDays(-(dep/1440),to:ride.date),origin==datedOrigin else{return nil}
                 if let c=chosen {
@@ -51,8 +52,8 @@ public struct DatedServiceKey: Sendable {
         let table=RailTimetable(id:"service-key:\(c.key):\(c.origin)",train:ride.train,serviceDate:c.origin,
                                 source:history.table.source,stops:c.stops)
         try table.validate()
-        guard let section=try? table.passengerSection(from:ride.from,to:ride.to),section.serviceDate==ride.date,
-              section.stops==history.table.stops else{return nil}
+        guard let range=table.passengerRange(for:ride),let section=try? table.passengerSection(indices:range),
+              section.stops.elementsEqual(history.table.stops,by:{$0.sameCall(as:$1)}) else{return nil}
         let evidence=try rows("SELECT DISTINCT w.edition,w.commit_id,m.km,w.via,w.nondaily FROM witness w JOIN marks m ON m.id=w.marks WHERE w.profile=? AND w.code IN (\(params)) AND w.edition BETWEEN ? AND ? LIMIT 1201",[c.profile]+codes+[left,right])
         var km:[Int]?,vias=Set<String>(),receipts=Set<String>(),dates=Set<String>()
         for e in evidence {
@@ -81,7 +82,7 @@ extension HistoricalPassengerRoutes {
     }
     public static func operatingEvidence(_ original:Evidence,table:RailTimetable,plan:LuluRoutePlan)throws -> Evidence {
         try plan.validate(for:table)
-        guard original.table.stops==table.stops,original.table.serviceDate==table.serviceDate else{throw DataError.invalid("同行程的经由时刻不一致")}
+        guard original.table.stops.elementsEqual(table.stops,by:{$0.sameCall(as:$1)}),original.table.serviceDate==table.serviceDate else{throw DataError.invalid("同行程的经由时刻不一致")}
         return Evidence(table:table,kilometres:plan.stopIndices.map{plan.nodes[$0].kilometre},editions:original.editions,
                         trainNumbers:original.trainNumbers,corridorDistance:true,corridorSignature:plan.nodes.indices.map{i in
                             "\(plan.nodes[i].station)\u{1f}\(plan.nodes[i].kilometre)\u{1f}\(i<plan.edges.count ? plan.edges[i].lineName : "")"

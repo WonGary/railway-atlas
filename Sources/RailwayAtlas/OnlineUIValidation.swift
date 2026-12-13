@@ -22,6 +22,43 @@ enum OnlineUIValidation {
         var observations: [String] = []
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if arguments.contains("--crtransfer-sync-check") || arguments.contains("--crtransfer-reopen-check") {
+                let sync = arguments.contains("--crtransfer-sync-check")
+                let probe = directory.appendingPathComponent(sync ? "cr-sync.json" : "cr-reopen.json")
+                do {
+                    store.mapMode = .offline
+                    let model = store.journeyWorkspace, library = model.library
+                    guard let root = Bundle.main.resourceURL,
+                          let edition = library.crtransfer.editions.first(where: { $0.day == "2026-04-03" }),
+                          !FileManager.default.fileExists(atPath: probe.path) else {
+                        throw DataError.invalid("未找到包内版次或已有同名回执")
+                    }
+                    let q = try DatedTrainQuery(train: "4070", day: edition.day)
+                    if sync {
+                        guard try await library.crtransfer.references(q).isEmpty else { throw DataError.invalid("首次同步需要空的测试资料目录") }
+                        library.updateURL = edition.url.absoluteString
+                        await library.synchronize()
+                    }
+                    let result = try await PassportTimetableSearch.run(q, resources: root, paths: .shared, archived: library.archived,
+                        current: library.lulu, saved: library.archive?.timetables ?? [], history: model.historicalPassengerRoutes, crtransfer: library.crtransfer)
+                    let hits = result.hits.filter { $0.kind == .reference && $0.table.id.hasPrefix("cr-file:") }
+                    guard hits.count == 1, let table = hits.first?.table, table.serviceDate == edition.day,
+                          table.stops.map(\.station) == ["牡丹江","宁安","东京城"], table.stops.map(\.departure) == [895,943,nil],
+                          table.stops.map(\.arrival) == [nil,941,978],
+                          try await library.crtransfer.references(DatedTrainQuery(train:"4070",day:"2026-04-18")).isEmpty else {
+                        throw DataError.invalid(library.message ?? "历史查询未得到预期的三站或超期结果未排除")
+                    }
+                    let receipt: [String: Any] = ["passed":true,"syncRequested":sync,"pid":ProcessInfo.processInfo.processIdentifier,
+                        "bundle":Bundle.main.bundleURL.path,"build":Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") ?? "",
+                        "edition":edition.day,"sha256":edition.sha256,"referenceOnly":true,"stops":table.stops.map(\.station)]
+                    try JSONSerialization.data(withJSONObject:receipt, options:.sortedKeys).write(to:probe,options:.withoutOverwriting)
+                } catch {
+                    let receipt: [String: Any] = ["passed":false,"syncRequested":sync,"error":error.localizedDescription]
+                    try JSONSerialization.data(withJSONObject:receipt).write(to:probe,options:.withoutOverwriting)
+                }
+                NSApp.terminate(nil)
+                return
+            }
             if arguments.contains("--paper-seat-check") {
                 try PostcardDeliveryValidation.seatProof(in:directory)
                 NSApp.terminate(nil)
@@ -44,6 +81,12 @@ enum OnlineUIValidation {
                 NSApp.terminate(nil)
                 return
             }
+            if arguments.contains("--passport-loop-check") {
+                store.mapMode = .offline
+                try await DatedTrainLookupValidation.repeatedCalls(model:store.journeyWorkspace,directory:directory)
+                NSApp.terminate(nil)
+                return
+            }
             if arguments.contains("--passport-copy-audit") {
                 store.mapMode = .offline
                 await PassportCopyAcceptance.run(store.journeyWorkspace, at: directory)
@@ -56,6 +99,26 @@ enum OnlineUIValidation {
             window?.setContentSize(NSSize(width: 1240, height: 820))
             window?.center()
             window?.title = "铁道漫游 · 本地验证"
+            if arguments.contains("--section-card-check"), let window {
+                try await DomesticLineWindowValidation.checkSectionCard(store, window: window, directory: directory)
+                NSApp.terminate(nil)
+                return
+            }
+            if let i=arguments.firstIndex(of:"--cnrail-offline-check"),arguments.indices.contains(i+1) {
+                do {try await ChinaRailPackAcceptance.run(store,window:window,directory:directory,web:URL(fileURLWithPath:arguments[i+1]))}
+                catch {try? Data(String(describing:error).utf8).write(to:directory.appendingPathComponent("cnrail-error.txt"))}
+                NSApp.terminate(nil);return
+            }
+            if arguments.contains("--domestic-line-window-check") {
+                try await DomesticLineWindowValidation.run(store,window:window,directory:directory)
+                NSApp.terminate(nil)
+                return
+            }
+            if arguments.contains("--entry-window-check") {
+                try await checkDirectoryEntry(store,window,directory)
+                NSApp.terminate(nil)
+                return
+            }
             if arguments.contains("--journey-guide-check") {
                 try await RideGuideValidation.run(store, directory: directory)
                 NSApp.terminate(nil)
@@ -227,6 +290,11 @@ enum OnlineUIValidation {
                 NSApp.terminate(nil)
                 return
             }
+            if let index = arguments.firstIndex(of: "--manzhouli-check"), arguments.count > index + 1 {
+                try await BorderUIValidation.inspectManzhouli(data: URL(fileURLWithPath: arguments[index + 1]), directory: directory)
+                NSApp.terminate(nil)
+                return
+            }
             if let index = arguments.firstIndex(of: "--macao-check"), arguments.count > index + 1 {
                 try await BorderUIValidation.inspectMacao(data: URL(fileURLWithPath: arguments[index + 1]), directory: directory,
                                                         satellite: arguments.contains("--satellite-probe"))
@@ -376,6 +444,76 @@ enum OnlineUIValidation {
         }
     }
 
+    private static func checkDirectoryEntry(_ store:RailwayMapStore,_ window:NSWindow?,_ dir:URL) async throws {
+        struct Ref:Decodable {let title:String,station:String,names:[String],pins:[[Double]],edges:[[[Double]]] }
+        let ref=try JSONDecoder().decode(Ref.self,from:Data(contentsOf:dir.appendingPathComponent("reference.json")))
+        guard let window,let root=window.contentView,let i=ref.names.firstIndex(of:ref.station),
+              ref.pins.count==ref.names.count,ref.pins.allSatisfy({$0.count==2}) else {throw DataError.invalid("无有效的窗口或对照站表")}
+        func child<T:NSView>(_ v:NSView,_ t:T.Type)->T? {(v as? T) ?? v.subviews.lazy.compactMap{child($0,t)}.first}
+        var rec:[String:Any]=["title":ref.title,"station":ref.station,"pid":ProcessInfo.processInfo.processIdentifier]
+        func save(_ s:String)throws{rec["stage"]=s;try JSONSerialization.data(withJSONObject:rec,options:[.prettyPrinted,.sortedKeys]).write(to:dir.appendingPathComponent("entry-window.json"),options:.atomic)}
+        try save("当前视野外搜索")
+        store.changeMode(.apple);store.selectedTab=0;store.panelVisible=true
+        rec["startLocation"]=[store.region.center.latitude,store.region.center.longitude]
+        try await JourneyInspectionValidation.enter("rail-entry-search",placeholder:"搜索城市、车站、线路",value:ref.station+"站",window)
+        guard let hit=store.results.first,hit.name==ref.station,
+              RailTrackJourney.metres(hit.coordinate,Coordinate(ref.pins[i][0],ref.pins[i][1]))<5 else {throw DataError.invalid("未找到同址的首条搜索结果")}
+        rec["search"]=store.searchText;rec["hitID"]=hit.id
+        try await JourneyInspectionValidation.press("rail-entry-result/"+hit.id,label:"",window)
+        guard store.selection?.id==hit.id else {throw DataError.invalid("搜索结果点击未打开该站")}
+        try await JourneyInspectionValidation.press("station-directory-disclosure/"+hit.id,label:"",window)
+        let title=String(decoding:try JSONEncoder().encode(ref.title+" ·"),as:UTF8.self)
+        let js="""
+        (()=>{const g=document.querySelector('[data-directory-group=lines]');if(!g)return null;
+        if(!g.open)g.querySelector('summary').click();const s=[...g.querySelectorAll('details>summary')].find(x=>x.textContent.startsWith(\(title)));
+        if(!s||s.parentElement.open)return null;s.scrollIntoView({block:'center',behavior:'instant'});const r=s.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+        if(!s.contains(document.elementFromPoint(x,y)))return null;s.onclick=e=>{window.__entryTrusted=e.isTrusted};return [x,y,innerWidth,innerHeight]})()
+        """
+        var pos:[Double]?
+        for _ in 0..<80 {if let w=child(root,WKWebView.self),let v=try? await w.evaluateJavaScript(js) as? [Double],v.count==4{pos=v;break};try await Task.sleep(for:.milliseconds(75))}
+        guard let xy=pos,let w=child(root,WKWebView.self),let map=child(root,MKMapView.self) else {throw DataError.invalid("车站经由表没有能点选的对应线路")}
+        let p=w.convert(NSPoint(x:xy[0]*w.bounds.width/xy[2],y:w.isFlipped ? xy[1]*w.bounds.height/xy[3] : w.bounds.height*(1-xy[1]/xy[3])),to:nil)
+        try save("点击经由线路")
+        let start=ProcessInfo.processInfo.systemUptime
+        func ms()->Double {(ProcessInfo.processInfo.systemUptime-start)*1000}
+        for k in [NSEvent.EventType.leftMouseDown,.leftMouseUp] {
+            if let e=NSEvent.mouseEvent(with:k,location:p,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:window.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:k == .leftMouseDown ? 1:0){window.sendEvent(e)}
+        }
+        rec["trusted"]=(try? await w.evaluateJavaScript("!!window.__entryTrusted") as? Bool) ?? false
+        var settled=0,last:[CGPoint]=[]
+        while ms()<12000 {
+            if let focus=store.lineFocus,focus.title==ref.title,focus.overviewStatus?.hasPrefix("全线已补全")==true,
+               let overlay=map.overlays.compactMap({$0 as? MKMultiPolyline}).first(where:{$0.title=="focus-rail" && $0.polylines.count==ref.edges.count}),
+               let renderer=map.renderer(for:overlay) as? MKOverlayPathRenderer,renderer.lineWidth>0,renderer.alpha>0 {
+                let exact=zip(overlay.polylines,ref.edges).allSatisfy { line,path in
+                    let expected=store.alignment.displaySegments(path.map{Coordinate($0[0],$0[1])})
+                    guard expected.count==1,expected[0].count==line.pointCount else{return false}
+                    return (0..<line.pointCount).allSatisfy {i in let c=line.points()[i].coordinate;return RailTrackJourney.metres(Coordinate(c.latitude,c.longitude),expected[0][i])<2}
+                }
+                let all=map.annotations.compactMap{$0 as? StationAnnotation}
+                let shown=ref.names.enumerated().compactMap { (i,n)->CGPoint? in
+                    guard let pin=all.first(where:{ $0.station.name==n && RailTrackJourney.metres($0.station.coordinate,Coordinate(ref.pins[i][0],ref.pins[i][1]))<250 }),
+                          let v=map.view(for:pin),v.window===window,!v.isHiddenOrHasHiddenAncestor,v.image != nil,v.alphaValue>0.05 else{return nil}
+                    let pos=map.convert(pin.coordinate,toPointTo:map);return map.visibleRect.contains(pos) ? pos : nil
+                }
+                if exact && shown.count==ref.names.count && !shown.isEmpty {
+                    if last.count==shown.count && zip(last,shown).allSatisfy({hypot($0.x-$1.x,$0.y-$1.y)<1}) {settled+=1}else{settled=1}
+                    if settled>=2 {
+                        rec["stableMs"]=ms();rec["stationViews"]=shown.count;rec["geometryParts"]=ref.edges.count
+                        rec["pinScreen"]=shown.map {p in let s=window.convertPoint(toScreen:map.convert(p,to:nil));return [(s.x-window.frame.minX)/window.frame.width,(window.frame.maxY-s.y)/window.frame.height]}
+                        break
+                    }
+                }else{settled=0}
+                last=shown
+            }else{settled=0;last=[]}
+            try await Task.sleep(for:.milliseconds(35))
+        }
+        rec["modelStatus"]=store.lineFocus?.overviewStatus ?? ""
+        rec["capture"]=try await capture("selected-line",directory:dir,window:window).rawValue
+        rec["captureMs"]=ms()
+        try save("结束")
+    }
+
     private static func checkMetroDirection(_ store: RailwayMapStore, window: NSWindow?, directory: URL) async throws {
         let expected = ["马连洼","上地软件园","东北旺","龙泽西","回龙观西大街","文华路","回龙观东大街","霍营东","天通苑","太平庄","天通苑东"]
         func load(_ id:String) async throws -> MetroDirectionCatalog.City {
@@ -509,7 +647,7 @@ enum OnlineUIValidation {
             document.querySelector('[data-directory-group=lines] > summary').click();
             [...document.querySelectorAll('summary')].find(s=>s.textContent.startsWith('京九线 ·')).click()
             """)
-        for _ in 0..<40 where store.lineFocus?.title != "京九线" { try await Task.sleep(for:.milliseconds(80)) }
+        for _ in 0..<60 where store.lineFocus?.title != "京九线" || store.lineFocus?.paths.isEmpty != false { try await Task.sleep(for:.milliseconds(80)) }
         guard let focus=store.lineFocus, !focus.paths.isEmpty, focus.includes(west), !store.stationBoardPins.isEmpty else {
             throw DataError.invalid("从车站展开线路后缺少轨迹或站点")
         }

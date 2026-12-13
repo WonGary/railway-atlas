@@ -75,7 +75,8 @@ jobs:
           app="$ATLAS_INSTALL_DIR/Railway Atlas.app"
           binary="$app/Contents/MacOS/RailwayAtlas"
           if [[ "$(uname -m)" == arm64 ]]; then other=x86_64; else other=arm64; fi
-          args=(--arch "$other" -c release --scratch-path "$RUNNER_TEMP/mac-cross")
+          export ATLAS_STANDALONE_MAC_RESOURCES=1
+          args=(--arch "$other" -c release --scratch-path "$RUNNER_TEMP/mac-cross" --manifest-cache none -debug-info-format none)
           swift build "${args[@]}" --product RailwayAtlas
           cross="$(swift build "${args[@]}" --show-bin-path)/RailwayAtlas"
           lipo -create "$binary" "$cross" -output "$RUNNER_TEMP/universal"

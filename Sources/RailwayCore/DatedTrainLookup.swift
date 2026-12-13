@@ -20,7 +20,8 @@ public struct DatedTrainQuery: Sendable {
     }
     public func originDays(for stops: [RailTimetable.Stop]) -> [String] {
         if station.isEmpty { return [day] }
-        return Set(stops.filter { $0.station == station }.compactMap(\.departure).compactMap {
+        let key = RailStationCall.key(station)
+        return Set(stops.filter { $0.stationKey == key }.compactMap(\.departure).compactMap {
             (0...14*1440).contains($0) ? RailCivilDate.addingDays(-($0/1440), to: day) : nil
         }).sorted()
     }
@@ -175,8 +176,8 @@ public enum DatedTrainLookup {
         let dated = out.hits.filter { $0.kind == .calendar }
         let references = out.hits.filter { $0.kind == .reference }
         for h in references where !dated.isEmpty && !dated.contains(where: {
-            $0.table.stops.first?.station == h.table.stops.first?.station &&
-            $0.table.stops.last?.station == h.table.stops.last?.station
+            $0.table.stops.first?.stationKey == h.table.stops.first?.stationKey &&
+            $0.table.stops.last?.stationKey == h.table.stops.last?.stationKey
         }) {
             let first=h.table.stops.first?.station ?? "—", last=h.table.stops.last?.station ?? "—"
             out.notes.append("\(h.table.source.title) 收录的 \(h.table.train) 为\(first)至\(last)，起终点与当日排图不同。这份时刻仅供该版对照。")

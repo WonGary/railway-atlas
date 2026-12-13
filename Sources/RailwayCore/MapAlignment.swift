@@ -3,33 +3,74 @@ import Foundation
 /// OSM and the cache always use WGS84. Apply this only at the MapKit boundary.
 public enum MapAlignment: String, CaseIterable, Identifiable, Sendable {
     // Keep the persisted default key so existing GCJ users receive the fix.
-    case mainlandGCJ, mainlandOnlyGCJ, wgs84
+    case mainlandGCJ, mainlandOnlyGCJ, wgs84, appleStandard
+    public static let manualChoices: [Self] = [.mainlandGCJ, .mainlandOnlyGCJ, .wgs84]
+    public var settingsValue: String { self == .appleStandard ? Self.mainlandGCJ.rawValue : rawValue }
     public var id: String { rawValue }
     public var title: String {
         switch self {
         case .mainlandGCJ: "GCJ-02 · 大陆及港澳"
         case .mainlandOnlyGCJ: "GCJ-02 · 仅大陆"
         case .wgs84: "原始坐标 · WGS84"
+        case .appleStandard: "Apple 标准地图 · 边境连续对齐"
         }
     }
-    private var includesSAR: Bool { self == .mainlandGCJ }
+    private var includesSAR: Bool { self == .mainlandGCJ || self == .appleStandard }
     private func needsOffset(_ point: Coordinate) -> Bool {
         self != .wgs84 && ChinaCoordinateMask.contains(point, includingSAR: includesSAR)
     }
 
     public func display(_ point: Coordinate) -> Coordinate {
-        guard needsOffset(point) else { return point }
-        return Self.offset(point)
+        if needsOffset(point) { return Self.offset(point) }
+        guard self == .appleStandard, let distance = ChinaCoordinateMask.exteriorDistance(point) else { return point }
+        let shifted = Self.offset(point)
+        return Self.interpolate(point, shifted, Self.exteriorWeight(distance, displacement: Self.distance(point, shifted)))
+    }
+
+    // Keep domestic coordinates registered to the basemap. Taper the shift
+    // outside the mask. Independent tiles, stations and all parallel tracks
+    // then project a shared geographic point to exactly the same position.
+    private static func exteriorWeight(_ distance: Double, displacement: Double) -> Double {
+        let width = min(ChinaCoordinateMask.searchRadius, max(1000, 1.6 * displacement))
+        let t = max(0, 1 - distance / width)
+        return t * t * (3 - 2 * t)
+    }
+
+    private static func interpolate(_ a: Coordinate, _ b: Coordinate, _ t: Double) -> Coordinate {
+        if t == 0 { return a }
+        if t == 1 { return b }
+        return Coordinate(a.latitude + t * (b.latitude - a.latitude),
+                          a.longitude + t * (b.longitude - a.longitude))
     }
 
     public func original(_ point: Coordinate, near reference: Coordinate? = nil) -> Coordinate {
         guard self != .wgs84,
               (0...56).contains(point.latitude), (72...136).contains(point.longitude) else { return point }
-        var estimate = point
-        for _ in 0..<6 {
-            let projected = Self.offset(estimate)
-            estimate.latitude -= projected.latitude - point.latitude
-            estimate.longitude -= projected.longitude - point.longitude
+        func inverse(weight: Double) -> Coordinate {
+            var estimate = point
+            for _ in 0..<6 {
+                let shifted = Self.offset(estimate)
+                estimate = Coordinate(point.latitude - weight * (shifted.latitude - estimate.latitude),
+                                      point.longitude - weight * (shifted.longitude - estimate.longitude))
+            }
+            return estimate
+        }
+        let estimate = inverse(weight: 1)
+        if self == .appleStandard {
+            if needsOffset(estimate) { return estimate }
+            if display(point) == point { return point }
+            // The displayed point can lie across the border from its original.
+            // Solve for the same weight used by display(), independent of camera history.
+            var low = 0.0, high = 1.0
+            for _ in 0..<21 {
+                let weight = (low + high) / 2
+                let p = inverse(weight: weight)
+                if needsOffset(p) { low = weight; continue }
+                let distance = ChinaCoordinateMask.exteriorDistance(p) ?? ChinaCoordinateMask.searchRadius
+                let actual = Self.exteriorWeight(distance, displacement: Self.distance(p, Self.offset(p)))
+                if actual > weight { low = weight } else { high = weight }
+            }
+            return inverse(weight: (low + high) / 2)
         }
         // Classify the unshifted candidate, not the display coordinate. Near
         // a border both coordinate domains can overlap; the camera's previous
@@ -40,12 +81,27 @@ public enum MapAlignment: String, CaseIterable, Identifiable, Sendable {
         return estimate
     }
 
-    /// A GCJ/WGS boundary is a discontinuity. Split there instead of drawing a
-    /// false diagonal between differently projected vertices. Even a segment
-    /// with both endpoints on the same side can cross a narrow border twice.
+    /// Each input path is a single physical fragment. The automatic Apple
+    /// standard profile keeps it continuous. Strict GCJ modes split at the mask.
     public func displaySegments(_ points: [Coordinate]) -> [[Coordinate]] {
         guard points.count > 1 else { return [] }
         guard self != .wgs84 else { return [points] }
+        if self == .appleStandard {
+            var line = [display(points[0])]
+            func append(_ a: Coordinate, _ b: Coordinate) {
+                // Sparse track data can cross the whole transition in one edge.
+                if Self.distance(a, b) > 80 && ChinaCoordinateMask.nearBoundary(a, b) {
+                    let middle = Self.interpolate(a, b, 0.5)
+                    append(a, middle)
+                    append(middle, b)
+                } else {
+                    let end = display(b)
+                    if line.last != end { line.append(end) }
+                }
+            }
+            for (a, b) in zip(points, points.dropFirst()) { append(a, b) }
+            return line.count > 1 ? [line] : []
+        }
         var result: [[Coordinate]] = [], current: [Coordinate] = []
         var previousDomain: Bool?
         for (a, b) in zip(points, points.dropFirst()) {
@@ -104,6 +160,7 @@ public enum MapAlignment: String, CaseIterable, Identifiable, Sendable {
 /// Whole-degree interior cells are O(1). Only boundary cells use exact polygons.
 /// Geometry is reused by the renderer across pan/zoom and never fetched per point.
 enum ChinaCoordinateMask {
+    fileprivate static let searchRadius = 2_000.0 // metres
     private struct Document: Decodable {
         let include: [[[[Double]]]]
         let exclude: [[[[Double]]]]
@@ -243,6 +300,45 @@ enum ChinaCoordinateMask {
         Index(Document(include: $0.include + $0.exclude, exclude: []))
     }
     private static func index(includingSAR: Bool) -> Index? { includingSAR ? chinaBasemapIndex : mainlandIndex }
+    // Query a halo on both sides of tile and index-cell edges. For a point
+    // outside a polygon union the closest edge is on its exterior.
+    private static func nearbyCells(_ a: Coordinate, _ b: Coordinate) -> (x: ClosedRange<Int>, y: ClosedRange<Int>)? {
+        let latPad = searchRadius / 111_195
+        let lonPad = latPad / cos(56 * .pi / 180)
+        let west = max(72, min(a.longitude, b.longitude) - lonPad)
+        let east = min(136, max(a.longitude, b.longitude) + lonPad)
+        let south = max(0, min(a.latitude, b.latitude) - latPad)
+        let north = min(56, max(a.latitude, b.latitude) + latPad)
+        guard west <= east, south <= north else { return nil }
+        return (Int(floor(west * 20))...Int(floor(east * 20)),
+                Int(floor(south * 20))...Int(floor(north * 20)))
+    }
+    static func nearBoundary(_ a: Coordinate, _ b: Coordinate) -> Bool {
+        guard let cells = nearbyCells(a, b), let index = chinaBasemapIndex else { return false }
+        for y in cells.y {
+            for x in cells.x where index.edgeCells[Index.key(x, y)] != nil { return true }
+        }
+        return false
+    }
+    static func exteriorDistance(_ p: Coordinate) -> Double? {
+        guard p.isValid, let cells = nearbyCells(p, p), let index = chinaBasemapIndex else { return nil }
+        let my = 111_195.0, mx = my * cos(p.latitude * .pi / 180)
+        var best = searchRadius * searchRadius
+        for y in cells.y {
+            for x in cells.x {
+                for id in index.edgeCells[Index.key(x, y)] ?? [] {
+                    let edge = index.segments[id]
+                    let ax = (edge.ax - p.longitude) * mx, ay = (edge.ay - p.latitude) * my
+                    let dx = (edge.bx - edge.ax) * mx, dy = (edge.by - edge.ay) * my
+                    let length2 = dx * dx + dy * dy
+                    let t = length2 == 0 ? 0 : min(1, max(0, -(ax * dx + ay * dy) / length2))
+                    let ex = ax + t * dx, ey = ay + t * dy
+                    best = min(best, ex * ex + ey * ey)
+                }
+            }
+        }
+        return best < searchRadius * searchRadius ? sqrt(best) : nil
+    }
     static func contains(_ p: Coordinate, includingSAR: Bool) -> Bool {
         guard p.latitude.isFinite, p.longitude.isFinite,
               (0..<56).contains(p.latitude), (72..<136).contains(p.longitude) else { return false }

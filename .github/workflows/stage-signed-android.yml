@@ -7,11 +7,62 @@ on:
         required: true
       signed_sha256:
         description: SHA-256 of the APK verified on the publisher's computer
-        required: true
+        required: false
+      signature_response:
+        description: Base64 encoded signing response (public certificate and signature only)
+        required: false
 permissions:
   contents: write
   actions: read
 jobs:
+  sign-from-digest:
+    if: startsWith(github.ref, 'refs/tags/web-v') && inputs.signature_response != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check identity of the release and build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.build_run }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN")
+          jq -e --arg sha "$GITHUB_SHA" --arg tag "$GITHUB_REF_NAME" '.head_sha==$sha and .head_branch==$tag and .path==".github/workflows/stage-platform-packages.yml"' <<< "$info"
+          test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-unsigned
+          path: unsigned
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-signing-request
+          path: signing
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+      - name: Verify the APK with Android SDK and the previous release certificate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESPONSE: ${{ inputs.signature_response }}
+        run: |
+          set -euo pipefail
+          printf %s "$RESPONSE" | base64 -d > response.json
+          old=$(jq -er .previousSigner signing/signing-request.json)
+          version=$(cat Mobile/VERSION)
+          build=$(python3 -c 'import plistlib;print(plistlib.load(open("Config/Info.plist","rb"))["CFBundleVersion"])')
+          apk="Railway-Atlas-$version-build$build-Android.apk"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          python3 Mobile/release-apk-v2.py assemble unsigned/app-release-unsigned.apk "$apk" --source "$GITHUB_SHA" --cert-fingerprint "$old" --response response.json
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee signer.txt
+          "$tools/aapt" dump badging "$apk" > badging.txt
+          "$tools/zipalign" -c 4 "$apk"
+          python3 Mobile/verify-release-payload.py --kind android --commit "$GITHUB_SHA" --archive "$apk" --aapt "$tools/aapt" --apksigner "$tools/apksigner" --expected-android-signer "$old" --out android-release-receipt.json
+          gh release upload "$GITHUB_REF_NAME" "$apk" android-release-receipt.json
   stage:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest

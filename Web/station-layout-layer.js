@@ -5,6 +5,26 @@ const StationLayoutLayer = (() => {
   const byID = new Map(), drawn = new Map(), numbers = new Map(), renderers = {};
   const switches = {outline:"showsStationOutlines",concourse:"showsConcourses",platform:"showsPlatforms",passage:"showsPassengerPassages",entrance:"showsStationEntrances"};
   const colors = {outline:["#536981","#B9C8DA"], concourse:["#925216","#FFCD8F"], platform:["#216B62","#7FD3C4"], passage:["#864097","#E4ACF3"],entrance:["#12558A","#A9D6FF"]};
+  const kindNames={outline:"车站轮廓",concourse:"站厅",platform:"站台",passage:"通道",entrance:"出入口"};
+  function featureTitle(f) {
+    return f.accessTitle || f.name || [f.platformLabel,kindNames[f.kind]].filter(Boolean).join(" ");
+  }
+  function inspectFacility(f,at,choices=[]) {
+    RailMapLayers.inspect(featureTitle(f),{feature:kindNames[f.kind],network:f.network,id:f.id,...(f.level?{level:f.level}:{})},false,at);
+    if (choices.length<2) return;
+    const box=document.createElement("div"),title=document.createElement("div"),actions=document.createElement("div");
+    title.textContent="此处重叠的设施";title.className="info-label";box.append(title,actions);
+    actions.className="record-actions"; actions.setAttribute("role","group");actions.setAttribute("aria-label",title.textContent);
+    for (const other of choices) {
+      const button=document.createElement("button"),name=featureTitle(other),kind=kindNames[other.kind];
+      button.type="button";button.className="text-button";button.dataset.facilityId=other.id;
+      button.textContent=[kind,name!==kind?name:null,other.level?`楼层 ${other.level}`:null].filter(Boolean).join(" · ");
+      button.title=other.id;button.setAttribute("aria-pressed",String(other.id===f.id));
+      button.onclick=()=>{inspectFacility(other,at,choices);$("infoContent").querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});};
+      actions.append(button);
+    }
+    $("infoContent").prepend(box);
+  }
   const visits = new Map(), failures = new Map();
   const worldTiles = new Map();
   let worldIndex, worldView = "", worldRows = [], worldGeneration = 0, worldRetry = 0;
@@ -127,7 +147,8 @@ const StationLayoutLayer = (() => {
           if (badge) {
             const title=document.createElement("span");title.textContent=feature.accessTitle || text;
             marker.bindTooltip(title,{direction:"top"});
-            MapHit.bind(marker,()=>marker.openTooltip());
+            MapHit.bind(marker,e=>inspectFacility(feature,e.latlng,e.choices),{facility:feature});
+            marker.on("click",e=>{if(e.originalEvent?.type==="keypress" || e.originalEvent?.detail===0) inspectFacility(feature,marker.getLatLng());});
           }
           const el=marker.getElement();
           el.dataset.osmId=feature.id;
@@ -147,7 +168,7 @@ const StationLayoutLayer = (() => {
     const exits=candidates.filter(({feature})=>feature.kind==="entrance");
     const crowded=exits.filter(({feature})=>!place(feature));
     for (const {feature} of crowded) place(feature,true);
-    for (const {feature} of candidates) if (feature.kind!=="entrance") place(feature);
+    for (const {feature} of candidates) if (feature.kind!=="entrance" && !place(feature)) place(feature,true);
     for (const [id,{marker}] of numbers) if (!keep.has(id)) {marker.remove();numbers.delete(id);}
   }
   function refresh() {
@@ -188,7 +209,8 @@ const StationLayoutLayer = (() => {
       for (const entry of nearby) counts[entry.feature.kind]++;
       const summary=nearby.length ? `当前视野有车站轮廓 ${counts.outline}，站厅 ${counts.concourse}，站台 ${counts.platform}，通道 ${counts.passage}，出入口 ${counts.entrance}。` :
         p.mode==="online" ? "" : "本地没有当前视野的站区图形。";
-      status.textContent=z<StationLayoutOSM.minimumZoom.outline ? "放大到 Z14 可查看站区轮廓。" : [summary,message,
+      const partial=z>=16 && nearby.length && Object.values(counts).some(n=>!n) ? "数量为 0 表示资料未收录，不代表现场没有。" : "";
+      status.textContent=z<StationLayoutOSM.minimumZoom.outline ? "放大到 Z14 可查看站区轮廓。" : [summary,partial,message,
         snapshotError?"随包资料读取失败。":""].filter(Boolean).join(" ");
     }
     for (const {feature,paths} of nearby) {
@@ -205,9 +227,7 @@ const StationLayoutLayer = (() => {
       const layer=feature.area ? L.polygon(paths,options) :
         paths[0].length === 1 ?
           L.circleMarker(paths[0][0],{...options,radius:feature.kind==="entrance"?3:4}) : L.polyline(paths[0],options);
-      const kind = {outline:"车站轮廓",concourse:"站厅",platform:"站台",passage:"通道",entrance:"出入口"}[feature.kind];
-      MapHit.bind(layer, e => RailMapLayers.inspect(feature.accessTitle || feature.name || [feature.platformLabel,kind].filter(Boolean).join(" "),
-        {feature:kind,network:feature.network,id:feature.id},false,e.latlng));
+      MapHit.bind(layer, e=>inspectFacility(feature,e.latlng,e.choices),{facility:feature});
       layer.addTo(map);
       const path=layer.getElement();
       if(path) path.dataset.osmId=id;

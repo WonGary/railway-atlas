@@ -6,7 +6,7 @@ import CSQLite
 /// The JSON archive remains a portable backup. This database is the managed
 /// local copy used for bulk import, inspection and recovery.
 public enum RailwayPassportDatabase {
-    public static let schemaVersion = 2
+    public static let schemaVersion = 3
     public static let fileExtension = "railwaydb"
 
     public struct Summary: Equatable, Sendable {
@@ -25,7 +25,7 @@ public enum RailwayPassportDatabase {
 
     private static let schema = """
     PRAGMA application_id = 0x52415044;
-    PRAGMA user_version = 2;
+    PRAGMA user_version = 3;
     CREATE TABLE IF NOT EXISTS atlas_meta (
         key TEXT PRIMARY KEY NOT NULL,
         value TEXT NOT NULL
@@ -42,7 +42,8 @@ public enum RailwayPassportDatabase {
         note TEXT NOT NULL,
         timetable_json TEXT,
         updated_at TEXT NOT NULL,
-        ticket_json TEXT
+        ticket_json TEXT,
+        manual_routes_json TEXT
     ) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS idx_passport_journeys_date
         ON passport_journeys(service_date, departure, train);
@@ -86,13 +87,18 @@ public enum RailwayPassportDatabase {
                     try execute("PRAGMA user_version=2",on:database)
                     try writeMeta("schema_version",value:"2",on:database)
                 }
+                if try scalarInt("PRAGMA user_version", on:database) == 2 {
+                    try execute("ALTER TABLE passport_journeys ADD COLUMN manual_routes_json TEXT", on:database)
+                    try execute("PRAGMA user_version=3", on:database)
+                    try writeMeta("schema_version", value:"3", on:database)
+                }
             }
             try execute("DELETE FROM passport_journeys", on: database)
             let statement = try prepare("""
                 INSERT INTO passport_journeys(
                     journey_id,service_date,train,origin,destination,departure,
-                    status,source,note,timetable_json,updated_at,ticket_json
-                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+                    status,source,note,timetable_json,updated_at,ticket_json,manual_routes_json
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
             """, on: database)
             defer { sqlite3_finalize(statement) }
             for journey in journeys {
@@ -117,9 +123,17 @@ public enum RailwayPassportDatabase {
                 if let t = journey.ticket {
                     try bind(String(decoding:try JSONEncoder().encode(t),as:UTF8.self),to:statement,index:12)
                 }
+                if let r = journey.manualRouteChoices {
+                    try bind(String(decoding:try JSONEncoder().encode(r),as:UTF8.self),to:statement,index:13)
+                }
                 guard sqlite3_step(statement) == SQLITE_DONE else { throw databaseError(database) }
             }
             try writeMeta("updated_at", value: updatedAt, on: database)
+            // Optional metadata, so older v3 readers still see ordinary UUID primary keys.
+            // Replace it in the same transaction as the rows; deleting a ride forgets its alias.
+            let aliases = journeys.compactMap { $0.legacyWebID == $0.portableID ? $0.legacyWebID : nil }
+            if aliases.isEmpty { try execute("DELETE FROM atlas_meta WHERE key='r23_web_ids'", on:database) }
+            else { try writeMeta("r23_web_ids", value:String(decoding:try JSONEncoder().encode(aliases.sorted()),as:UTF8.self), on:database) }
             try writeMeta("journey_count", value: String(journeys.count), on: database)
             try execute("COMMIT", on: database)
         } catch {
@@ -207,10 +221,23 @@ public enum RailwayPassportDatabase {
     }
 
     private static func readManagedJourneys(on database: OpaquePointer) throws -> [RailJourney] {
-        let ticketColumn = try scalarInt("PRAGMA user_version",on:database) == 1 ? "NULL" : "ticket_json"
+        var aliases: [UUID:String] = [:]
+        if let raw = try scalarText("SELECT value FROM atlas_meta WHERE key='r23_web_ids'", on:database) {
+            guard raw.utf8.count <= 510_000 else { throw DataError.invalid("旧网页行程编号索引过大") }
+            let values = try JSONDecoder().decode([String].self,from:Data(raw.utf8))
+            guard values.count <= 10_000 else { throw DataError.invalid("旧网页行程编号过多") }
+            for name in values {
+                guard let key = RailJourney.legacyUUID(name), aliases.updateValue(name, forKey:key) == nil else {
+                    throw DataError.invalid("旧网页行程编号索引无效")
+                }
+            }
+        }
+        let version = try scalarInt("PRAGMA user_version",on:database)
+        let ticketColumn = version == 1 ? "NULL" : "ticket_json"
+        let choicesColumn = version < 3 ? "NULL" : "manual_routes_json"
         let statement = try prepare("""
             SELECT journey_id,service_date,train,origin,destination,departure,
-                   status,source,note,timetable_json,\(ticketColumn)
+                   status,source,note,timetable_json,\(ticketColumn),\(choicesColumn)
             FROM passport_journeys
             ORDER BY service_date DESC, departure DESC, train DESC
         """, on: database)
@@ -239,13 +266,17 @@ public enum RailwayPassportDatabase {
                 note: columnText(statement, 8) ?? "",
                 timetable: timetable
             )
+            journey.legacyWebID = aliases[id]
             if let raw = columnText(statement,10) {
                 journey.ticket = try JSONDecoder().decode(PassportTicket.self,from:Data(raw.utf8))
+            }
+            if let raw = columnText(statement, 11) {
+                journey.manualRouteChoices = try JSONDecoder().decode([String:String].self, from:Data(raw.utf8))
             }
             if let message = journey.validationMessage {
                 throw DataError.invalid("护照数据库记录无效：\(message)")
             }
-            try journey.timetable?.validate()
+            try journey.timetable?.validate(allowMissingCitation:true)
             result.append(journey)
             guard result.count <= 10_000 else { throw DataError.invalid("护照超过 10000 条记录") }
         }
@@ -279,7 +310,7 @@ public enum RailwayPassportDatabase {
         if let message = journey.validationMessage {
             throw DataError.invalid("导入的护照记录无效：\(message)")
         }
-        try journey.timetable?.validate()
+        try journey.timetable?.validate(allowMissingCitation:true)
         return journey
     }
 

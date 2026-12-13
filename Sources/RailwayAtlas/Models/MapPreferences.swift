@@ -10,7 +10,7 @@ enum BasemapStyle: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .standard: "标准地图"
-        case .satellite: "卫星影像"
+        case .satellite: "仅卫星影像"
         case .hybrid: "卫星与地名"
         }
     }
@@ -23,8 +23,19 @@ enum BasemapStyle: String, CaseIterable, Identifiable {
     }
 }
 
+extension SatelliteLabelSource {
+    var title: String {
+        switch self {
+        case .automatic: "自动"
+        case .openFreeMap: "OpenFreeMap · Liberty"
+        case .versaTiles: "VersaTiles"
+        }
+    }
+}
+
 enum BasemapSource: String, CaseIterable, Identifiable {
     case apple
+    case esri
     case gaode
     case openStreetMap
     case openFreeMap
@@ -33,9 +44,12 @@ enum BasemapSource: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    static let esriImagery = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+
     var title: String {
         switch self {
         case .apple: "Apple 地图"
+        case .esri: "Esri World Imagery"
         case .gaode: "高德地图"
         case .openStreetMap: "OpenStreetMap"
         case .openFreeMap: "OpenFreeMap · 矢量"
@@ -47,6 +61,7 @@ enum BasemapSource: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .apple: "MapKit 原生底图"
+        case .esri: "全球卫星与航空影像"
         case .gaode: "高德公开栅格瓦片"
         case .openStreetMap: "OSM 标准栅格地图"
         case .openFreeMap, .versaTiles: "街道、建筑和中文地名"
@@ -56,7 +71,7 @@ enum BasemapSource: String, CaseIterable, Identifiable {
 
     var defaultAlignment: MapAlignment {
         switch self {
-        case .openStreetMap, .openFreeMap, .versaTiles, .custom: .wgs84
+        case .esri, .openStreetMap, .openFreeMap, .versaTiles, .custom: .wgs84
         case .apple: .mainlandGCJ
         case .gaode: .mainlandOnlyGCJ
         }
@@ -65,6 +80,7 @@ enum BasemapSource: String, CaseIterable, Identifiable {
     var attributionTitle: String {
         switch self {
         case .apple: "Apple 地图"
+        case .esri: "Esri, Vantor, Earthstar Geographics, and the GIS User Community"
         case .gaode: "高德地图"
         case .openStreetMap: "© OpenStreetMap contributors"
         case .openFreeMap: "OpenFreeMap"
@@ -76,6 +92,7 @@ enum BasemapSource: String, CaseIterable, Identifiable {
     var attributionURL: URL? {
         switch self {
         case .apple: URL(string: "https://www.apple.com/maps/")
+        case .esri: URL(string: "https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9")
         case .gaode: URL(string: "https://lbs.amap.com/")
         case .openStreetMap: URL(string: "https://www.openstreetmap.org/copyright")
         case .openFreeMap: URL(string:"https://openfreemap.org/")
@@ -86,12 +103,14 @@ enum BasemapSource: String, CaseIterable, Identifiable {
 
     var isVector: Bool { self == .openFreeMap || self == .versaTiles }
     static let standardChoices: [BasemapSource] = [.apple, .gaode, .openStreetMap, .versaTiles, .openFreeMap, .custom]
-    static let satelliteChoices: [BasemapSource] = [.apple, .gaode, .custom]
+    static let satelliteChoices: [BasemapSource] = [.esri, .apple, .gaode, .custom]
 
     func template(for style: BasemapStyle, customStandard: String, customSatellite: String) -> String? {
         switch self {
         case .apple, .openFreeMap, .versaTiles:
             return nil
+        case .esri:
+            return style == .standard ? nil : Self.esriImagery
         case .gaode:
             switch style {
             case .standard:
@@ -111,6 +130,23 @@ enum BasemapSource: String, CaseIterable, Identifiable {
     static func validatedTemplate(_ value: String) -> String? {
         let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
         return AtlasConfiguration.validStreetTemplate(value) ? value : nil
+    }
+}
+
+/// The image determines the datum of its *own* labels, independently of the
+/// railway overlay's alignment preference. Unknown custom grids can be set manually.
+struct SatelliteLayers: Equatable {
+    let nativeType: MKMapType
+    let externalImagery: Bool
+    let labelDatum: MapAlignment?
+
+    init(_ source: BasemapSource, _ style: BasemapStyle, _ template: String?, customDatum: MapAlignment) {
+        externalImagery = style != .standard && template != nil
+        nativeType = externalImagery ? .satellite : style == .standard ? .standard : style.mapType
+        guard externalImagery, style == .hybrid else { labelDatum = nil; return }
+        if source == .custom {
+            labelDatum = template == BasemapSource.esriImagery ? .wgs84 : customDatum
+        } else { labelDatum = source.defaultAlignment }
     }
 }
 

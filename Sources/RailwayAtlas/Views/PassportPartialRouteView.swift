@@ -43,35 +43,68 @@ struct PassportMapChoices: View {
     var train = ""
     /// 足迹里实际采用的自动候选；预览默认显示它。
     var autoID = ""
-    var riderOnly = false
+    var wholeRide: RailJourney?
     var eligible: Set<String>?
     var onChange: (() -> Void)?
+    var onConfirmNext: (() -> Void)?
     @AppStorage private var choice: String
     @State private var options: [NationalJourneyPaths.MapAlternative] = []
     @State private var open = false
     @State private var preview = ""
     @State private var message = ""
+    @State private var recommendedID = ""
+    @State private var rationale = ""
     static func key(_ rideID: UUID, _ from: String, _ to: String) -> String {
         "passport-map-option/\(rideID.uuidString)/\(from)/\(to)"
     }
     static func riderKey(_ ride:RailJourney)->String {
         [key(ride.id,ride.from,ride.to),"rider",ride.date,ride.train,ride.departure].joined(separator:"/")
     }
-    init(rideID:UUID,from:String,to:String,kilometres:Double? = nil,train:String = "",autoID:String = "",eligible:Set<String>? = nil,riderKey:String? = nil,onChange:(() -> Void)? = nil) {
+    init(rideID:UUID,from:String,to:String,kilometres:Double? = nil,train:String = "",autoID:String = "",eligible:Set<String>? = nil,wholeRide:RailJourney? = nil,onConfirmNext:(() -> Void)? = nil,onChange:(() -> Void)? = nil) {
         self.from=from; self.to=to; self.kilometres=kilometres; self.train=train; self.autoID=autoID; self.onChange=onChange
         self.eligible=eligible
-        riderOnly = riderKey != nil
-        _choice = AppStorage(wrappedValue:"", riderKey ?? Self.key(rideID, from, to))
+        self.wholeRide=wholeRide; self.onConfirmNext=onConfirmNext
+        _choice = AppStorage(wrappedValue:"", wholeRide.map(Self.riderKey) ?? Self.key(rideID, from, to))
     }
-    private var automatic: NationalJourneyPaths.MapAlternative? {
-        kilometres == nil ? options.first
-            : options.first { $0.id == autoID } ?? NationalJourneyPaths.preferredCandidate(options, train:train)
+    private var defaultPreview: NationalJourneyPaths.MapAlternative? {
+        options.first { $0.id == autoID || $0.id == recommendedID }
+            ?? NationalJourneyPaths.preferredCandidate(options, train:train)
     }
     var body: some View {
-        DisclosureGroup("\(kilometres == nil ? "参考径路" : "改选径路") · \(from) → \(to)",isExpanded:$open) {
-            if let auto = automatic {
+        Group {
+            if onConfirmNext != nil { content }
+            else {
+                DisclosureGroup("参考径路 · \(from) → \(to)",isExpanded:$open) { content }
+            }
+        }
+        .onAppear { preview=choice }
+        .task(id:open || onConfirmNext != nil) {
+            guard open || onConfirmNext != nil, options.isEmpty else { return }
+            do {
+                let atlas = NationalJourneyPaths.shared
+                let candidates: [NationalJourneyPaths.MapAlternative]
+                if let ride = wholeRide {
+                    let result = try await atlas.passportRideOptions(ride)
+                    candidates = result.options
+                    recommendedID = result.automatic?.id ?? ""
+                    rationale = result.reason
+                } else if let kilometres {
+                    candidates = try await atlas.passportCandidates(from:from,to:to,kilometres:kilometres)
+                } else {
+                    candidates = try await atlas.mapAlternatives(from:from,to:to)
+                }
+                try Task.checkCancellation()
+                options = candidates.filter { candidate in
+                    candidate.fitsPlan != false && (eligible?.contains(candidate.id) ?? true)
+                }
+                message = "本机图库缺少符合条件的连续径路。"
+            } catch { if !Task.isCancelled { message=error.localizedDescription } }
+        }
+    }
+    @ViewBuilder private var content: some View {
+            if let auto = defaultPreview {
                 Picker("预览走向",selection:$preview) {
-                    Text("推荐预览").tag("")
+                    Text("优先预览").tag("")
                     ForEach(Array(options.enumerated()),id:\.element.id) { i, option in
                         Text("方案 \(i+1) · \(Int(option.kilometres.rounded())) km · \(NationalJourneyPaths.familyName(option.kilometres > 0 && option.counts == .zero ? option.families : option.mainFamilies))").tag(option.id)
                     }
@@ -79,30 +112,97 @@ struct PassportMapChoices: View {
                 let selected = options.first { $0.id == preview } ?? auto
                 JourneyContextMap(legs:[selected.points],from:from,to:to,ink:.railwayAccent,paper:Color.railwayCanvas)
                     .frame(height:180)
-                if onChange != nil {
+                Text("\(from) → \(to) · 约 \(Int(selected.kilometres.rounded())) km").font(.caption)
+                if !rationale.isEmpty { Text(rationale).font(.caption).foregroundStyle(.secondary) }
+                if onChange != nil || onConfirmNext != nil {
                     HStack {
-                        Button(choice==selected.id ? "已选此径路" : "确认我走的这条") {choice=selected.id}
-                            .disabled(choice==selected.id)
-                        if !choice.isEmpty { Button("撤销选择") {choice="";preview=""} }
+                        Button(onConfirmNext != nil ? "确认并下一段" : choice==selected.id ? "已选此径路" : "确认我走的这条") {
+                            if choice != selected.id { choice=selected.id; onChange?() }
+                            onConfirmNext?()
+                        }
+                        .disabled(choice==selected.id && onConfirmNext==nil)
+                        if !choice.isEmpty { Button("撤销选择") {choice="";preview="";onChange?()} }
                     }
-                    if riderOnly {Text("历史停站待补。确认后，地图会标明由本人选定。").font(.caption)}
+                    if wholeRide != nil {Text("确认后，地图将标为「本人选定」。乘车日时刻待补。").font(.caption)}
                 }
             } else { Text(message.isEmpty ? "读取本机轨迹…" : message).font(.caption) }
+    }
+}
+
+struct PassportReviewBatch: Identifiable {
+    struct Item {
+        let missing: PassportFootprint.Missing
+        let gap: PassportRouteCoverage.Gap?
+    }
+    let id = UUID()
+    let items: [Item]
+    init(_ missing: [PassportFootprint.Missing]) {
+        items = missing.flatMap { row in
+            if let gaps = row.coverage?.gaps, !gaps.isEmpty {
+                return gaps.map { Item(missing:row, gap:$0) }
+            }
+            return [Item(missing:row, gap:nil)]
         }
-        .onChange(of: choice) { onChange?() }
-        .onAppear { preview=choice }
-        .task(id:open) {
-            guard open, options.isEmpty else { return }
-            do {
-                if let kilometres {
-                    options = try await NationalJourneyPaths.shared.passportCandidates(from:from,to:to,kilometres:kilometres)
-                } else {
-                    options = try await NationalJourneyPaths.shared.mapAlternatives(from:from,to:to)
+    }
+}
+
+struct PassportReviewQueue: View {
+    let batch: PassportReviewBatch
+    let changed: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var index = 0
+    var body: some View {
+        VStack(alignment:.leading, spacing:12) {
+            HStack {
+                Text("连续核查径路").font(.headline)
+                Spacer()
+                Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            if batch.items.indices.contains(index) {
+                let item = batch.items[index], row = item.missing, ride = row.journey
+                Text("第 \(index+1) / \(batch.items.count) 项").font(.caption).monospacedDigit()
+                Text("\(ride.date)  \(ride.train)  \(ride.from) → \(ride.to)").fontWeight(.semibold)
+                ScrollView {
+                    VStack(alignment:.leading, spacing:8) {
+                        if let history = row.timetable {
+                            Text(history.table.source.title).font(.caption).foregroundStyle(.secondary)
+                            Text(history.table.stops.map(\.station).joined(separator:" → ")).font(.caption)
+                        }
+                        if let gap = item.gap, let history = row.timetable {
+                            Text("核对区段  \(gap.from) → \(gap.to)").fontWeight(.medium)
+                            Text(gap.reason).font(.caption).foregroundStyle(.secondary)
+                            PassportMapChoices(rideID:ride.id,from:gap.from,to:gap.to,
+                                kilometres:history.kilometres.indices.contains(gap.id+1) ? Double(history.kilometres[gap.id+1]-history.kilometres[gap.id]) : nil,
+                                train:ride.train,eligible:row.coverage?.eligibleChoices[gap.id],onConfirmNext:{index+=1},onChange:changed)
+                        } else if row.timetable == nil && row.coverageIssue == nil {
+                            PassportMapChoices(rideID:ride.id,from:ride.from,to:ride.to,train:ride.train,wholeRide:ride,
+                                               onConfirmNext:{index+=1},onChange:changed)
+                        } else {
+                            Text(row.coverageIssue ?? row.reason)
+                            if let coverage = row.coverage {
+                                PassportPartialRouteView(coverage:coverage,rideID:ride.id,kilometres:row.timetable?.kilometres ?? [],
+                                                         train:ride.train,onChange:changed)
+                            }
+                        }
+                    }.frame(maxWidth:.infinity, alignment:.leading)
+                }.id(index)
+                HStack {
+                    Button("上一项") { index-=1 }.disabled(index==0)
+                    Spacer()
+                    Button("跳过") { index+=1 }
                 }
-                if let eligible { options = options.filter { eligible.contains($0.id) } }
-                message = "本机图库缺少符合条件的连续径路。"
-            } catch { if !Task.isCancelled { message=error.localizedDescription } }
-        }
+            } else {
+                Text("本轮已看完。跳过的行程仍保留在待核清单。")
+                HStack {
+                    if index>0 {Button("上一项") {index-=1}}
+                    Spacer()
+                    Button("完成") {dismiss()}
+                }
+            }
+        }.padding()
+        #if os(macOS)
+        .frame(minWidth:490, minHeight:420, idealHeight:540)
+        #endif
     }
 }
 

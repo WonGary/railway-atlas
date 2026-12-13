@@ -9,8 +9,11 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>铁道漫游</title>
   <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="preload" href="./station-directory/overviews/index.json" as="fetch" crossorigin="anonymous">
   <link rel="apple-touch-icon" href="./touch.png">
   <link rel="stylesheet" href="./vendor/leaflet.css">
+  <link rel="stylesheet" href="./assistant-reader/reader.css">
+  <link rel="stylesheet" href="./satellite-labels/maplibre-gl.css">
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./ticket-typography.css?v=0.6.1">
   <!-- begin hosted analytics
@@ -19,7 +22,7 @@
 </head>
 <body>
   <header id="mapTopbar" class="topbar" data-ui-surface="topbar" data-window-name="顶部栏">
-    <div class="brand"><h1>铁道漫游</h1><span title="构建 20 · r23 · 票面字体 0.6.1" id="versionBadge">0.9.0</span></div>
+    <div class="brand"><h1>铁道漫游</h1><span title="候选版 · 构建 22" id="versionBadge">1.0.0 RC1</span></div>
     <div class="top-actions">
       <button id="toggleWorkspace" class="text-button" aria-controls="workspacePanel" title="打开面板">面板</button>
       <button id="homeMap" class="text-button" title="返回全国视野">全国</button>
@@ -130,6 +133,19 @@
           </nav>
           <section class="experience-page" data-experience-page="passport">
             <div id="androidTicketScan" class="record-actions" hidden><button id="scanPhoto" class="primary-button" type="button">拍摄纸票</button><button id="scanAlbum" class="text-button" type="button">从照片还原票面</button></div>
+            <dialog id="paperScanDialog" class="station-dialog" aria-labelledby="paperScanTitle">
+              <form id="paperScanForm" class="dialog-content local-form" autocomplete="off">
+                <h3 id="paperScanTitle">核对纸票</h3>
+                <p id="paperScanStatus" class="panel-note" role="status"></p>
+                <div id="paperScanFields" class="two-fields"></div>
+                <label>身份行（仅本次核对）<input id="scanIdentity" autocomplete="off"></label>
+                <div class="record-actions">
+                  <button type="submit" value="save" class="primary-button">存入铁路护照</button>
+                  <button type="submit" value="card" class="text-button">制作明信片</button>
+                  <button id="paperScanClose" type="button" class="text-button">取消</button>
+                </div>
+              </form>
+            </dialog>
             <div id="passportSummary" class="passport-summary"></div>
             <details id="yearReview" class="field-group"><summary>年度回顾<span class="group-value" id="yearReviewValue"></span></summary>
               <div class="year-head">
@@ -193,7 +209,7 @@
                 <label>车次<input id="datedTimetableNumber" placeholder="如 G303" required maxlength="40"></label></div>
                 <button type="submit" class="text-button">查车次</button>
               </form>
-              <p class="panel-note">按始发日查整趟停站。2024-10-11 至 2026-06-30 可查七期历史排图，首次读取当期约 2–3 MB；另可查随站表 GTFS 日历覆盖的日期。已缓存的资料可离线复查。当天实际开行可能有调整。查询在浏览器内完成。</p>
+              <p class="panel-note">按始发日查整趟停站。本版历史排图覆盖 2024-04-10 至 2026-06-30；另可查随站表日历覆盖的日期。首次需读取当期资料，已缓存的版次可离线复查。时刻是排图，不是当天运行实绩。<a href="./guide/index.html#trains">怎样查途中站、跨日和环线</a></p>
               <p id="datedCalendarStatus" role="status"></p><div id="datedCalendarResults"></div>
               <p class="panel-note">对照资料：CRTransfer 提供距离始发日最近、相差不超过 14 天的快照。快照可能沿用旧线路，不作为当天开行证明。按途中上车日查跨夜列车可用 Mac App。</p>
               <button id="datedTimetableLoad" type="button" hidden></button>
@@ -415,14 +431,16 @@
               <label>导出格式<select id="cardExportFormat"><option value="ticket">票据 PDF（85.6 × 54 毫米）</option><option value="a4">A4 打印 PDF</option><option value="wallpaper">手机壁纸 PNG（1080 × 1920）</option><option value="svg">SVG（内嵌票面图像）</option></select></label>
               <button id="exportCardFormat" type="button" class="text-button">导出选定格式</button>
               <!-- /ticket:export -->
-              <button id="createRideShare" type="button" class="text-button">生成区间分享码</button>
+              <button id="createRideShare" type="button" class="text-button">准备公开区间</button>
               <div id="rideShareResult" hidden>
+                <p id="rideSharePreview" class="panel-note"></p>
                 <canvas id="rideShareQR" width="240" height="240" aria-label="打开此乘车区间的二维码"></canvas>
                 <a id="rideShareLink" target="_blank" rel="noopener noreferrer">打开公开车次区间</a>
-                <button id="copyRideShare" type="button" class="text-button">复制路线链接</button>
-                <button id="saveRideShare" type="button" class="text-button">保存分享码</button>
+                <button id="systemRideShare" type="button" class="text-button">系统分享</button>
+                <button id="copyRideShare" type="button" class="text-button">复制公开链接</button>
+                <button id="saveRideShare" type="button" class="text-button">保存纯二维码图片</button>
                 <label><input id="printRideQR" type="checkbox">用公开区间链接替换票面文字码</label>
-                <p class="panel-note">区间链接只分享车次、乘车日期与上下车站。</p>
+                <p class="panel-note">朋友能看到上面的日期、公开班次、上下车站和开点。不含姓名、座位、票号或备注。发图片时可只保存这张二维码；完整票面是另一份文件。</p>
               </div>
               <p id="cardExportStatus" class="panel-note" role="status"></p>
             </details>
@@ -471,8 +489,10 @@
                   <option value="railway">OpenRailwayMap</option>
                 </optgroup>
                 <optgroup label="卫星影像">
+                  <option value="esri-satellite">卫星影像 · Esri World Imagery</option>
+                  <option value="esri-hybrid">卫星与地名 · Esri / OpenFreeMap</option>
                   <option value="satellite">卫星影像 · NASA Blue Marble</option>
-                  <option value="hybrid">卫星与地名 · NASA / CARTO</option>
+                  <option value="hybrid">卫星与地名 · NASA / OpenFreeMap</option>
                 </optgroup>
               </select>
             </label>
@@ -499,6 +519,7 @@
           </details>
         </section>
         <section class="workspace-page" data-page="settings" hidden>
+          <nav class="panel-note" aria-label="使用与下载"><a href="./guide/index.html">使用手册</a> · <a href="./guide/index.html#lines">线路没显示全？</a> · <a href="./guide/features.html">平台功能对照</a> · <a href="./release/index.html">发布与下载</a></nav>
           <h3 class="settings-heading">地图与界面</h3>
           <div id="mapSettings"></div>
           <h3 class="settings-heading">票面与乘车人</h3>
@@ -528,6 +549,7 @@
           <!-- /ticket:settings -->
           <p id="offlineReady" class="panel-note" role="status" hidden></p>
           <details class="settings-backup"><summary>地图设置备份</summary>
+            <p class="panel-note">换浏览器时可带走底图、外观和图层开关。旧备份没记的铁路、城轨和在建开关保留当前选择。导入原生配置时，只读取网页支持的地图设置；护照、问答和密钥不在这份备份里。</p>
             <button class="text-button" id="exportMapSettings">导出地图设置</button>
             <label class="file-button">导入地图设置 JSON<input type="file" id="importMapSettings" accept=".json,application/json"></label>
           </details>
@@ -536,7 +558,7 @@
             <h3 id="creditsHeading" class="visually-hidden">地图来源与版权</h3>
             <div>当前图层 <div id="activeMapCredits"></div></div>
             <p>铁路、城市轨道和站区数据 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>，采用 <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>。</p>
-            <p>底图与瓦片 · <a href="https://openrailwaymap.app/">OpenRailwayMap</a>、<a href="https://versatiles.org/">VersaTiles</a>、<a href="https://openfreemap.org/">OpenFreeMap</a>、<a href="https://openmaptiles.org/">© OpenMapTiles</a>、<a href="https://www.earthdata.nasa.gov/data/tools/gibs">NASA GIBS / Blue Marble</a>、<a href="https://carto.com/attribution/">© CARTO</a></p>
+            <p>底图与瓦片 · <a href="https://openrailwaymap.app/">OpenRailwayMap</a>、<a href="https://versatiles.org/">VersaTiles</a>、<a href="https://openfreemap.org/">OpenFreeMap</a>、<a href="https://openmaptiles.org/">© OpenMapTiles</a>、<a href="https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9">Esri World Imagery</a>、<a href="https://www.earthdata.nasa.gov/data/tools/gibs">NASA GIBS / Blue Marble</a>。卫星地名使用 <a href="./satellite-labels/LICENSE.txt">MapLibre</a> 和 <a href="./satellite-labels/Liberty-LICENSE.md">Liberty 样式</a>。</p>
             <p>车次与径路 · <a href="https://cnrail.geogv.com/">中国铁路地图</a>、<a href="https://github.com/wensimehrp/chinese-railway-gtfs">Jeremy Gao</a>（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>）。本机时刻库 · <a href="http://www.lltskb.com/">路路通</a></p>
             <p>沿线地理 · <a href="https://www.naturalearthdata.com/">Natural Earth</a>。本机导入的陆界和省界来源见轮廓文件。</p>
             <p>感谢 <a href="https://github.com/Xulostinty/make_ticket">Xulostinty / make_ticket</a> 提供票面排字参考与 CRTicket Digits。车次数字参考 <a href="./licenses/TICKET-FONTS.txt">Liberation Serif</a>。</p>
@@ -562,6 +584,7 @@
       <div id="footprintBar" class="footprint-bar" role="status" hidden><span id="footprintBarText"></span><button id="footprintBarBack" type="button">返回护照</button><button id="footprintBarClose" type="button" aria-label="清除地图上的足迹">清除</button></div>
       <div id="lineFocusBar" class="line-focus-bar" data-ui-surface="lineFocus" data-window-name="高亮线路" hidden>
         <span aria-live="polite"><strong id="lineFocusName"></strong> <small id="lineFocusNote"></small></span>
+        <details id="lineGapList" hidden><summary>待查区间</summary><ul aria-label="尚缺轨迹的相邻站所"></ul></details>
         <button id="clearLineFocus" class="text-button" type="button">恢复全图</button>
         <button id="minimizeLineFocus" class="collapse-button" data-fold type="button" aria-label="收起高亮线路">−</button>
       </div>
@@ -588,6 +611,10 @@
         <div id="baseLayerWarningWindow" class="map-notice-window" data-ui-surface="notice" data-window-name="底图提示">
           <p id="baseLayerWarning" role="status" hidden></p>
           <button class="collapse-button" data-fold type="button" aria-label="收起底图提示">−</button>
+        </div>
+        <div class="map-notice-window" id="satelliteLabelWarningWindow" data-ui-surface="notice" data-window-name="卫星地名">
+          <p id="satelliteLabelWarning" role="status" hidden>卫星地名暂未载入。可继续查看影像，或切到纯影像后再打开地名。</p>
+          <button class="collapse-button" data-fold type="button" aria-label="收起卫星地名提示">−</button>
         </div>
         <div id="mapDataErrorWindow" class="map-notice-window" data-ui-surface="mapError" data-window-name="地图错误">
           <p id="mapDataError" role="alert" hidden></p>
@@ -622,6 +649,7 @@
           <h2 id="infoTitle">尚未选择要素</h2>
         </div>
         <div class="header-actions">
+          <button id="lineStationSheet" type="button" class="text-button" aria-controls="infoContent" aria-expanded="true">收起资料</button>
           <button id="favoriteStation" class="icon-button" title="收藏要素" aria-label="收藏要素" hidden>☆</button>
           <button id="minimizeInfo" class="collapse-button" data-fold type="button" aria-label="收起要素信息">−</button>
           <button id="closeInfo" class="icon-button" title="关闭要素信息" aria-label="关闭要素信息">×</button>
@@ -727,6 +755,10 @@
     <button id="toggleShelf" class="collapse-button" type="button" aria-controls="uiShelfItems" aria-expanded="true" aria-label="收起恢复架">−</button>
     <div id="uiShelfItems"></div>
   </nav>
+  <dialog id="replyReader" aria-labelledby="replyReaderTitle">
+    <header><strong id="replyReaderTitle">阅读回答</strong><button type="button" id="replyReaderMarkdown">复制 Markdown</button><form method="dialog"><button autofocus>完成</button></form></header>
+    <article id="replyReaderBody" class="atlas-prose"></article>
+  </dialog>
   <dialog id="assistantHistoryDialog" class="station-dialog" data-ui-surface="chatHistory" data-window-name="问答历史">
     <div class="dialog-header">
       <div><span class="eyebrow">本机保存</span><h2>问答历史</h2></div>
@@ -767,6 +799,7 @@
   <script src="./vendor/leaflet.js"></script>
   <script src="./vendor/vector.js"></script>
   <script src="./vector-basemap.js"></script>
+  <script src="./satellite-overlay.js"></script>
   <script src="./library.js"></script>
   <script src="./cache-client.js"></script>
   <script src="./map-preferences.js"></script>
@@ -775,6 +808,7 @@
   <script src="./metro-loader.js"></script>
   <script src="./map-hit.js"></script>
   <script src="./station-labels.js"></script>
+  <script src="./line-station-lookup.js"></script>
   <script src="./line-focus.js"></script>
   <script src="./data/station-layouts.js"></script>
   <script src="./station-layout-layer.js"></script>
@@ -795,6 +829,7 @@
   <script src="./data/ticket-stock.js"></script><script src="./data/specimen-editor.js?v=0.6.1"></script><script src="./paper-ticket.js"></script><script src="./sale-code.js"></script><script src="./ticket-vault.js"></script>
   <script src="./ticket-face.js"></script><script src="./dated-calendar.js"></script><script src="./dated-timetable.js"></script>
   <script src="./data/station-transliterations.js"></script>
+  <script src="./station-directory/paper-scan.js"></script>
   <script src="./card-map.js"></script>
   <script src="./station-directory/panel.js"></script>
   <script src="./station-board.js"></script>
@@ -804,6 +839,8 @@
   <script src="./journey-keepsakes.js"></script>
   <script src="./year-review.js"></script>
   <script src="./postcard-editor.js"></script>
+  <script src="./assistant-reader/markdown-it.min.js"></script>
+  <script src="./assistant-reader/render.js"></script>
   <script src="./app.js"></script>
   <script src="./rail-games.js"></script>
   <script src="./route-inspector.js"></script>

@@ -27,6 +27,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Check release verifier and requested source
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node Scripts/generate-xcode.mjs --check
+          python3 -B Mobile/check-release-payload.py
       - name: Archive the native app for physical devices
         shell: bash
         run: |
@@ -36,6 +41,9 @@ jobs:
           test "${sdk%%.*}" -ge 26
           version=$(cat Mobile/VERSION)
           build=$(plutil -extract CFBundleVersion raw Config/Info.plist)
+          ios_build=$(cat Mobile/IOS_BUILD)
+          [[ "$ios_build" =~ ^[0-9]+$ ]]
+          if (( ios_build > build )); then build="$ios_build"; fi
           archive="$RUNNER_TEMP/Railway-Atlas.xcarchive"
           xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS \
             -configuration Release -destination 'generic/platform=iOS' \
@@ -65,13 +73,22 @@ jobs:
           cmp "$app/station-directory/section-router.js" Web/station-directory/section-router.js
           diff -qr "$app/station-directory/sections" Web/station-directory/sections
           codesign --verify --deep --strict "$app"
-          find "$app" -name 'metro-snapshot-beijing.json' | grep -q .
+          test -n "$(find "$app" -name metro-snapshot-beijing.json -print -quit)"
+          diff -qr "$app/station-directory/rail-offline" Web/station-directory/rail-offline
           mkdir -p out
           ditto -c -k --keepParent "$archive" "out/Railway-Atlas-$version-iOS-xcarchive.zip"
           mkdir -p "$RUNNER_TEMP/ios-package/Payload"
           ditto --norsrc --noextattr "$app" "$RUNNER_TEMP/ios-package/Payload/RailwayAtlas-iOS.app"
           codesign --verify --strict --deep "$RUNNER_TEMP/ios-package/Payload/RailwayAtlas-iOS.app"
           ditto -c -k --norsrc --noextattr --keepParent "$RUNNER_TEMP/ios-package/Payload" "out/Railway-Atlas-$version-build$build-iOS.ipa"
+          python3 Mobile/verify-release-payload.py --kind ios --commit "$GITHUB_SHA" \
+            --archive "out/Railway-Atlas-$version-build$build-iOS.ipa" --out ios-payload.json
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: ios-payload-receipt
+          path: ios-payload.json
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
           name: ios-device-archive

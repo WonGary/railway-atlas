@@ -2,10 +2,78 @@
 import AppKit
 import MapKit
 import RailwayCore
+import SwiftUI
 
 /// Explicit QA snapshots of the real basemap with cached OSM rail geometry.
 @MainActor
 enum BorderUIValidation {
+    /// Render cached WGS84 tracks through the actual map, including picking and focus.
+    static func inspectManzhouli(data: URL, directory: URL) async throws {
+        let dataset = try JSONDecoder().decode(RailwayDataset.self, from: Data(contentsOf: data))
+        let store = RailwayMapStore()
+        store.mapMode = .offline
+        store.dataset = dataset
+        store.automaticDetail = false
+        let region = MKCoordinateRegion(center: Coordinate(49.6208, 117.373).location,
+                                        span: .init(latitudeDelta: 0.063, longitudeDelta: 0.115))
+        store.region = region
+        store.rebuildIndex()
+        store.rebuildVisible()
+        let host = NSHostingView(rootView: AppleRailwayMap(store: store).preferredColorScheme(.light))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 540),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        func findMap(_ view: NSView) -> MKMapView? {
+            if let map = view as? MKMapView { return map }
+            for child in view.subviews {
+                if let map = findMap(child) { return map }
+            }
+            return nil
+        }
+        try await Task.sleep(for: .seconds(1))
+        guard let map = findMap(host), let renderer = map.delegate as? AppleRailwayMap.Coordinator,
+              let line = dataset.lines.first(where: {
+                  $0.name == "滨洲线" && MapAlignment.mainlandGCJ.displaySegments($0.coordinates).count == 2
+              }) else { throw DataError.invalid("缺少满洲里跨境轨道或 MapKit 视图") }
+        let old = MapAlignment.mainlandGCJ.displaySegments(line.coordinates)
+        let gap = MapAlignment.distance(old[0].last!, old[1].first!)
+        var notes = [String(format: "WGS84 source %@. Previous display gap %.2f m.", line.id, gap)]
+        for (name, style, expected) in [
+            ("standard-before", BasemapStyle.standard, MapAlignment.mainlandGCJ),
+            ("satellite", .satellite, .wgs84), ("standard-after", .standard, .appleStandard)
+        ] {
+            store.standardBasemapSource = .apple
+            store.satelliteBasemapSource = .esri
+            store.automaticAlignment = name != "standard-before"
+            store.basemapStyle = style
+            if !store.automaticAlignment { store.alignment = .mainlandGCJ }
+            store.region = region
+            store.cameraRevision += 1
+            try await Task.sleep(for: .seconds(4))
+            guard store.alignment == expected, let paths = renderer.geometry[line.id]?.2,
+                  paths.count == (name == "standard-before" ? 2 : 1),
+                  (renderer.basemapOverlay != nil) == (style == .satellite),
+                  try await OnlineUIValidation.capture(name, directory: directory, window: window) == .compositor
+            else { throw DataError.invalid("\(name) 底图或实际轨道分段错误") }
+            notes.append("\(name): \(paths.count) MapKit polyline(s)")
+        }
+        // At this scale several parallel rails can fall in the same pick tolerance.
+        let raw = Coordinate(49.6312, 117.3371)
+        let tap = map.convert(store.alignment.display(raw).location, toPointTo: map)
+        renderer.pickFeature(tap, map: map, touch: false)
+        guard let id = store.selection?.id, let selected = dataset.lines.first(where: { $0.id == id }),
+              store.lineFocus?.includes(selected) == true else { throw DataError.invalid("国境过渡区点击没有选中轨道") }
+        renderer.updateFocus(store.lineFocus, on: map)
+        guard renderer.focusAlignment == .appleStandard, !renderer.focusPieces.isEmpty else {
+            throw DataError.invalid("选中轨道未生成同坐标的高亮")
+        }
+        notes.append("Hit and focus: \(selected.id), \(selected.name)")
+        try notes.joined(separator: "\n").write(to: directory.appendingPathComponent("manzhouli.ok"), atomically: true, encoding: .utf8)
+    }
+
     static func inspectMacao(data: URL, directory: URL, hongKong: Bool = false, satellite: Bool = false) async throws {
         let features = try MetroRouteDecoder.decode(Data(contentsOf: data))
         let lines = features.lines.filter { !($0.routes ?? []).isEmpty }

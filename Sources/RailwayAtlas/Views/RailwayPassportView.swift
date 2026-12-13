@@ -29,6 +29,7 @@ struct JourneyImportBatch: Identifiable {
     var isBookReview = false
     var paperReviews: [UUID:PaperScanReview] = [:]
     var captureBatchID: UUID?
+    var backupIDs: Set<UUID> = []
 
     static func section(_ journey: RailJourney) -> Self {
         .init(journeys: [PassportActivity.pending(journey, source: journey.source)], notes: [], isSection: true)
@@ -611,7 +612,12 @@ struct RailwayPassportView: View {
         reading = true
         Task {
             let result = await JourneyDocumentImport.read(urls, databasesOnly: databasesOnly)
-            batch = JourneyImportBatch(journeys: result.journeys, notes: result.notes, paperReviews: result.paperReviews)
+            var seen = Set(passport.journeys.map(\.id)), notes = result.notes
+            let rows = result.journeys.filter { !result.backupIDs.contains($0.id) || seen.insert($0.id).inserted }
+            if rows.count != result.journeys.count {
+                notes.append("跳过 \(result.journeys.count - rows.count) 条已有编号的备份记录，保留原有行程和本机修改。")
+            }
+            batch = JourneyImportBatch(journeys: rows, notes: notes, paperReviews: result.paperReviews, backupIDs:result.backupIDs)
             reading = false
         }
     }
@@ -656,7 +662,7 @@ struct RailwayPassportView: View {
                 table = try? await NationalJourneyPaths.shared.timetable(train: journey.train, date: journey.date,
                     from: journey.from, to: journey.to, boarding: true, departure: journey.departure)
             }
-            if let table, let segment = try? PassportActivity.segment(table, from: journey.from, to: journey.to) {
+            if let table, let range=table.passengerRange(for:journey), let segment = try? PassportActivity.segment(table, indices:range) {
                 model.passportActivity.record(segment, as: .browsed)
             }
         }
@@ -677,7 +683,7 @@ struct RailwayPassportView: View {
             }.disabled(reading || passport.readOnly)
             Button("导出完整护照 JSON") {
                 do {
-                    exportFile = ExperienceFile(try RailJourneyArchive(journeys: passport.journeys).encode())
+                    exportFile = ExperienceFile(try passport.archiveData())
                     exportType = .json; exportName = "铁路护照"; exporting = true
                 } catch { passport.error = error.localizedDescription }
             }.disabled(!passport.hasReadableSnapshot)
@@ -1015,7 +1021,7 @@ struct JourneyImportReviewView: View {
         let conflicts = selected.intersection(Set(fresh.keys))
         if batch.isBookReview, !conflicts.isEmpty { selected.subtract(conflicts); recomputeDuplicates(); return }
         if !conflicts.isEmpty, !allowSimilar { matches = fresh; confirmSimilar = true; return }
-        if passport.importReviewed(rows) { onSaved(Set(rows.map(\.id))); dismiss() }
+        if passport.importReviewed(rows, keepingExisting:batch.backupIDs) { onSaved(Set(rows.map(\.id))); dismiss() }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {

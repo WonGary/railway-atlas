@@ -22,6 +22,77 @@ final class RailwayMapStore: ObservableObject {
     }()
     @Published var stationBoardPins: [RailStation] = [] { didSet { visibleNeedsRebuild = true } }
     @Published private(set) var lineFocus: MapLineFocus?
+    typealias OverviewLoad = @Sendable (String, [String]?) async throws -> LineOverviewReader.Result?
+    private let loadOverview: OverviewLoad
+    typealias StationLookup = @Sendable (LineOverviewReader.Result, InspectionLine) async throws -> [RailStation]
+    private let lookupStations: StationLookup
+    private enum FocusUpdate: Sendable {
+        case pins([RailStation]), tracks(InspectionLineAtlas.Drawing), stationSourceFailed
+    }
+    private var overviewWork: Task<Void,Never>?, overviewNotice: Task<Void,Never>?
+    private var overviewID: UUID?, overviewMayFit = false, overviewCamera = 0
+    @Published private(set) var refreshingDirectorySections = false
+    private var displayedOverview: LineOverviewReader.Result?
+    private var cnCoarse:[RailLine]=[], cnDetail:[RailLine]=[], cnCombined:[RailLine]?
+    private var cnWindow:MapBounds?, cnTask:Task<Void,Never>?, cnLevel = -1
+    private var cnStarted=false
+    @Published private(set) var cnInstalled=ChinaRailPackStore.Installed()
+    @Published private(set) var cnPackStatus=""
+    @Published private(set) var cnDownloading=false
+    func prepareOfflinePacks() async {
+        guard !cnStarted else{return};cnStarted=true
+        cnInstalled=await ChinaRailPackStore.shared.installed()
+        cnCoarse=await Task.detached(priority:.utility){ChinaRailOffline.coarseLines()}.value
+        if mapMode == .offline { mergeOfflineTracks();rebuildIndex();rebuildVisible();refreshOfflineTracks() }
+    }
+    private func mergeOfflineTracks() {
+        let local=dataset?.lines ?? []
+        let detailed=Set(cnDetail.map(\.id))
+        cnCombined=cnCoarse+local.filter{!detailed.contains($0.id)}+cnDetail
+        // Preserve an imported map when neither national layer is present.
+        if cnCoarse.isEmpty && cnDetail.isEmpty{cnCombined=nil}
+    }
+    func refreshOfflineTracks(force:Bool=false) {
+        guard mapMode == .offline else{cnTask?.cancel();cnWindow=nil;return}
+        let z=displayZoom,level=z<9 ? 0 : z<12 ? 1:2,view=MapBounds(region:region)
+        if !force,cnLevel==level,let w=cnWindow,w.south<=view.south,w.north>=view.north,w.west<=view.west,w.east>=view.east{return}
+        cnTask?.cancel();let buffered=view.expanded(by:0.35);cnWindow=buffered;cnLevel=level
+        guard level>0,!cnInstalled.cells.isEmpty else{
+            if !cnDetail.isEmpty{cnDetail=[];mergeOfflineTracks();rebuildIndex();rebuildVisible()};return
+        }
+        let installed=cnInstalled
+        cnTask=Task{[weak self] in
+            do{
+                let rows=try await ChinaRailPackStore.shared.visible(buffered,installed:installed,zoom:z)
+                try Task.checkCancellation();guard let self,mapMode == .offline else{return}
+                cnDetail=rows;mergeOfflineTracks();rebuildIndex();rebuildVisible()
+            }catch{if !Task.isCancelled{self?.cnPackStatus=error.localizedDescription;self?.cnWindow=nil}}
+        }
+    }
+    func installOfflineRegion(_ scope:String) async {
+        guard !cnDownloading,let m=ChinaRailOffline.manifest else{return}
+        cnDownloading=true;cnPackStatus="正在读取细轨…"
+        defer{cnDownloading=false}
+        do {
+            try await ChinaRailPackStore.shared.install(scope,manifest:m) { [weak self] n,t in
+                await self?.setPackProgress(n,t)
+            }
+            cnInstalled=await ChinaRailPackStore.shared.installed();cnPackStatus="已保存，可在本地地图放大查看。";refreshOfflineTracks(force:true)
+        }catch{cnPackStatus=error.localizedDescription+"。原有地图仍可使用。"}
+    }
+    private func setPackProgress(_ n:Int,_ t:Int){cnPackStatus=String(format:"已校验 %.1f / %.1f MB",Double(n)/1e6,Double(t)/1e6)}
+    func reloadOfflineInstallState() async {cnInstalled=await ChinaRailPackStore.shared.installed();refreshOfflineTracks(force:true)}
+    func focusOffline(_ row:ChinaRailOffline.Line) {
+        selection=nil;clearLineFocus()
+        lineFocus=MapLineFocus(title:row.name,trackName:row.name,directory:true,overviewStatus:"正在读取本地轨迹…",offlineRow:row)
+        startOverview("cnpack:"+row.id,names:nil,fit:true,noticeAt:.now.advanced(by:.seconds(5)))
+    }
+    func openNationalOfflineMap() {
+        if mapMode != .offline{changeMode(.offline)}
+        if lineFocus == nil {region=MapBounds.china.region;cameraRevision+=1}
+        rebuildVisible();refreshOfflineTracks(force:true)
+    }
+    private var overviewReport: JourneyInspection?
     private var lineFitViewport: LineFitViewport?
     private var fittedLine: (bounds: MKMapRect, camera: Int)?
 
@@ -43,6 +114,7 @@ final class RailwayMapStore: ObservableObject {
     func releaseLineFit() {
         fittedLine = nil
         pendingDirection?.canFit = false
+        overviewMayFit = false
     }
 
     func updateLineFitViewport(_ viewport: LineFitViewport) {
@@ -122,6 +194,7 @@ final class RailwayMapStore: ObservableObject {
     }
 
     func clearLineFocus() {
+        cancelOverview()
         pendingDirection=nil
         releaseLineFit()
         guard lineFocus != nil else { return }
@@ -157,6 +230,7 @@ final class RailwayMapStore: ObservableObject {
     }
 
     func showMetroDirection(_ entry: MetroDirectionCatalog.Entry, fit: Bool, recordBrowse: Bool = true) {
+        cancelOverview()
         pendingDirection = nil
         let direction = entry.direction, paths = direction.paths
         if fit && recordBrowse { passportActivity.browseLine(direction.id, name: direction.name) }
@@ -182,33 +256,177 @@ final class RailwayMapStore: ObservableObject {
         rebuildVisible()
     }
 
+    private func cancelOverview() {
+        overviewID = nil
+        overviewWork?.cancel(); overviewWork = nil
+        overviewNotice?.cancel(); overviewNotice = nil
+        overviewMayFit = false
+        displayedOverview = nil
+        overviewReport = nil
+        refreshingDirectorySections = false
+    }
+
+    func refreshDirectoryGaps() {
+        guard let current = lineFocus, current.directory, !refreshingDirectorySections else { return }
+        releaseLineFit()
+        startOverview(current.title, names: current.requestedStops, fit: false, noticeAt: .now.advanced(by: .seconds(5)),
+                      report: overviewReport, force: true)
+    }
+
+    private func startOverview(_ title: String, names: [String]?, fit: Bool, noticeAt: ContinuousClock.Instant,
+                               report: JourneyInspection? = nil, force: Bool = false) {
+        let retained = force ? displayedOverview : nil
+        cancelOverview()
+        displayedOverview = retained
+        overviewReport = report
+        refreshingDirectorySections = force
+        let token = UUID()
+        overviewID = token; overviewMayFit = fit; overviewCamera = cameraRevision
+        overviewNotice = Task { [weak self] in
+            do { try await Task.sleep(until: noticeAt, clock: .continuous) } catch { return }
+            guard let self, overviewID == token else { return }
+            if !force { lineFocus?.overviewStatus = "仍在后台补全全线，已找到的站所和轨迹可继续查看" }
+        }
+        overviewWork = Task { [weak self, loadOverview] in
+            let result: LineOverviewReader.Result?
+            if let retained { result = retained } else { result = try? await loadOverview(title, names) }
+            guard let self, !Task.isCancelled, overviewID == token, var next = lineFocus else { return }
+            defer {
+                if overviewID == token {
+                    overviewNotice?.cancel(); overviewNotice = nil
+                    overviewWork = nil; overviewID = nil; overviewMayFit = false
+                    refreshingDirectorySections = false
+                }
+            }
+            guard let result else {
+                next.overviewStatus = "没有找到可核对的全线资料，已保留当前轨迹"; lineFocus = next; return
+            }
+            displayedOverview = result
+            func status(_ shown: LineOverviewReader.Result) -> String {
+                let missing = shown.missingSections
+                var text = shown.note + (shown.usedTrainShapes ? "，含车次实轨" : "")
+                if !missing.isEmpty {
+                    text += "\n待查区段（缺少实轨）：" + missing.prefix(3).joined(separator: "、")
+                    if missing.count > 3 { text += " 等 \(missing.count) 段" }
+                    if force { text += "（随包资料暂无连续轨迹）" }
+                } else if force {
+                    text += " · 区段已核对"
+                }
+                return text
+            }
+            next.stopNames = Set(result.names)
+            next.verifiedStationScope = result.checkedTrainDay != nil
+            if let row=result.offlineRow,let d=result.offlineDrawing {
+                next.offlineRow=row;next.offlineDrawing=d;next.verifiedStationScope=true
+                next.paths=result.paths;next.stopNames=Set(result.names);next.stopLocations=Dictionary(grouping:result.pins,by:\.name).mapValues{$0.map(\.coordinate)}
+                next.overviewStatus=d.stops.isEmpty ? "离线轨迹 · 暂无已核实的沿线站所" : "离线轨迹 · \(d.stops.count) 个沿线站所"+(d.connections.isEmpty ? "" : "，另有 \(d.connections.count) 个接轨站")
+                next.revision=UUID();stationBoardPins=result.pins;lineFocus=next
+                if overviewMayFit && (overviewCamera==cameraRevision || isFramingLine){fitLine(next.paths.flatMap{$0}+result.pins.map(\.coordinate))}
+                labelRevision+=1;rebuildVisible();return
+            }
+            next.stopLocations = Dictionary(grouping: result.pins,by:\.name).mapValues { $0.map(\.coordinate) }
+            if !result.paths.isEmpty { next.paths = result.paths }
+            if next.inspectionDirectory == nil { next.inspectionDirectory = result.record }
+            next.overviewStatus = status(result)
+            if next.inspectionOwner != nil { next.inspectionSummary = next.overviewStatus }
+            if retained == nil { next.revision = UUID(); stationBoardPins = result.pins }
+            lineFocus = next
+            if overviewMayFit && (overviewCamera == cameraRevision || isFramingLine) {
+                fitLine(next.paths.flatMap { $0 } + result.pins.map(\.coordinate))
+            }
+            if retained == nil { labelRevision += 1; rebuildVisible() }
+            guard let line = next.inspectionDirectory,
+                  line.stops.map(\.name) == result.names else { return }
+            let needPins = mapMode == .apple && !result.lookupMissing.isEmpty
+            let needTracks = result.covered.count < result.names.count-1
+            guard needPins || needTracks else { return }
+            let serviceDay=next.serviceDay, lookup=lookupStations
+            await withTaskGroup(of:FocusUpdate?.self) { group in
+                if needPins {
+                    group.addTask {
+                        do { return .pins(try await lookup(result,line)) }
+                        catch { return .stationSourceFailed }
+                    }
+                }
+                if needTracks {
+                    group.addTask {
+                        let drawing=try? await InspectionLineAtlas.shared.drawing(line,report:report,serviceDay:serviceDay,base:result,force:force)
+                        return drawing.map(FocusUpdate.tracks)
+                    }
+                }
+                var shown=result, failed=false
+                for await update in group {
+                    guard !Task.isCancelled,overviewID==token,var latest=lineFocus else { group.cancelAll();return }
+                    guard let update else {continue}
+                    var changed=false
+                    switch update {
+                    case .pins(let new):
+                        guard mapMode == .apple else {continue}
+                        if !new.isEmpty {
+                            shown.pins=(shown.pins+new).sorted{(Int($0.id.split(separator:":").last ?? "") ?? 0)<(Int($1.id.split(separator:":").last ?? "") ?? 0)}
+                            stationBoardPins=shown.pins
+                            let found = Set(new.compactMap { Int($0.id.split(separator: ":").last ?? "") })
+                            shown.lookupMissing.removeAll { found.contains($0) }
+                            latest.stopLocations=Dictionary(grouping:shown.pins,by:\.name).mapValues{$0.map(\.coordinate)}
+                            changed=true
+                        }
+                    case .tracks(let drawing):
+                        shown.paths += drawing.parts
+                        latest.paths = shown.paths
+                        shown.covered.formUnion(drawing.covered)
+                        shown.ends = drawing.ends
+                        shown.joinGaps.formUnion(drawing.ends.gaps(except:shown.joined))
+                        shown.usedTrainShapes = shown.usedTrainShapes || drawing.supplemented
+                        changed = !drawing.parts.isEmpty
+                    case .stationSourceFailed: failed=true
+                    }
+                    latest.overviewRetryable=failed
+                    displayedOverview = shown
+                    latest.overviewStatus=status(shown)+(failed ? "（站所来源未响应，可再试一次）" : "")
+                    if latest.inspectionOwner != nil { latest.inspectionSummary=latest.overviewStatus }
+                    if changed {latest.revision=UUID()}
+                    lineFocus=latest
+                    if changed {
+                        if overviewMayFit && (overviewCamera==cameraRevision || isFramingLine) {
+                            fitLine(latest.paths.flatMap{$0} + shown.pins.map(\.coordinate))
+                        }
+                        labelRevision+=1;rebuildVisible()
+                    }
+                }
+            }
+        }
+    }
+
     func focusDirectoryLine(_ title: String, names: [String], fit: Bool,
-                            inspection: InspectionLine? = nil, owner: String? = nil, drawing: InspectionLineAtlas.Drawing? = nil) {
+                            inspection: InspectionLine? = nil, owner: String? = nil, report: JourneyInspection? = nil,
+                            serviceDay: String? = nil) {
+        let noticeAt = ContinuousClock.now.advanced(by: .seconds(5))
+        if let current = lineFocus, current.directory, current.title == title, current.requestedStops == names,
+           current.inspectionOwner == owner, current.serviceDay == serviceDay,
+           overviewID != nil || (!current.overviewRetryable && !current.paths.isEmpty) {
+            if fit {
+                overviewMayFit = true; overviewCamera = cameraRevision
+                fitLine(current.paths.flatMap { $0 } + stationBoardPins.map(\.coordinate))
+            }
+            return
+        }
+        pendingDirection = nil
         if fit || lineFocus?.title != title { passportActivity.browseLine("directory/\(title)", name: title) }
-        let stops = Set(names)
-        let pins = NationalDirectoryPins.all.filter { stops.contains($0.name) }
-        let paths = drawing?.parts ?? MapContextFiles.parts(title, stops: stops)
-        if lineFocus?.directory != true || lineFocus?.title != title || lineFocus?.stopNames != stops ||
-            (owner != nil && lineFocus?.inspectionOwner != owner) {
-            stationBoardPins = pins
-            let physical = MapContextFiles.physicalLines.first { $0.value.title == title }
-            lineFocus = MapLineFocus(title: title, trackName: physical?.key ?? title, stopNames: stops,
-                                     paths: paths, pathColor: physical?.value.color, directory: true, inspectionOwner: owner,
-                                     inspectionDirectory: inspection, inspectionSummary: inspection.flatMap { drawing?.note(for: $0) })
-            labelRevision += 1
-        }
-        if fit {
-            fitLine(paths.flatMap { $0 } + pins.map(\.coordinate))
-        }
-        rebuildVisible()
+        let physical = MapContextFiles.physicalLines.first { $0.value.title == title }
+        releaseLineFit()
+        stationBoardPins = []
+        lineFocus = MapLineFocus(title: title, trackName: physical?.key ?? title, stopNames: Set(names),
+                                 pathColor: physical?.value.color, directory: true, inspectionOwner: owner,
+                                 inspectionDirectory: inspection, overviewStatus: "正在补全全线…", requestedStops: names, serviceDay:serviceDay)
+        labelRevision += 1; rebuildVisible()
+        startOverview(title, names: names, fit: fit, noticeAt: noticeAt, report: report)
     }
 
     func showInspectionLine(_ line: InspectionLine, report: JourneyInspection) async throws {
-        let drawing = try await InspectionLineAtlas.shared.drawing(line, report: report)
         try Task.checkCancellation()
         prepareInspectionFocus()
         focusDirectoryLine(line.title, names: line.stops.map(\.name), fit: true, inspection: line,
-                           owner: report.table.id, drawing: drawing)
+                           owner: report.table.id, report: report)
     }
 
     func showInspectionLayers(_ layers: [InspectionLayer], title: String, owner: String, summary: String? = nil) {
@@ -256,6 +474,9 @@ final class RailwayMapStore: ObservableObject {
     private var prepared = PreparedMapData(lines: [], stations: [])
     private var focusedIndices: (UUID, [Int])?
     func focusedLines(_ focus: MapLineFocus) -> [RailLine] {
+        // The directory draws a continuous, verified stroke. A second white casing
+        // and dashed track from the viewport must not paint over it during zoom.
+        if focus.directory && !focus.paths.isEmpty { return [] }
         guard focus.featureID != nil || focus.routeKey != nil || focus.trackName != nil else { return [] }
         let lines = activeLines
         if focusedIndices?.0 != focus.revision {
@@ -363,32 +584,39 @@ final class RailwayMapStore: ObservableObject {
     @Published var basemapStyle: BasemapStyle = .standard {
         didSet {
             persist(basemapStyle.rawValue, "railway.basemapStyle")
-            let oldSource = source(for: oldValue)
-            let newSource = activeBasemapSource
-            adjustAlignmentIfNeeded(from: oldSource, to: newSource)
+            alignWithBasemapIfAutomatic()
         }
     }
     @Published var standardBasemapSource: BasemapSource = .apple {
         didSet {
             persist(standardBasemapSource.rawValue, "railway.standardBasemapSource")
             if basemapStyle == .standard {
-                adjustAlignmentIfNeeded(from: oldValue, to: standardBasemapSource)
+                alignWithBasemapIfAutomatic()
             }
         }
     }
-    @Published var satelliteBasemapSource: BasemapSource = .apple {
+    @Published var satelliteBasemapSource: BasemapSource = .esri {
         didSet {
             persist(satelliteBasemapSource.rawValue, "railway.satelliteBasemapSource")
             if basemapStyle != .standard {
-                adjustAlignmentIfNeeded(from: oldValue, to: satelliteBasemapSource)
+                alignWithBasemapIfAutomatic()
             }
         }
     }
+    @Published var satelliteLabelSource = SatelliteLabelSource.automatic {
+        didSet { persist(satelliteLabelSource.rawValue, "railway.satelliteLabelSource") }
+    }
     @Published var customStandardTileTemplate = "" {
-        didSet { persist(customStandardTileTemplate, "railway.customStandardTileTemplate") }
+        didSet {
+            persist(customStandardTileTemplate, "railway.customStandardTileTemplate")
+            if basemapStyle == .standard && standardBasemapSource == .custom { alignWithBasemapIfAutomatic() }
+        }
     }
     @Published var customSatelliteTileTemplate = "" {
-        didSet { persist(customSatelliteTileTemplate, "railway.customSatelliteTileTemplate") }
+        didSet {
+            persist(customSatelliteTileTemplate, "railway.customSatelliteTileTemplate")
+            if basemapStyle != .standard && satelliteBasemapSource == .custom { alignWithBasemapIfAutomatic() }
+        }
     }
     @Published var uiScale = 1.0 { didSet { persist(uiScale, "railway.uiScale") } }
     @Published var panelWidth = 320.0 { didSet { persist(panelWidth, "railway.panelWidth") } }
@@ -477,9 +705,9 @@ final class RailwayMapStore: ObservableObject {
             networks.insert(network)
         } else { forcedNetworks.remove(network); networks.remove(network) }
     }
-    @Published var alignment: MapAlignment = .mainlandGCJ {
+    @Published var alignment: MapAlignment = .appleStandard {
         didSet {
-            if !CommandLine.arguments.contains("--ui-smoke") { UserDefaults.standard.set(alignment.rawValue, forKey: "railway.alignment") }
+            if !CommandLine.arguments.contains("--ui-smoke") { UserDefaults.standard.set(alignment.settingsValue, forKey: "railway.alignment") }
             renderRevision += 1
             cameraRevision += 1
         }
@@ -515,6 +743,7 @@ final class RailwayMapStore: ObservableObject {
     @Published var labelRevision = 0
     @Published var selection: RailwaySelection? {
         didSet {
+            let noticeAt = ContinuousClock.now.advanced(by: .seconds(5))
             if let item = selection, item.id != oldValue?.id { passportActivity.browse(item) }
             if let item = selection, let line = line(withID: item.id) {
                 clearLineFocus()
@@ -524,21 +753,21 @@ final class RailwayMapStore: ObservableObject {
                 } else {
                     let keys = Set(routes.map(\.visibilityKey))
                     let name = line.tags["name:zh-Hans"] ?? line.tags["name:zh"] ?? line.tags["name"]
-                    let record = line.isUrbanTransit ? nil : name.flatMap(MapContextFiles.directoryLine(for:))
-                    let stops = Set(record?.stops.map(\.name) ?? [])
                     let color = line.category == .unknown ? name.flatMap { MapContextFiles.physicalLines[$0]?.color }
                         : appearance(line).focusStrokes(zoom: displayZoom, settings: renderSettings).first?.color
+                    let lookup = line.isUrbanTransit ? nil : name
                     let focus = MapLineFocus(title: item.name, featureID: line.id,
                         routeKey: keys.count == 1 ? keys.first : nil,
-                        trackName: name, stopNames: stops, paths: name.map { MapContextFiles.parts($0) } ?? [],
-                        pathColor: color, inspectionDirectory: record)
-                    if let record {
-                        stationBoardPins = record.stops.compactMap { NationalDirectoryPins.byName[$0.name] }
-                        rebuildVisible()
-                    }
+                        trackName: name, paths: [line.coordinates],
+                        pathColor: color, overviewStatus: lookup == nil ? nil : "正在补全全线…")
                     lineFocus = focus
                     let members = activeLines.filter(focus.includes)
                     fitLine(focus.paths.flatMap { $0 } + members.flatMap(\.coordinates) + stationBoardPins.map(\.coordinate))
+                    if let lookup {
+                        let r=ChinaRailOffline.resolve(lookup,near:item.coordinate)
+                        let key=line.tags["atlas:offlineID"] ?? (ChinaRailOffline.byName[lookup]?.count ?? 0 > 1 ? r?.id:nil)
+                        startOverview(key.map{"cnpack:"+$0} ?? lookup, names: nil, fit: true, noticeAt: noticeAt)
+                    }
                 }
                 labelRevision += 1
             } else if let id = selection?.id, let station = station(withID: id) {
@@ -597,7 +826,10 @@ final class RailwayMapStore: ObservableObject {
     @Published var isSearchingPlaces = false
 
     var activeBasemapSource: BasemapSource {
-        source(for: basemapStyle)
+        switch basemapStyle {
+        case .standard: standardBasemapSource
+        case .satellite, .hybrid: satelliteBasemapSource
+        }
     }
 
     var activeBasemapTemplate: String? {
@@ -606,13 +838,36 @@ final class RailwayMapStore: ObservableObject {
                                      customSatellite: customSatelliteTileTemplate)
     }
 
+    var displayedBasemapSource: BasemapSource {
+        guard activeBasemapSource == .custom else { return activeBasemapSource }
+        guard let template = activeBasemapTemplate else { return .apple }
+        // Recognise an existing pasted preset without changing the saved choice.
+        return basemapStyle != .standard && template == BasemapSource.esriImagery ? .esri : .custom
+    }
+
+    var suggestedAlignment: MapAlignment {
+        basemapStyle == .standard && displayedBasemapSource == .apple ? .appleStandard : displayedBasemapSource.defaultAlignment
+    }
+
+    var vectorLabelSource: SatelliteLabelSource? {
+        guard basemapStyle == .hybrid else { return nil }
+        if satelliteLabelSource == .automatic { return displayedBasemapSource == .apple ? nil : .openFreeMap }
+        return satelliteLabelSource
+    }
+
     var activeBasemapNeedsNetwork: Bool {
         activeBasemapSource != .apple || basemapStyle != .standard
     }
 
     var activeBasemapStatus: String {
         if activeBasemapSource == .custom && activeBasemapTemplate == nil { return "请填写瓦片地址，当前显示 Apple 底图。" }
-        if basemapStyle == .hybrid && activeBasemapSource != .apple { return "此来源显示卫星影像，铁道漫游的站名叠加在影像上。" }
+        if let names = vectorLabelSource {
+            return "\(displayedBasemapSource.title) 影像，\(names.title)地名。"
+        }
+        if basemapStyle == .hybrid && displayedBasemapSource == .apple {
+            return "影像、道路和地名来自 Apple 地图。"
+        }
+        if basemapStyle == .satellite { return "\(displayedBasemapSource.title) · 不叠加底图地名。铁路站名可单独开关。" }
         return "\(activeBasemapSource.title) · \(activeBasemapSource.detail)"
     }
 
@@ -623,11 +878,11 @@ final class RailwayMapStore: ObservableObject {
     }
 
     var activeBasemapAttributionTitle: String {
-        activeBasemapSource.attributionTitle
+        displayedBasemapSource.attributionTitle
     }
 
     var activeBasemapAttributionURL: URL? {
-        activeBasemapSource.attributionURL
+        displayedBasemapSource.attributionURL
     }
 
     let tileRepository: RailwayTileRepository
@@ -672,7 +927,11 @@ final class RailwayMapStore: ObservableObject {
     private var work: Task<Void, Never>?
     private let repository: RailwayRepository
 
-    init(tileSession: URLSession? = nil, metroRetryDelays: [TimeInterval] = [30, 90]) {
+    init(tileSession: URLSession? = nil, metroRetryDelays: [TimeInterval] = [30, 90],
+         loadOverview: @escaping OverviewLoad = LineOverviewReader.selected,
+         lookupStations: @escaping StationLookup = { try await LineStationLookup.shared.resolve($0,$1) }) {
+        self.loadOverview = loadOverview
+        self.lookupStations = lookupStations
         layoutSession = tileSession ?? .shared
         self.metroRetryDelays = metroRetryDelays
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -707,7 +966,9 @@ final class RailwayMapStore: ObservableObject {
             standardBasemapSource = BasemapSource(
                 rawValue: UserDefaults.standard.string(forKey: "railway.standardBasemapSource") ?? "") ?? .apple
             satelliteBasemapSource = BasemapSource(
-                rawValue: UserDefaults.standard.string(forKey: "railway.satelliteBasemapSource") ?? "") ?? .apple
+                rawValue: UserDefaults.standard.string(forKey: "railway.satelliteBasemapSource") ?? "") ?? .esri
+            satelliteLabelSource = SatelliteLabelSource(rawValue: UserDefaults.standard.string(forKey: "railway.satelliteLabelSource") ?? "")
+                ?? (UserDefaults.standard.object(forKey: "railway.usesAppleHybrid") as? Bool == false && satelliteBasemapSource != .apple ? .openFreeMap : .automatic)
             customStandardTileTemplate = UserDefaults.standard.string(forKey: "railway.customStandardTileTemplate") ?? ""
             customSatelliteTileTemplate = UserDefaults.standard.string(forKey: "railway.customSatelliteTileTemplate") ?? ""
             uiScale = Self.preferenceNumber("railway.uiScale", default: 1, range: 0.75...1.6)
@@ -723,9 +984,11 @@ final class RailwayMapStore: ObservableObject {
             if !showsNationalMetroOverview {
                 nationalMetroStatus = "全国城市轨道概览 · 已关闭"
             }
-            alignment = MapAlignment(rawValue: UserDefaults.standard.string(forKey: "railway.alignment") ?? "") ?? .mainlandGCJ
+            let savedAlignment = MapAlignment(rawValue: UserDefaults.standard.string(forKey: "railway.alignment") ?? "")
+            let suggested = suggestedAlignment
             automaticAlignment = UserDefaults.standard.object(forKey: "railway.automaticAlignment") as? Bool
-                ?? (alignment == activeBasemapSource.defaultAlignment)
+                ?? (savedAlignment == nil || savedAlignment?.rawValue == suggested.settingsValue)
+            alignment = automaticAlignment ? suggested : (savedAlignment ?? suggested)
         }
         if qaIndex == nil, let saved = UserDefaults.standard.string(forKey: "railway.tileSource"),
            let value = try? RailwayTileRepository.normalizeSource(saved) {
@@ -742,16 +1005,14 @@ final class RailwayMapStore: ObservableObject {
         if !CommandLine.arguments.contains("--ui-smoke") { UserDefaults.standard.set(value, forKey: key) }
     }
 
-    private func source(for style: BasemapStyle) -> BasemapSource {
-        style == .standard ? standardBasemapSource : satelliteBasemapSource
-    }
-
-    private func adjustAlignmentIfNeeded(from oldSource: BasemapSource, to newSource: BasemapSource) {
-        guard oldSource != newSource, automaticAlignment, !applyingConfiguration else { return }
-        alignment = newSource.defaultAlignment
+    private func alignWithBasemapIfAutomatic() {
+        guard automaticAlignment, !applyingConfiguration else { return }
+        let suggested = suggestedAlignment
+        if alignment != suggested { alignment = suggested }
     }
 
     func start() async {
+        Task { await prepareOfflinePacks() }
         #if os(iOS)
         let args = CommandLine.arguments
         if args.contains(PassportFootprintValidation.flag), let i = args.firstIndex(of: "--ui-smoke"), args.indices.contains(i + 1) {
@@ -832,13 +1093,14 @@ final class RailwayMapStore: ObservableObject {
 
     private func install(_ value: RailwayDataset) {
         dataset = value
+        if !cnCoarse.isEmpty || !cnDetail.isEmpty{mergeOfflineTracks()}
         selection = nil
         rebuildIndex()
         rebuildVisible()
         if mapMode == .offline { fitDataset() }
     }
 
-    var activeLines: [RailLine] { mapMode == .offline ? dataset?.lines ?? [] : onlineLines }
+    var activeLines: [RailLine] { mapMode == .offline ? cnCombined ?? dataset?.lines ?? [] : onlineLines }
     var activeStations: [RailStation] { mapMode == .offline ? dataset?.stations ?? [] : onlineStations }
     var activeName: String { mapMode == .offline ? dataset?.name ?? "本地地图包" : "铁路地图" }
     var assistantRoutes: [AssistantRouteChoice] { prepared.assistantRoutes }
@@ -849,7 +1111,9 @@ final class RailwayMapStore: ObservableObject {
     }
 
     func station(withID id: String) -> RailStation? {
+        if id.hasPrefix("cn-node:"),let pin=ChinaRailOffline.atID[id]{return pin.stop.pin}
         if let pin=stationBoardPins.first(where:{ $0.id==id }) { return pin }
+        if id.hasPrefix("line-entry:"),let p=NationalDirectoryPins.byName[String(id.dropFirst("line-entry:".count))],p.id==id {return p}
         guard let index = prepared.stationByID[id], activeStations.indices.contains(index) else { return nil }
         return activeStations[index]
     }
@@ -921,6 +1185,7 @@ final class RailwayMapStore: ObservableObject {
 
     func rebuildVisible(in transientBounds: MapBounds? = nil) {
         guard !applyingConfiguration else { return }
+        if mapMode == .offline && transientBounds == nil {refreshOfflineTracks()}
         if mapMode == .offline && transientBounds == nil { scheduleWorldStationTiles() }
         let view = transientBounds ?? viewportBounds
         let state = VisibilityState(level: Int(displayZoom), categories: categories, networks: networks,
@@ -1004,8 +1269,10 @@ final class RailwayMapStore: ObservableObject {
                 displayedStations.removeAll { ids.contains($0.id) || ids.contains($0.tags["atlas:osm"] ?? "") }
                 displayedStations += stationBoardPins
             } else {
-                let existing=Set(displayedStations.map(\.name))
-                displayedStations += stationBoardPins.filter { !existing.contains($0.name) }
+                let existing=Dictionary(grouping:displayedStations,by:\.name)
+                displayedStations += stationBoardPins.filter { pin in
+                    !(existing[pin.name] ?? []).contains { RailTrackJourney.metres($0.coordinate,pin.coordinate)<=250 }
+                }
             }
         }
         visibleStations = displayedStations
@@ -1037,7 +1304,27 @@ final class RailwayMapStore: ObservableObject {
         let query = RailwaySearch.normalized(searchText.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !query.isEmpty else { return [] }
         prepareSearchIndex()
-        return indexedSearch.lazy.filter { $0.1.contains(query) }.prefix(24).map(\.0)
+        var hits=Array(indexedSearch.lazy.filter { $0.1.contains(query) }.prefix(24).map(\.0))
+        do {
+            let raw=searchText.trimmingCharacters(in:.whitespacesAndNewlines)
+            let bare=raw.hasSuffix("站") ? String(raw.dropLast()) : raw
+            for e in (ChinaRailOffline.atName[raw] ?? ChinaRailOffline.atName[bare] ?? []).reversed() {
+                if !hits.contains(where:{$0.isStation && $0.name==e.stop.name && RailTrackJourney.metres($0.coordinate,e.stop.point)<120}){
+                    hits.insert(Self.item(e.stop.pin),at:0)
+                }
+            }
+            hits=Array(hits.prefix(24))
+            if let pin=NationalDirectoryPins.byName[raw] ?? NationalDirectoryPins.byName[bare] {
+                if let i=hits.firstIndex(where:{ $0.isStation && $0.name.trimmingCharacters(in:.whitespacesAndNewlines)==pin.name &&
+                    RailTrackJourney.metres($0.coordinate,pin.coordinate)<=250 }) {
+                    let local=hits.remove(at:i); hits.insert(local,at:0)
+                } else {
+                    hits.insert(Self.item(pin),at:0)
+                    if hits.count>24 {hits.removeLast()}
+                }
+            }
+        }
+        return hits
     }
 
     var highlights: [RailwaySelection] {
@@ -1103,6 +1390,8 @@ final class RailwayMapStore: ObservableObject {
         onlineLoading = false
         lastTileKeys = []
         mapMode = mode
+        cnWindow=nil
+        if mode == .offline {mergeOfflineTracks()}
         if mode != .apple {
             nationalMetroWork?.cancel()
             nationalMetroWork = nil
@@ -1113,7 +1402,7 @@ final class RailwayMapStore: ObservableObject {
         rebuildIndex()
         selection = nil
         rebuildVisible()
-        if mode == .offline { fitDataset() }
+        if mode == .offline { fitDataset();refreshOfflineTracks(force:true) }
         else {
             if showsNationalMetroOverview, nationalMetroSnapshot == nil { loadNationalMetroOverview() }
             refreshViewport()
@@ -1191,7 +1480,8 @@ final class RailwayMapStore: ObservableObject {
 
     static func item(_ station: RailStation) -> RailwaySelection {
         RailwaySelection(id: station.id, name: station.name,
-                         subtitle: station.tags["construction:railway"] != nil ? "在建车站" :
+                         subtitle: station.tags["atlas:directoryEntry"]=="yes" && !["station","halt"].contains(station.tags["railway"] ?? "") ? "铁路站所" :
+                            station.tags["construction:railway"] != nil ? "在建车站" :
                             (station.tags["station"] == "subway" || station.tags["subway"] == "yes" ? "地铁车站" : "铁路车站"),
                          tags: station.tags, coordinate: station.coordinate)
     }

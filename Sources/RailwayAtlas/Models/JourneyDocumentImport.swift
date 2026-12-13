@@ -46,6 +46,7 @@ enum JourneyDocumentImport {
     struct Result: Sendable {
         var journeys: [RailJourney] = []
         var notes: [String] = []
+        var backupIDs: Set<UUID> = []
         var paperReviews: [UUID:PaperScanReview] = [:]
 
         mutating func addPhoto(_ data: Data, otherImages: Bool = false, cameraGuide: CGRect? = nil) throws {
@@ -90,6 +91,7 @@ enum JourneyDocumentImport {
                         guard evidence == nil else { throw DataError.invalid("请在「选择纪念票册」中打开数据库。") }
                         let imported = try RailwayPassportDatabase.importJourneys(at: url)
                         result.journeys += imported
+                        result.backupIDs.formUnion(imported.map(\.id))
                         result.notes.append("\(url.lastPathComponent) · \(imported.count) 条护照候选")
                         continue
                     }
@@ -97,7 +99,9 @@ enum JourneyDocumentImport {
                     switch ext {
                     case "json":
                         guard evidence == nil else { throw DataError.invalid("请用截图、PDF 或表格文字提供来源明细。") }
-                        result.journeys += try RailJourneyArchive.decode(data).journeys
+                        let rows = try RailJourneyArchive.decode(data).journeys
+                        result.journeys += rows
+                        result.backupIDs.formUnion(rows.map(\.id))
                     case "csv", "tsv":
                         let text = try JourneyImport.tableText(data)
                         if evidence != nil { addText(text, ordinarySource: "") }

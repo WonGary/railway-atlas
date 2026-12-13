@@ -1,0 +1,11 @@
+PREFIX k:<https://www.openstreetmap.org/wiki/Key:>
+PREFIX osm:<https://www.openstreetmap.org/>
+PREFIX geo:<http://www.opengis.net/ont/geosparql#>
+SELECT DISTINCT ?id ?n ?p WHERE {
+ VALUES ?n { __NAMES__ }
+ VALUES ?key { k:name k:official_name k:alt_name k:short_name <https://www.openstreetmap.org/wiki/Key:name:zh> <https://www.openstreetmap.org/wiki/Key:name:zh-Hans> }
+ VALUES ?kind { "station" "halt" "junction" "yard" "signal_box" "service_station" }
+ ?id a osm:node; ?key ?n; k:railway ?kind; geo:hasGeometry/geo:asWKT ?p.
+ FILTER NOT EXISTS { VALUES ?urban { "subway" "tram" "monorail" "light_rail" } ?id k:station ?urban. }
+ FILTER NOT EXISTS { ?id k:subway "yes". FILTER NOT EXISTS { ?id k:train "yes". } }
+}

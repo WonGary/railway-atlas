@@ -144,7 +144,7 @@ struct DatedTrainSearchSheet: View {
             task = Task {
                 do {
                     let response = try await PassportTimetableSearch.run(q, resources: root, paths: .shared, archived: library.archived,
-                        current: library.lulu, saved: library.archive?.timetables ?? [])
+                        current: library.lulu, saved: library.archive?.timetables ?? [], history: model.historicalPassengerRoutes, crtransfer: library.crtransfer)
                     guard !Task.isCancelled, ticket == generation else { return }
                     result = response; selected = response.hits.first?.id; busy = false
                 } catch {
@@ -162,7 +162,7 @@ struct DatedTrainSearchSheet: View {
         }
     }
     private func direction(_ h: DatedTrainHit) -> String {
-        "\(h.table.stops.first?.station ?? "—") → \(h.table.stops.last?.station ?? "—")"
+        "\(h.table.stops.first?.stationKey ?? "—") → \(h.table.stops.last?.stationKey ?? "—")"
     }
     @ViewBuilder private func detail(_ h: DatedTrainHit) -> some View {
         Text("\(h.table.train)　\(direction(h))").font(.headline).textSelection(.enabled)
@@ -175,7 +175,7 @@ struct DatedTrainSearchSheet: View {
             ForEach(Array(h.table.stops.enumerated()), id: \.offset) { i, stop in
                 GridRow {
                     Text("\(i+1)").foregroundStyle(.secondary)
-                    Text(stop.station)
+                    Text(h.table.stopLabel(at: i))
                     Text(DatedTrainQuery.clock(stop.arrival)); Text(DatedTrainQuery.clock(stop.departure))
                 }
             }

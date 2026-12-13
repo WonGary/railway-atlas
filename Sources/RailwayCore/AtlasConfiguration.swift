@@ -38,6 +38,10 @@ public enum AtlasSurfaceMode: String, Codable, CaseIterable, Identifiable, Senda
     }
 }
 
+public enum SatelliteLabelSource: String, Codable, CaseIterable, Sendable {
+    case automatic, openFreeMap, versaTiles
+}
+
 public struct RailRenderSettings: Codable, Hashable, Sendable {
     public var metroWidthScale = 1.0
     public var railwayWidthScale = 1.0
@@ -66,7 +70,8 @@ public struct AtlasConfiguration: Codable, Sendable {
         public var mode = "apple"
         public var basemapStyle = "standard"
         public var standardBasemapSource = "apple"
-        public var satelliteBasemapSource = "apple"
+        public var satelliteBasemapSource = "esri"
+        public var satelliteLabelSource = SatelliteLabelSource.automatic
         public var customStandardTileTemplate = ""
         public var customSatelliteTileTemplate = ""
         public var automaticAlignment = true
@@ -245,6 +250,15 @@ public struct AtlasConfiguration: Codable, Sendable {
             return result
         }
         var input = incoming
+        if var fields = input["map"] as? [String: Any],
+           let legacy = fields.removeValue(forKey: "usesAppleHybrid") {
+            guard let native = legacy as? Bool else { throw DataError.invalid("旧版地名设置应为布尔值。") }
+            if fields["satelliteLabelSource"] == nil {
+                fields["satelliteLabelSource"] = native || fields["satelliteBasemapSource"] as? String == "apple"
+                    ? SatelliteLabelSource.automatic.rawValue : SatelliteLabelSource.openFreeMap.rawValue
+            }
+            input["map"] = fields
+        }
         if var fields = input["interface"] as? [String: Any] {
             for control in MapControl.allCases where fields[control.rawValue] == nil {
                 if let parent = control.previousOpacityKey {
@@ -324,7 +338,7 @@ public struct AtlasConfiguration: Codable, Sendable {
               ["apple", "cached", "offline"].contains(map.mode),
               ["standard", "satellite", "hybrid"].contains(map.basemapStyle),
               ["apple", "gaode", "openStreetMap", "openFreeMap", "versaTiles", "custom"].contains(map.standardBasemapSource),
-              ["apple", "gaode", "custom"].contains(map.satelliteBasemapSource),
+              ["esri", "apple", "gaode", "custom"].contains(map.satelliteBasemapSource),
               MapAlignment(rawValue: map.alignment) != nil,
               layers.categories.allSatisfy({ RailCategory(rawValue: $0) != nil }),
               layers.forcedCategories.allSatisfy({ RailCategory(rawValue: $0) != nil }),

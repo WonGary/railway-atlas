@@ -342,7 +342,7 @@ h2 { font-size: 16px; line-height: 1.3; margin-top: 4px; }
   font-variant-numeric:tabular-nums; white-space:nowrap; pointer-events:auto;
 }
 .access-badge.passage { color:#864097; }
-.access-badge.offset-badge::before {
+.access-badge.offset-badge::before, .platform-number.offset-badge::before {
   content:""; position:absolute; left:50%; top:50%; height:1px; width:var(--leader-length);
   background:currentColor; pointer-events:none; transform-origin:0 50%;
   transform:rotate(var(--leader-angle)) translateX(var(--leader-inset));
@@ -476,6 +476,13 @@ input:focus, select:focus, textarea:focus { border-color: var(--ui-focus); }
 .message.user .message-body { color: var(--accent-strong); }
 .message-body p { margin: 0 0 9px; }
 .message-body p:last-child { margin-bottom: 0; }
+.message.assistant .message-label { display:flex; justify-content:space-between; align-items:center; user-select:none; -webkit-user-select:none }
+#replyReader { box-sizing:border-box; inset:0; margin:auto; padding:0; width:min(100vw,58rem); height:100dvh; max-width:100vw; max-height:100dvh; border:0; color:var(--ink); background:var(--panel-solid,Canvas) }
+#replyReader[open] { display:flex; flex-direction:column }
+#replyReader::backdrop { background:#15191cc9 }
+#replyReader header { display:flex; align-items:center; gap:.6rem; padding:calc(.5rem + env(safe-area-inset-top)) 1rem .5rem; border-bottom:1px solid var(--line) }
+#replyReader header strong { margin-inline-end:auto }
+#replyReaderBody { flex:1; overflow:auto; padding:.8rem clamp(.8rem,3vw,2rem) calc(1rem + env(safe-area-inset-bottom)); font-size:1rem }
 .message-body strong { color: var(--ink); font-weight: 700; }
 .message-body code { color: var(--ui-code-ink); background: var(--ui-code-bg); padding: 1px 4px; border-radius: 3px; }
 .message-body pre { overflow: auto; padding: 9px; border: 1px solid var(--line); border-radius: 5px; background: var(--ui-code-bg); }
@@ -623,6 +630,11 @@ tr:last-child td { border-bottom: 0; }
 .line-focus-bar[hidden] {display:none}
 .line-focus-bar span {min-width:0}
 .line-focus-bar small {color:#d8e4e7}
+#lineGapList {position:relative; font-size:.86em}
+#lineGapList[hidden] {display:none}
+#lineGapList summary {cursor:pointer; white-space:nowrap}
+#lineGapList ul {position:absolute; top:100%; right:0; margin:.3em 0 0; padding:.5em .8em; list-style:none; width:max-content; max-width:min(65vw,25em); max-height:32vh; overflow:auto; border-radius:5px; background:#213438; color:#fff}
+#lineGapList li + li {margin-top:.35em}
 .line-focus-bar button {white-space:nowrap;padding:.28em .55em;color:#142a30;background:#fff;border-radius:5px}
 .map-shade {background:#000;opacity:0;pointer-events:none}
 .line-focused .leaflet-focusShade-pane {opacity:.50}
@@ -938,8 +950,29 @@ input, select, textarea { font-size:var(--fs-input); padding:7px 9px; }
 .sub-group > summary::after { content:"›"; margin-left:4px; color:var(--faint); font-size:15px; transition:transform .15s ease; }
 .sub-group[open] > summary::after { transform:rotate(90deg); }
 
-/* Fable P1-3：手机上要素信息改为底部抽屉，高度不超过 46% */
+#lineStationSheet { display:none; }
+
+/* 站点资料保留在原处，手机看全线时先收成一行。 */
 @media (max-width:520px) {
   .right-panel.info-panel { top:auto; left:8px; right:8px; bottom:8px; width:auto; max-height:46%; height:auto; border-radius:12px; }
+  #infoPanel[data-line-sheet] #lineStationSheet { display:inline-flex; align-items:center; min-height:34px; }
+  #infoPanel[data-line-sheet="compact"] #infoContent,
+  #infoPanel[data-line-sheet="compact"] .eyebrow { display:none; }
+  #infoPanel[data-line-sheet="compact"] .panel-header { align-items:center; padding:3px 9px; border-bottom:0; }
+  #infoPanel[data-line-sheet="compact"] h2 { font-size:1rem; margin:0; }
   .app-shell:has(#playbackBar:not([hidden],[data-ui-folded])) > .info-panel { bottom:var(--playback-clearance,82px); max-height:40%; }
+  .line-focus-bar {
+    left:58px; right:8px; width:auto; max-width:none; transform:none;
+    flex-wrap:wrap; align-content:center; gap:2px 6px;
+  }
+  .line-focus-bar > span { flex:1 0 100%; line-height:1.35; overflow-wrap:anywhere; }
+  .map-overlays:has(#lineFocusBar:not([hidden],[data-ui-folded])) {
+    --below-focus:calc(var(--bar-height) + 16px + var(--lineFocusBar-height,76px));
+  }
+  .map-overlays:has(#lineFocusBar:not([hidden],[data-ui-folded])) :is(#footprintBar,.map-notices) {
+    top:var(--below-focus);
+  }
+  .map-overlays:has(#lineFocusBar:not([hidden],[data-ui-folded])):has(#footprintBar:not([hidden],[data-ui-folded])) .map-notices {
+    top:calc(var(--below-focus) + var(--footprintBar-height,52px) + 6px);
+  }
 }

@@ -23,12 +23,21 @@ ATLAS_CACHE_PATH="$ATLAS_SCRATCH_PATH/compiler-cache"
 mkdir -p "$ATLAS_CACHE_PATH/clang" "$ATLAS_CACHE_PATH/swift"
 export CLANG_MODULE_CACHE_PATH="$ATLAS_CACHE_PATH/clang"
 export SWIFT_MODULECACHE_PATH="$ATLAS_CACHE_PATH/swift"
-swift build -c "$ATLAS_CONFIGURATION" --package-path "$ATLAS_PACKAGE_PATH" --scratch-path "$ATLAS_SCRATCH_PATH" --product RailwayAtlas
-ATLAS_BIN="$(swift build -c "$ATLAS_CONFIGURATION" --package-path "$ATLAS_PACKAGE_PATH" --scratch-path "$ATLAS_SCRATCH_PATH" --show-bin-path)"
+args=(-c "$ATLAS_CONFIGURATION" --package-path "$ATLAS_PACKAGE_PATH" --scratch-path "$ATLAS_SCRATCH_PATH")
+if [[ "$ATLAS_CONFIGURATION" == release ]]; then
+    export ATLAS_STANDALONE_MAC_RESOURCES=1
+    args+=(--manifest-cache none -debug-info-format none)
+else
+    unset ATLAS_STANDALONE_MAC_RESOURCES
+fi
+swift build "${args[@]}" --product RailwayAtlas
+ATLAS_BIN="$(swift build "${args[@]}" --show-bin-path)"
 mkdir -p .build/icon-tools dist
-swiftc Sources/RailwayAtlas/Design/RailwayAtlasMark.swift Scripts/RenderIcon.swift -o .build/icon-tools/render-icon
-.build/icon-tools/render-icon "$ATLAS_ROOT"
-iconutil -c icns Design/RailwayAtlas.iconset -o Design/RailwayAtlas.icns
+if [[ "$ATLAS_CONFIGURATION" == debug ]]; then
+    swiftc Sources/RailwayAtlas/Design/RailwayAtlasMark.swift Scripts/RenderIcon.swift -o .build/icon-tools/render-icon
+    .build/icon-tools/render-icon "$ATLAS_ROOT"
+    iconutil -c icns Design/RailwayAtlas.iconset -o Design/RailwayAtlas.icns
+fi
 # Cloud-synced project folders reattach Finder/FileProvider metadata to app
 # bundles after signing. Keep the executable bundle on the local Applications
 # volume and preserve the project's familiar launch path with a symlink.
@@ -62,13 +71,19 @@ ditto --norsrc --noextattr Web/station-directory "$ATLAS_APP/Contents/Resources/
 ditto --norsrc --noextattr Web/data/metro "$ATLAS_APP/Contents/Resources/metro"
 cp Web/data/metro-index.json Web/metro-source.js "$ATLAS_APP/Contents/Resources/"
 cp Web/library.js "$ATLAS_APP/Contents/Resources/library.js"
-cp Web/dated-calendar.js Web/data/dated-calendar.json "$ATLAS_APP/Contents/Resources/"
+cp Web/dated-calendar.js Web/data/dated-calendar.json Web/data/timetable-editions.json "$ATLAS_APP/Contents/Resources/"
 cp Web/rail-games.js "$ATLAS_APP/Contents/Resources/"
+cp Web/data/station-transliterations.js "$ATLAS_APP/Contents/Resources/"
 ditto --norsrc --noextattr Web/games "$ATLAS_APP/Contents/Resources/games"
-cp Design/RailwayAtlas.icns "$ATLAS_APP/Contents/Resources/RailwayAtlas.icns"
+if [[ "$ATLAS_CONFIGURATION" == release && -d "$ATLAS_ROOT/.git" || "$ATLAS_CONFIGURATION" == release && -f "$ATLAS_ROOT/.git" ]]; then
+    git show HEAD:Design/RailwayAtlas.icns > "$ATLAS_APP/Contents/Resources/RailwayAtlas.icns"
+else
+    cp Design/RailwayAtlas.icns "$ATLAS_APP/Contents/Resources/RailwayAtlas.icns"
+fi
 # App bundles read their resources directly, independent of the source checkout.
 ditto --norsrc --noextattr Sources/RailwayAtlas/Resources "$ATLAS_APP/Contents/Resources/Resources"
 cp Sources/RailwayCore/Resources/mainland-osm-mask.json "$ATLAS_APP/Contents/Resources/Resources/"
+cp Sources/RailwayCore/Resources/mainland-mask.json "$ATLAS_APP/Contents/Resources/Resources/"
 cp Sources/RailwayCore/Resources/metro-palette.json Sources/RailwayCore/Resources/METRO-PALETTE-LICENCE.txt "$ATLAS_APP/Contents/Resources/Resources/"
 cp Sources/RailwayCore/Resources/metro-snapshot-*.json "$ATLAS_APP/Contents/Resources/Resources/"
 cp Sources/RailwayCore/Resources/china-metro-overview.json Sources/RailwayCore/Resources/NATIONAL-METRO-LICENCE.txt "$ATLAS_APP/Contents/Resources/Resources/"

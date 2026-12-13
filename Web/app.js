@@ -258,77 +258,8 @@ function setRouteStatus() {
   $("dataStatus").textContent = `本地时刻快照 · ${route.train} · ${route.serviceDate || "日期未记录"}${geometry}`;
 }
 
-function markdownInline(text) {
-  const tokens = [];
-  const preserve = (html) => `\u0000${tokens.push(html) - 1}\u0000`;
-  let source = String(text).replace(/`([^`\n]+)`/g, (_, value) => {
-    return preserve(`<code>${escapeHTML(value)}</code>`);
-  });
-  source = source.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, url) => {
-    let parsed;
-    try { parsed = new URL(url); } catch { return label; }
-    if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) return label;
-    return preserve(`<a href="${escapeHTML(parsed.href)}" target="_blank" rel="noopener noreferrer">${escapeHTML(label)}</a>`);
-  });
-  source = escapeHTML(source)
-    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
-    .replace(/~~([^~\n]+)~~/g, "<del>$1</del>")
-    .replace(/\u0000(\d+)\u0000/g, (_, index) => tokens[Number(index)] || "");
-  return source;
-}
-
 function markdown(text) {
-  const lines = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
-  const output = [];
-  let paragraph = [];
-  let list = null;
-  const flushParagraph = () => {
-    if (paragraph.length) output.push(`<p>${paragraph.map(markdownInline).join("<br>")}</p>`);
-    paragraph = [];
-  };
-  const flushList = () => {
-    if (!list) return;
-    const tag = list.type === "ordered" ? "ol" : "ul";
-    output.push(`<${tag}>${list.items.map(item => `<li>${markdownInline(item)}</li>`).join("")}</${tag}>`);
-    list = null;
-  };
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
-    const fence = line.match(/^\s*```(?:[^`]*)$/);
-    if (fence) {
-      flushParagraph(); flushList();
-      const code = [];
-      index += 1;
-      while (index < lines.length && !/^\s*```\s*$/.test(lines[index])) code.push(lines[index++]);
-      output.push(`<pre><code>${escapeHTML(code.join("\n"))}</code></pre>`);
-      continue;
-    }
-    const heading = line.match(/^(#{1,4})\s+(.+)$/);
-    const bullet = line.match(/^\s*[-*+]\s+(.+)$/);
-    const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/);
-    const quote = line.match(/^\s*>\s?(.*)$/);
-    if (!line.trim()) { flushParagraph(); flushList(); continue; }
-    if (heading) {
-      flushParagraph(); flushList();
-      const level = Math.min(4, heading[1].length + 1);
-      output.push(`<h${level}>${markdownInline(heading[2])}</h${level}>`);
-    } else if (bullet || ordered) {
-      flushParagraph();
-      const type = ordered ? "ordered" : "unordered";
-      if (list && list.type !== type) flushList();
-      if (!list) list = { type, items: [] };
-      list.items.push((bullet || ordered)[1]);
-    } else if (quote) {
-      flushParagraph(); flushList();
-      output.push(`<blockquote>${markdownInline(quote[1])}</blockquote>`);
-    } else {
-      flushList();
-      paragraph.push(line);
-    }
-  }
-  flushParagraph(); flushList();
-  return output.join("");
+  return globalThis.AtlasReply?.html(text) ?? `<p>${escapeHTML(text)}</p>`;
 }
 
 function loadProfiles() {
@@ -427,6 +358,8 @@ function setWorkspaceOpen(open) {
   document.querySelector(".app-shell").classList.toggle("workspace-closed", !open);
   $("workspaceScrim").hidden = !open;
   $("toggleWorkspace").setAttribute("aria-expanded", String(open));
+  $("toggleWorkspace").setAttribute("aria-label", open ? "收起面板" : "打开面板");
+  $("toggleWorkspace").title = open ? "收起面板" : "打开面板";
   updateJourneyControl();
   if(state.map)requestAnimationFrame(()=>state.map.invalidateSize({pan:false}));
 }
@@ -1494,16 +1427,52 @@ function addMessage(role, text, citations = []) {
   label.className = "message-label";
   label.textContent = role === "user" ? "你" : role === "assistant" ? profileFor().title : "系统";
   const body = document.createElement("div");
-  body.className = "message-body";
+  body.className = role === "assistant" ? "message-body atlas-prose" : "message-body";
   body.innerHTML = role === "assistant" ? markdown(text) : `<p>${escapeHTML(text).replace(/\n/g, "<br>")}</p>`;
   const tools = document.createElement("div");
   tools.className = "message-tools";
   if (role === "assistant") {
+    const read = document.createElement("button");
+    read.className = "mini-button";
+    read.textContent = "全屏阅读";
+    const open = () => {
+      const dialog = $("replyReader");
+      if (dialog.open) return;
+      $("replyReaderBody").replaceChildren(...Array.from(body.childNodes, node => node.cloneNode(true)));
+      const sources = tools.querySelector(".message-citations");
+      if (sources) $("replyReaderBody").append(sources.cloneNode(true));
+      $("replyReaderMarkdown").onclick = () => copyToClipboard(text, "已复制 Markdown。");
+      dialog.addEventListener("close", () => {
+        $("replyReaderBody").replaceChildren();
+        $("replyReaderMarkdown").onclick = null;
+        read.focus({preventScroll:true});
+      }, {once:true});
+      dialog.showModal();
+      $("replyReaderBody").scrollTop = 0;
+    };
+    read.addEventListener("click", open);
+    // Only the header owns this gesture. Native text selection and scrolling stay available in the body.
+    let hold, origin;
+    const cancel = () => { clearTimeout(hold); origin = null; };
+    label.addEventListener("pointerdown", event => {
+      cancel();
+      if (!event.isPrimary || event.button !== 0) return;
+      origin = [event.clientX, event.clientY]; hold = setTimeout(open, 520);
+    });
+    label.addEventListener("pointermove", event => {
+      if (origin && Math.hypot(event.clientX-origin[0], event.clientY-origin[1]) > 9) cancel();
+    });
+    for (const name of ["pointerup","pointercancel","pointerleave"]) label.addEventListener(name,cancel);
+    label.append(read);
     const copyText = document.createElement("button");
     copyText.className = "mini-button";
-    copyText.textContent = "复制文本";
+    copyText.textContent = "复制 Markdown";
     copyText.addEventListener("click", () => copyToClipboard(text, "已复制原文。"));
     tools.append(copyText);
+    const copyPlain = document.createElement("button");
+    copyPlain.className = "mini-button"; copyPlain.textContent = "复制纯文本";
+    copyPlain.onclick = () => copyToClipboard(body.innerText, "已复制纯文本。");
+    tools.append(copyPlain);
     const copyRich = document.createElement("button");
     copyRich.className = "mini-button";
     copyRich.textContent = "复制格式化";
@@ -1529,9 +1498,14 @@ function addMessage(role, text, citations = []) {
     if (citations.length) {
       const sourceList = document.createElement("span");
       sourceList.className = "message-citations";
-      sourceList.innerHTML = citations.map((citation, index) =>
-        `<a href="${escapeHTML(citation.url)}" target="_blank" rel="noopener noreferrer">[${index + 1}] ${escapeHTML(citation.title || citation.url)}</a>`
-      ).join("");
+      citations.forEach((citation, index) => {
+        let url; try { url = new URL(citation.url); } catch { return; }
+        if (!["http:","https:"].includes(url.protocol) || url.username || url.password) return;
+        const anchor=document.createElement("a");
+        anchor.href=url.href; anchor.target="_blank"; anchor.rel="noopener noreferrer";
+        anchor.textContent=`[${index+1}] ${citation.title || url.href}`;
+        sourceList.append(anchor);
+      });
       tools.append(sourceList);
     }
   }
@@ -1991,8 +1965,10 @@ function setupPanels() {
     renderPassport();
   });
   $("passportSelectAll").addEventListener("click", () => {
-    state.passportSelected = visiblePassportIndices();
+    const {visible, selectable} = passportSelectionScope();
+    state.passportSelected = new Set(selectable.values());
     renderPassport();
+    if (selectable.size < visible.size) showToast("编号缺失或重复的记录未勾选，以免改错车票。");
   });
   $("passportClearSelection").addEventListener("click", () => {
     state.passportSelected.clear();
@@ -2049,12 +2025,24 @@ function syncConstructionHistory() {
   void RailwayHistoryNetwork.setActive(visible, state.map);
 }
 
+function currentLayerVisibility() {
+  return {
+    showMetro: state.showMetro,
+    showRail: $("showRail").checked,
+    showConstruction: state.showConstruction
+  };
+}
+
+function setLayerVisibility(values) {
+  $("showMetro").checked = state.showMetro = values.showMetro;
+  $("showConstruction").checked = state.showConstruction = values.showConstruction;
+  $("showRail").checked = values.showRail;
+}
+
 function saveLayerPreferences() {
   if (!$("showMetro")) return;
   writeStored(STORAGE.layers, {
-    showMetro: state.showMetro,
-    showRail: $("showRail").checked,
-    showConstruction: state.showConstruction,
+    ...currentLayerVisibility(),
     baseLayer: $("baseLayer").value,
     routeID: state.route?.id || readStored(STORAGE.layers,{}).routeID || ""
   });
@@ -2065,10 +2053,13 @@ function setBaseLayer(name) {
   const baseID = Object.hasOwn(state.baseLayers, name) ? name : "versatiles-vector";
   $("baseLayer").value = baseID;
   const selected = AtlasPrefs.value.mode === "online" ? state.baseLayers[baseID] : null;
+  const nextTiles = new Set(selected?.getLayers?.() ?? (selected ? [selected] : []));
   for (const layer of Object.values(state.baseLayers)) {
-    if (layer !== selected && state.map.hasLayer(layer)) state.map.removeLayer(layer);
+    for (const tile of layer.getLayers?.() ?? [layer]) {
+      if (!nextTiles.has(tile) && state.map.hasLayer(tile)) state.map.removeLayer(tile);
+    }
   }
-  selected?.addTo(state.map);
+  for (const tile of nextTiles) if (!state.map.hasLayer(tile)) tile.addTo(state.map);
   updateBasemapCreditLine();
   updateBasemapAppearance();
   setRouteStatus();
@@ -2081,13 +2072,14 @@ function updateBasemapAppearance() {
   const {mapAppearance, basemapDarkness, mode} = AtlasPrefs.value;
   const dark = mapAppearance === "dark" || (mapAppearance === "system" && systemDarkMap.matches);
   const baseID = $("baseLayer").value;
-  const imagery = mode === "online" && ["satellite", "hybrid"].includes(baseID);
+  const imagery = mode === "online" && ["esri-satellite", "esri-hybrid", "satellite", "hybrid"].includes(baseID);
   document.documentElement.dataset.mapTheme = dark ? "dark" : "light";
   // 底图说明收进“?”；标题行显示当前底图与外观；已是深色简洁底图时不再显示一键切换。
   const help = $("basemapHelp");
   help.hidden = mode !== "online";
   help.title = baseID.endsWith("-vector") ? "底图显示街道、水域和地名。线路、站名及站区由铁道漫游绘制。"
-    : baseID === "satellite" ? "纯卫星影像。线路和站名来自铁道漫游。"
+    : imagery ? (baseID.endsWith("hybrid") ? "影像上叠加 OpenFreeMap 矢量地名和道路名。铁路站名单独控制。"
+      : "纯卫星影像。线路和站名来自铁道漫游。")
     : "这款底图自带标注。选择「简洁街道」可避免和铁路图层重叠。";
   const option = $("baseLayer").selectedOptions[0];
   $("basemapValue").textContent = mode !== "online" ? "在线底图已关闭"
@@ -2168,8 +2160,9 @@ function openStationTrain(data,origin,mode,station,from,to) {
   const minute=stops[from].departure;
   if (minute == null) return;
   setWorkspaceView("experiences"); setWorkspaceOpen(true);
-  fillPostcard({from:stops[from].station,to:stops[to].station,train:data.number,departure:formatClock(minute%1440),
-    date:StationCatalog.day(origin,Math.floor(minute/1440))},tt);
+  fillPostcard({from:RailLibrary.stationKey(stops[from].station),to:RailLibrary.stationKey(stops[to].station),
+    train:data.number,departure:formatClock(minute%1440),date:StationCatalog.day(origin,Math.floor(minute/1440))},
+    {...tt,selectedSection:[from,to]});
 }
 
 function setupLibrary() {
@@ -2276,12 +2269,6 @@ async function loadData() {
   state.routes = [...builtIn, ...imported];
   populateRoutePicker();
   const layerPrefs = readStored(STORAGE.layers, {});
-  state.showMetro = layerPrefs.showMetro !== false;
-  state.showConstruction = layerPrefs.showConstruction !== false;
-  $("showMetro").checked = state.showMetro;
-  $("showConstruction").checked = state.showConstruction;
-  $("showRail").checked = layerPrefs.showRail !== false;
-  setBaseLayer(layerPrefs.baseLayer);
   drawMetro();
   const selected = state.routes.find(route => route.id === currentID)
     || state.routes.find(route => route.id === layerPrefs.routeID)
@@ -2407,10 +2394,27 @@ function visiblePassportIndices() {
   return new Set(state.journeys.flatMap((row,i) =>
     !$("passportMissingFare").checked || String(row.ticket?.fare ?? "") === "" ? [i] : []));
 }
+function passportSelectionScope() {
+  const visible = visiblePassportIndices(), seen = new Set(), repeated = new Set();
+  const keys = state.journeys.map(row => typeof row?.id === "string" && row.id.trim() ? row.id.toLowerCase() : "");
+  for (const key of keys) {
+    if (seen.has(key)) repeated.add(key);
+    seen.add(key);
+  }
+  const selectable = new Map();
+  for (const index of visible) {
+    const key = keys[index];
+    if (key && !repeated.has(key)) selectable.set(index, key);
+  }
+  return {visible, selectable};
+}
+function selectedPassportIndices(selectable = passportSelectionScope().selectable) {
+  return [...selectable].filter(([,key]) => state.passportSelected.has(key)).map(([index]) => index);
+}
 let passportCardJob;
 async function batchPassportCards(mode) {
   if (passportCardJob) return;
-  const rides = [...state.passportSelected].sort((a,b)=>a-b).map(i=>state.journeys[i]);
+  const rides = selectedPassportIndices().map(i=>state.journeys[i]);
   if (!rides.length) return;
   const style = $("passportCardStyle").value, saving = mode === "save";
   if (saving && rides.length + state.postcards.length > 500) return showToast("合集最多可存 500 张。本批可以直接打包。");
@@ -2483,8 +2487,8 @@ async function batchPassportCards(mode) {
 let ledgerBase;
 const ledgerColumns = {fare:"票价",seatClass:"席别",coach:"车厢",seat:"座铺位",attribute:"票种"};
 function openPassportLedger() {
-  const visible = visiblePassportIndices();
-  const indices = [...visible].filter(i => !state.passportSelected.size || state.passportSelected.has(i));
+  const {visible, selectable} = passportSelectionScope();
+  const indices = state.passportSelected.size ? selectedPassportIndices(selectable) : [...visible];
   if (!indices.length) return showToast("没有可编辑的行程。");
   ledgerBase = JSON.stringify(state.journeys);
   $("passportLedgerRows").innerHTML = indices.map(i => {
@@ -2514,8 +2518,8 @@ function savePassportLedger() {
   state.journeys=rows; $("passportLedgerDialog").close(); renderPassport();
 }
 function applyPassportBulk() {
-  const ids = state.passportSelected;
-  if (!ids.size) return showToast("先选择要修改的记录。");
+  const selected = new Set(selectedPassportIndices());
+  if (!selected.size) return showToast("先选择要修改的记录。");
   const status = $("passportBulkStatus").value;
   const owner = $("passportBulkOwner").value;
   const fare = $("passportBulkFare").value.trim();
@@ -2527,7 +2531,6 @@ function applyPassportBulk() {
   }
   const rows = storedPassportForEdit();
   if (!rows || JSON.stringify(rows)!==JSON.stringify(state.journeys)) return showToast("护照已变化或无法读取，请刷新后再改。");
-  const selected = new Set(ids);
   const next = rows.map((row,i) => {
     if (!selected.has(i)) return row;
     const value = {...row};
@@ -2542,13 +2545,13 @@ function applyPassportBulk() {
   });
   if (!writeStored(STORAGE.passport, next)) return;
   state.journeys = next;
-  showToast(`已修改 ${ids.size} 条记录。`);
+  showToast(`已修改 ${selected.size} 条记录。`);
   renderPassport();
 }
 
 function renderPassport() {
-  const visible = visiblePassportIndices();
-  state.passportSelected = new Set([...state.passportSelected].filter(id => visible.has(id)));
+  const {visible, selectable} = passportSelectionScope(), visibleIDs = new Set(selectable.values());
+  state.passportSelected = new Set([...state.passportSelected].filter(id => visibleIDs.has(id)));
   const traveled = state.journeys.filter(item => item.status === "travelled" && personalPassenger(item));
   const visited = unique(traveled.flatMap(item => [item.from, item.to])).length;
   const pending = state.journeys.filter(item => item.status === "needsReview").length;
@@ -2563,13 +2566,12 @@ function renderPassport() {
   $("passportEmpty").hidden = !empty;
   document.querySelector(".passport-toolbar").hidden = empty;
   $("passportMissingFare").closest("label").hidden = empty;
-  const missingFare = $("passportMissingFare").checked;
   $("passportList").classList.toggle("passport-compact", state.passportViewMode === "compact");
   $("passportList").innerHTML = state.journeys.map((journey, index) =>
-    missingFare && String(journey.ticket?.fare ?? "") !== "" ? "" : `
+    !visible.has(index) ? "" : `
     <article class="record-item journey-record">
       <input class="passport-record-check" type="checkbox" aria-label="选择 ${escapeHTML(journey.date)} ${escapeHTML(journey.train)}"
-        data-index="${index}" ${state.passportSelected.has(index) ? "checked" : ""}>
+        data-index="${index}" ${selectable.has(index) ? "" : 'disabled title="编号缺失或重复，无法批量选择"'} ${state.passportSelected.has(selectable.get(index)) ? "checked" : ""}>
       <div class="record-main">
         <strong>${escapeHTML(journey.from)} → ${escapeHTML(journey.to)}</strong>
         <span>${escapeHTML(journey.date)} · ${escapeHTML(journey.train || "车次未记")} · ${journeyStatus(journey.status)}</span>
@@ -2589,10 +2591,10 @@ function renderPassport() {
     </article>`).join("") || (empty ? "" : `<p class="panel-note">没有缺票价的记录。</p>`);
   $("passportList").querySelectorAll(".passenger-map").forEach(details=>details.addEventListener("toggle",()=>drawPassportSection(details)));
   $("passportList").querySelectorAll(".passport-record-check").forEach(control => control.onchange = () => {
-    const journey = state.journeys[Number(control.dataset.index)];
-    if (!journey) return;
-    if (control.checked) state.passportSelected.add(Number(control.dataset.index));
-    else state.passportSelected.delete(Number(control.dataset.index));
+    const key = selectable.get(Number(control.dataset.index));
+    if (!key) return;
+    if (control.checked) state.passportSelected.add(key);
+    else state.passportSelected.delete(key);
     $("passportBulkBar").hidden = state.passportSelected.size === 0;
     $("passportSelectionStatus").textContent = state.passportSelected.size ? `已选 ${state.passportSelected.size} 条` : "";
   });
@@ -2749,7 +2751,9 @@ const passportTicketFields = {
   seat:["座位号","铺位","seat","席位编码","seatcode"], attribute:["车票属性","票种","tickettype","attribute"],
   fare:["票价（元）","票价(元)","票价","fare"], basis:["计价依据","farebasis","basis"],
   fareSource:["票价录入方式","fareSource","faresource"],
-  passengerOwner:["乘车人归属","归属标记","passengerOwner"], pointsProject:["积分项目","pointsProject"]
+  passengerOwner:["乘车人归属","归属标记","passengerOwner"], pointsProject:["积分项目","pointsProject"],
+  printedNumber:["上票号","printedNumber","printednumber"],printedSerial:["下票号","printedSerial","printedserial"],
+  paperKind:["纸票种类","paperKind","paperkind"],printedMarks:["票面标记","printedMarks","printedmarks"],paperUsage:["票面用语","paperUsage","paperusage"]
 };
 const passportFareHint = "请输入非负金额，最多两位小数，如 98.5；不知道票价可留空。";
 function normalizedPassportFare(input) {
@@ -2788,8 +2792,33 @@ function readPassportTicket(row) {
   if (!ticket.passengerOwner && (ticket.pointsProject || Object.hasOwn(row,"乘车人") ||
       (Object.hasOwn(row,"核对决定") && ["归属标记","乘车人归属"].some(k=>Object.hasOwn(row,k))))) ticket.passengerOwner="待核对";
   if (ticket.fareSource !== "手填") delete ticket.fareSource;
-  for(const k of ["passengerOwner","pointsProject"]) if(!ticket[k]) delete ticket[k];
+  for(const k of ["passengerOwner","pointsProject","printedNumber","printedSerial","paperKind","printedMarks","paperUsage"]) if(!ticket[k]) delete ticket[k];
   return Object.values(ticket).some(Boolean) ? ticket : undefined;
+}
+function backupTicket(row) {
+  // CSV guesses ownership from points. A typed JSON backup already has an owner (or
+  // deliberately has none), and can contain empty printed marks and a saved fare source.
+  if(!row || typeof row!=="object" || Array.isArray(row)) throw Error("备份的票面格式有误");
+  const ticket = {seatClass:"",coach:"",seat:"",attribute:"",fare:"",basis:""};
+  for (const k of [...Object.keys(ticket),"fareSource","passengerOwner","pointsProject","printedNumber","printedSerial","printedMarks","paperKind","paperUsage"]) {
+    if (row[k] == null) continue;
+    if (typeof row[k] !== "string" || [...row[k]].length > (k==="basis"?250:100)) throw Error("备份的纸票字段无效");
+    ticket[k] = row[k];
+  }
+  if(ticket.passengerOwner!=null && !["本人","非本人","待核对"].includes(ticket.passengerOwner)) throw Error("备份的乘车人归属无效");
+  return ticket;
+}
+function backupRouteChoices(raw) {
+  if (raw == null) return undefined;
+  if (typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).length>256) throw Error("手选径路格式有误");
+  const bytes = new TextEncoder(), pairs = Object.entries(raw);
+  for (const [key,value] of pairs) {
+    const parts = key.split("/");
+    if (!parts[0] || !parts[1] || (parts.length!==2 && !(parts.length>=6 && parts[2]==="rider")) ||
+        typeof value!=="string" || !value || /[\u0000-\u001f\u007f-\u009f]/u.test(key+value) ||
+        bytes.encode(key).length>512 || bytes.encode(value).length>512) throw Error("手选径路格式有误");
+  }
+  return pairs.length ? Object.fromEntries(pairs) : undefined;
 }
 function passportTicketLabel(t) {
   return [t.seatClass,t.coach && `${t.coach}车`,t.seat,t.attribute,String(t.fare ?? "") !== "" && `${t.fare} 元`,passportFareBasis(t)].filter(Boolean).join(" · ");
@@ -2806,6 +2835,7 @@ function passportTicketFill(old, fresh) {
   const norm = v=>String(v||"").normalize("NFKC").trim().replace(/^0+(?=\d)/,"");
   if (["coach","seatClass","seat"].some(k=>next[k] && fresh[k] && norm(next[k])!==norm(fresh[k]))) return;
   for (const k of ["coach","seatClass","seat","attribute"]) if (!next[k] || (k==="attribute" && next[k]==="待定")) next[k]=fresh[k] || next[k];
+  for (const k of ["printedNumber","printedSerial","printedMarks","paperUsage","paperKind"]) if(!next[k] && fresh[k]) next[k]=fresh[k];
   if (next.fareSource !== "手填") {
     if (String(next.fare ?? "") === "" && String(fresh.fare ?? "") !== "") {
       next.fare=fresh.fare; next.basis=fresh.basis;
@@ -2819,15 +2849,29 @@ async function importPassportFile(event) {
   const file = event.target.files?.[0];
   event.target.value = "";
   if (!file) return;
-  if (file.size > 5_000_000) { showToast("护照文件不能超过 5 MB。"); return; }
+  const isTable = /\.(csv|tsv)$/i.test(file.name);
+  if (file.size > (isTable ? 5_000_000 : 10_000_000)) { showToast(`护照文件不能超过 ${isTable?5:10} MB。`); return; }
   try {
     const text = await passportFileText(file);
-    const isTable = /\.(csv|tsv)$/i.test(file.name);
+    let isArchive = false;
     const imported = isTable
       ? parseCSV(text)
-      : (() => { const value = JSON.parse(text); return Array.isArray(value) ? value : (!value.version || value.version===1) ? value.journeys : null; })();
+      : (() => { const value=JSON.parse(text); isArchive=value?.version===1 && Array.isArray(value.journeys);
+        return Array.isArray(value) ? value : (value && (!value.version || isArchive)) ? value.journeys : null; })();
     if (!Array.isArray(imported) || imported.length>10000) throw Error("文件记录数无效");
-    const valid = imported.filter(item => item && passportCandidate(item)).map(item => ({
+    const seenBackupIDs=new Set();
+    const valid = imported.flatMap((item,index) => {
+      try {
+        if(isArchive) {
+          if(!item || typeof item.id!=="string" || !item.id || item.id.length>120) throw Error("行程标识无效");
+          if(!["travelled","cancelled","needsReview"].includes(item.status)) throw Error("乘坐状态无效");
+          if(seenBackupIDs.has(item.id.toLowerCase())) throw Error("行程标识重复");
+          seenBackupIDs.add(item.id.toLowerCase());
+          if(item.source!=null && (typeof item.source!=="string" || [...item.source].length>120)) throw Error("行程来源无效");
+          if(item.timetable!=null) validatePassportBackupTimetable(item.timetable);
+        }
+        if(!item || !passportCandidate(item)) { if(isArchive)throw Error("行程不完整");return []; }
+        const row={
       id: item.id || globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
       date: String(item.date || item["乘车日期"] || item["日期"] || "").trim()
         .replace(/^(\d{4})[-年/](\d{1,2})[-月/](\d{1,2})日?$/,(_,y,m,d)=>`${y}-${m.padStart(2,"0")}-${d.padStart(2,"0")}`),
@@ -2835,17 +2879,54 @@ async function importPassportFile(event) {
       from: String(item.from || item["出发站"] || item["发站"] || "").trim(),
       to: String(item.to || item["到达站"] || item["到站"] || "").trim(),
       departure: String(item.departure || item["发车时间"] || "").trim(),
+      timetable: !isTable && item.timetable && Array.isArray(item.timetable.stops) && item.timetable.stops.length<=250 ? item.timetable : undefined,
       status: !item["积分项目"] && ["travelled", "cancelled", "needsReview"].includes(item.status) ? item.status : "needsReview",
       note: String(item.note || item["备注"] || item["人工备注"] || ""),
-      ticket: readPassportTicket(item.ticket || item),
-      source: ["manual","import","journey"].includes(item.source) ? item.source : "import"
-    })).filter(item=>{
-      if(!item.from || !item.to || item.from===item.to || !/^\d{4}-\d{2}-\d{2}$/.test(item.date) ||
+      ticket: isArchive ? (item.ticket==null ? undefined : backupTicket(item.ticket)) : readPassportTicket(item.ticket || item),
+      manualRouteChoices: !isTable ? backupRouteChoices(item.manualRouteChoices) : undefined,
+      source: !isTable && typeof item.source==="string" && item.source.length<=120 ? item.source : "import"
+        };
+        if(!validBackupRide(row)) { if(isArchive) throw Error("日期、发到站或发车时间无效");return []; }
+        return [row];
+      } catch(e) {
+        if(isArchive)throw Error(`第 ${index+1} 条：${e.message}。此文件未导入。`);
+        throw e;
+      }
+    });
+    function validBackupRide(item) {
+      if(!item.from || !item.to || (RailLibrary.stationKey(item.from)===RailLibrary.stationKey(item.to) && !RailLibrary.boardingRange(item,item.timetable)) || !/^\d{4}-\d{2}-\d{2}$/.test(item.date) ||
         item.from.length>80 || item.to.length>80 || item.train.length>40 || item.note.length>2000 ||
         (item.departure && !/^([01]\d|2[0-3]):[0-5]\d$/.test(item.departure))) return false;
       const day=new Date(item.date+"T12:00:00Z");
       return Number.isFinite(day.getTime()) && day.toISOString().slice(0,10)===item.date;
-    });
+    }
+    if (isArchive) {
+      // A backup has stable identifiers. Two passengers or two sections of a loop can share the other fields.
+      const key = id=>String(id).toLowerCase(), ids=new Set(valid.map(r=>key(r.id)));
+      if(valid.length!==imported.length || ids.size!==valid.length) throw Error("备份含无效行程或重复标识");
+      const current=storedPassportForEdit();
+      if(!current) throw Error("本机护照无法读取");
+      const knownIds=new Set(current.map(r=>key(r.id))), additions=valid.filter(r=>!knownIds.has(key(r.id)));
+      const kept=valid.length-additions.length;
+      if (!additions.length) { showToast(`没有可写入的新记录；已保留 ${kept} 条已有行程。`); return; }
+      // Compare against the existing book only: restoring into an empty book must preserve
+      // the original multiplicity, even if two people travelled on the same service.
+      const tripKey=r=>JSON.stringify([r.date,(r.train||"").trim().toUpperCase(),RailLibrary.stationKey(r.from),RailLibrary.stationKey(r.to),
+        r.departure||"",r.timetable?.selectedSection??null,passengerOf(r)||"本人",
+        ...(personalPassenger(r)?[]:[r.ticket?.coach||"",r.ticket?.seat||""])]);
+      const existingTrips=new Set(current.map(tripKey)), similar=additions.filter(r=>existingTrips.has(tripKey(r)));
+      if(similar.length) {
+        const sample=similar.slice(0,4).map(r=>`${r.date} ${r.train} ${r.from} → ${r.to}`).join("\n");
+        if(!globalThis.confirm(`${similar.length} 条行程与本机记录相似，但备份中的编号不同。\n${sample}\n确定：两条都保留。取消：此次不导入，原库不变。`)){
+          showToast("已取消导入，原库未改动。");return;
+        }
+      }
+      const journeys=[...additions,...current];
+      if(journeys.length>10000 || new Blob([JSON.stringify({version:1,journeys},null,2)]).size>10_000_000) throw Error("合并后的护照超过备份容量");
+      if(JSON.stringify(storedPassportForEdit())!==JSON.stringify(current)) throw Error("核对期间本机护照已变化，请重新导入");
+      if(!writeStored(STORAGE.passport,journeys)) return;
+      state.journeys=journeys; renderPassport(); showToast(`已导入 ${additions.length} 条新记录；已保留 ${kept} 条已有行程。`);return;
+    }
     const ledgerKey = r=>JSON.stringify([JourneyKeepsakes.idFor(r),passengerOf(r)==="本人"?"":passengerOf(r),
       ...(personalPassenger(r)?[]:[r.ticket?.seat||"",r.ticket?.coach||""])]);
     const known = new Set(state.journeys.map(ledgerKey));
@@ -2888,6 +2969,33 @@ async function importPassportFile(event) {
   }
 }
 
+function validatePassportBackupTimetable(t) {
+  if(!Array.isArray(t?.stops) || t.stops.length<2 || t.stops.length>250)throw Error("时刻表站数无效");
+  const s=t.source;
+  if(!s || typeof s.title!=="string" || !s.title.trim() || [...s.title].length>300 ||
+     (s.note!=null && (typeof s.note!=="string" || [...s.note].length>4000)))throw Error("时刻表来源无效");
+  if(s.url!=null && s.url!=="") {
+    let u;try{u=new URL(s.url)}catch{}
+    if(typeof s.url!=="string" || s.url.length>2048 || !u?.host || !["https:","http:"].includes(u.protocol))throw Error("时刻表来源网址无效");
+  }
+  if(s.retrievedOn!=null && s.retrievedOn!=="" && (typeof s.retrievedOn!=="string" || !validPaperDate(s.retrievedOn)))throw Error("时刻表来源查阅日期无效");
+  let previous=-1, lastDeparture;
+  if(t.stops[0]?.departure==null || t.stops[0].departure>=1440 || t.stops.at(-1)?.arrival==null ||
+     t.stops.at(-1).arrival<=t.stops[0].departure)throw Error("时刻表首末站时间无效");
+  for(const [i,stop] of t.stops.entries()){
+    const name=stop?.station??stop?.name;
+    if(typeof name!=="string" || !name.trim() || name.length>80 || (stop.arrival==null && stop.departure==null))throw Error(`时刻表第 ${i+1} 站无效`);
+    if(lastDeparture!=null && stop.arrival!=null && stop.arrival<=lastDeparture)throw Error(`时刻表第 ${i+1} 站时刻倒退`);
+    for(const v of [stop.arrival,stop.departure]) if(v!=null){
+      if(!Number.isInteger(v)||v<0||v<previous||v>14*1440)throw Error(`时刻表第 ${i+1} 站时刻无效`);previous=v;
+    }
+    lastDeparture=stop.departure;
+  }
+  if(t.selectedSection!=null && (!Array.isArray(t.selectedSection) || t.selectedSection.length!==2 ||
+    !t.selectedSection.every(Number.isInteger) || t.selectedSection[0]<0 || t.selectedSection[0]>=t.selectedSection[1] ||
+    t.selectedSection[1]>=t.stops.length))throw Error("所选区间超出时刻表");
+}
+
 let cardRequest=0, cardRoute=null, cardContext=null, postcardRouteSource="auto";
 async function passengerSection({train,date,from,to,timetable,departure}) {
   if (!train || !date || !from || !to) throw Error("请补全车次、乘车日期和上下车站。");
@@ -2901,23 +3009,21 @@ async function passengerSection({train,date,from,to,timetable,departure}) {
     if (timetable?.trip && route.trip!==timetable.trip) continue;
     if (timetable && (route.train!==timetable.train || route.serviceDate!==timetable.serviceDate ||
       route.stops.length!==timetable.stops.length || !route.stops.every((s,i)=>
-        s.name===(timetable.stops[i].station??timetable.stops[i].name) &&
+        RailLibrary.stationKey(s.name)===RailLibrary.stationKey(timetable.stops[i].station??timetable.stops[i].name) &&
         s.departure===(timetable.stops[i].departure??null) && s.arrival===(timetable.stops[i].arrival??null)))) continue;
     if (timetable?.routing && !RailPaths.sameRouting(route.routing,timetable.routing)) continue;
-    route.stops.forEach((s,a)=>{
-      if (s.name!==from || StationCatalog.day(route.serviceDate,Math.floor(s.departure/1440))!==date ||
-          (departure && parseMinutes(departure)!==s.departure%1440)) return;
-      route.stops.forEach((stop,b)=>{
-        if (b<=a || stop.name!==to) return;
+    for(const [a,b] of RailLibrary.callRanges(route.stops.map(s=>s.name),from,to,timetable?.selectedSection)){
+        const s=route.stops[a];
+        if (!Number.isInteger(s.departure)||StationCatalog.day(route.serviceDate,Math.floor(s.departure/1440))!==date ||
+            (departure && parseMinutes(departure)!==s.departure%1440)) continue;
         const legs=route.legs.slice(a,b), stops=route.stops.slice(a,b+1);
-        if (RailPaths.gapsFor(stops,legs).length) return;
+        if (RailPaths.gapsFor(stops,legs).length) continue;
         candidates.push({...route,legs,stops,referenceLegs:RailPaths.outsideSection(route.legs,a,b),stopCoordinates:route.stopCoordinates.slice(a,b+1),
           geometryKinds:route.geometryKinds?.slice(a,b),gaps:[],geometryAvailable:true,routing:RailPaths.sectionPlan(route.routing,a,b)});
-      });
-    });
+    }
   }
   let route=candidates.length===1 ? candidates[0] : await RailPaths.find({train,date,from,to,boarding:true,
-    stops:timetable?.stops,routing:timetable?.routing,trip:timetable?.trip,originDate:timetable?.serviceDate,departure});
+    stops:timetable?.stops,routing:timetable?.routing,trip:timetable?.trip,originDate:timetable?.serviceDate,departure,selectedSection:timetable?.selectedSection});
   if (!route.geometryAvailable && route.routing && LocalRailCache.canMatch) {
     try {
       const parts = await LocalRailCache.match(route.routing, route.stops.map(stop => stop.name));
@@ -2957,10 +3063,61 @@ function fillPostcard(journey,timetable) {
   $("postcardCaption").value=journey.note || "山川迢迢，来日方长。";
   setExperiencePage("postcard");
 }
-function reviewPaperTicket(ride) {
-  $("postcardStyle").value="stock-blue"; $("paperKind").value="乘车票";
-  $("paperKind").dispatchEvent(new Event("change"));
-  fillPostcard(ride,null); drawPostcard(); showToast("请对照原票核对字段，再收藏票面。");
+function reviewPaperTicket(scan) {
+  const dialog=$("paperScanDialog"), form=$("paperScanForm"), container=$("paperScanFields");
+  if (!scan.ticket) { showToast([scan.qrMessage,...scan.warnings].filter(Boolean).join(" ")); return; }
+  const ride={from:scan.from,to:scan.to,train:scan.train,date:scan.date,departure:scan.departure,
+    ticket:{...scan.ticket},status:"needsReview",note:"",source:"纸票识别"};
+  const fields=[["上票号","printedNumber"],["出发站","from"],["到达站","to"],["车次","train"],["日期","date"],
+    ["发车时间","departure"],["车厢","coach"],["座位或铺位","seat"],["席别","seatClass"],["金额（元）","fare"],
+    ["票面标记","printedMarks"],["票价属性","attribute",["","全价票","优惠票","学生票"]],
+    ["票种","paperKind",["","乘车票","报销凭证","退票费凭证","中转签证","通票"]],["票面用语","paperUsage"],["下票号（选填）","printedSerial"]];
+  container.replaceChildren();
+  for(const [title,key,choices] of fields) {
+    const owner=Object.hasOwn(ride,key)?ride:ride.ticket;
+    const label=document.createElement("label"), input=document.createElement(choices?"select":"input");label.textContent=title;
+    if (choices) for (const c of choices) input.add(new Option(c||"待核对",c));
+    input.name=key;input.value=owner[key]||"";input.oninput=()=>{
+      owner[key]=input.value.trim();
+      if(key==="printedMarks") {ride.ticket.attribute=RailwayPaperScan.priceType(owner[key]);form.elements.attribute.value=ride.ticket.attribute;}
+    };
+    label.append(input);container.append(label);
+  }
+  $("scanIdentity").value=scan.identity||""; $("paperScanStatus").textContent=[scan.qrMessage,...scan.warnings].filter(Boolean).join(" ");
+  $("paperScanClose").onclick=()=>dialog.close();
+  dialog.onclose=()=>{form.reset();container.replaceChildren();form.onsubmit=null;};
+  form.onsubmit=event=>{
+    event.preventDefault();
+    if(!ride.date || !validPaperDate(ride.date) || !ride.from || !ride.to || ride.from===ride.to || !ride.train ||
+        (ride.departure && !/^([01]\d|2[0-3]):[0-5]\d$/.test(ride.departure)) || normalizedPassportFare(ride.ticket.fare)===null) {
+      $("paperScanStatus").textContent="请核对日期、发到站、车次、时间和金额。";return;
+    }
+    if(event.submitter?.value==="card") {
+      if(!ride.ticket.paperKind) { $("paperScanStatus").textContent="请选择票种。";return; }
+      const t=ride.ticket;
+      $("postcardStyle").value="stock-blue"; $("paperKind").value=t.paperKind;
+      $("paperKind").dispatchEvent(new Event("change"));
+      fillPostcard(ride,null);
+      for(const mark of $("postcardMarks").querySelectorAll("input")) mark.checked=t.printedMarks.includes(mark.value);
+      const usage=t.paperUsage.split(" / ")[0], select=$("postcardUsage");
+      select.value=usage ? [...select.options].some(o=>o.value===usage)?usage:"__other" : "blank";
+      $("postcardUsageOther").value=select.value==="__other"?usage:"";
+      $("postcardMark").value=""; drawPostcard();
+    } else {
+      if(state.journeys.some(r=>r.date===ride.date && r.train===ride.train && r.from===ride.from && r.to===ride.to) &&
+          !globalThis.confirm("护照里已有同日同车次的这段行程，仍另存一条？")) return;
+      ride.id=crypto.randomUUID();const next=[ride,...state.journeys];
+      if(!writeStored(STORAGE.passport,next)) return;
+      state.journeys=next;renderPassport();showToast("已存入铁路护照，乘坐状态为待核对。");
+    }
+    dialog.close();
+  };
+  dialog.showModal();
+}
+function validPaperDate(date) {
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const day=new Date(date+"T12:00:00Z");
+  return Number.isFinite(day.getTime()) && day.toISOString().slice(0,10)===date;
 }
 function routeDescription(route) {
   return unique((route?.routing?.edges || []).map(edge => edge?.lineName)).join(" · ");
@@ -3083,7 +3240,10 @@ let startupCredit=true;
 function updateBasemapCreditLine() {
   const source=AtlasPrefs.value.mode==="online" ? $("baseLayer").value : "";
   const providers={
-    hybrid:["© CARTO","https://carto.com/attribution/"],
+    "esri-satellite":["影像：Esri World Imagery","https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9"],
+    "esri-hybrid":["影像：Esri World Imagery","https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9"],
+    hybrid:["影像：NASA GIBS","https://www.earthdata.nasa.gov/data/tools/gibs"],
+    satellite:["影像：NASA GIBS","https://www.earthdata.nasa.gov/data/tools/gibs"],
     "openfreemap-vector":["© OpenMapTiles","https://openmaptiles.org/"],
     railway:["OpenRailwayMap","https://www.openrailwaymap.org/"]
   };
@@ -3143,8 +3303,12 @@ function initializeMap() {
     state.map.setView([camera.lat,camera.lng],camera.z,{animate:false});
   else nationalView();
   const imagery=()=>L.tileLayer("https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg",{maxNativeZoom:8,maxZoom:19,attribution:"Imagery: NASA GIBS / Blue Marble"});
+  const esri=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,
+    attribution:"Imagery: Esri, Vantor, Earthstar Geographics, and the GIS User Community"});
+  const nasa=imagery(), labels=AtlasSatelliteOverlay.create();
   state.baseLayers = {
-    satellite:imagery(),hybrid:L.layerGroup([imagery(),L.tileLayer("https://basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}.png",{maxZoom:19,attribution:"Labels © OpenStreetMap contributors, © CARTO"})]),
+    "esri-satellite":esri,"esri-hybrid":L.layerGroup([esri,labels]),
+    satellite:nasa,hybrid:L.layerGroup([nasa,labels]),
     osm: L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19, attribution: "&copy; OpenStreetMap contributors"
     }),
@@ -3177,6 +3341,21 @@ function setupPassportDefaults() {
 }
 
 async function start() {
+  // The parser has already attempted this bundled script. Retry just that asset once,
+  // before attaching UI listeners or creating map layers. The assistant does not need it.
+  if (!state.assistantWindow && typeof LineFocus === "undefined") {
+    const notice=$("mapDataError");
+    notice.textContent="正在重新读取线路组件…";notice.hidden=false;
+    await new Promise((resolve,reject)=>{
+      const script=document.createElement("script");
+      const failed=()=>reject(new Error("没有读到线路组件。请检查试用包是否完整，或在网络恢复后重新打开地图。"));
+      script.src="./line-focus.js";
+      script.onload=()=>typeof LineFocus!=="undefined" ? resolve() : failed();
+      script.onerror=failed;
+      document.head.append(script);
+    });
+    notice.hidden=true;
+  }
   AtlasPrefs.restore();
   setupPanels();
   setupAssistant();
@@ -3188,7 +3367,12 @@ async function start() {
   }
   const desktop=!window.matchMedia("(max-width: 900px)").matches;
   setWorkspaceView("layers");setWorkspaceOpen(desktop && AtlasPrefs.value.panelVisible);setPlaybackVisible(false);
+  // Apply saved visibility before the rail tile layers first draw. Travel examples
+  // and city datasets can finish later without resetting the user's current map.
+  const saved=readStored(STORAGE.layers,{});
+  setLayerVisibility({showMetro:saved.showMetro!==false,showRail:saved.showRail!==false,showConstruction:saved.showConstruction!==false});
   initializeMap();AtlasPrefs.setup();
+  setBaseLayer(saved.baseLayer);
   setupPassportDefaults();
   setupLibrary();
   JourneyKeepsakes.setup();
@@ -3210,7 +3394,14 @@ async function start() {
   }
 }
 
-start();
+start().catch(error=>{
+  console.warn("Railway Atlas startup:",error);
+  const notice=$("mapDataError"), retry=document.createElement("button");
+  notice.textContent=error.message || "地图未能打开。";
+  retry.type="button";retry.className="text-button";retry.style.pointerEvents="auto";
+  retry.textContent="重新打开地图";retry.onclick=()=>location.reload();
+  notice.append(" ",retry);notice.hidden=false;
+});
 
 // “?”说明：鼠标悬停有系统提示；点按或回车弹出浮层，触屏也能看。点在 summary 里时不展开分组。
 (() => {

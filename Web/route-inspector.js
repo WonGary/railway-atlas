@@ -311,7 +311,7 @@
       button(`返回 ${train.train} 乘车区间`,()=>{clearMap(); selectRoute(context.full.id,{from:context.offset,to:context.offset+train.stops.length-1});}),
       list);
     if (matchMedia("(max-width: 900px)").matches) setWorkspaceOpen(false);
-    void LineFocus.directory(line.title,rows,names,true);
+    void LineFocus.directory(line.title,rows,names,true,train.serviceDate);
   }
   const storageKey = "railway-atlas-confirmed-route-legs-v1";
   function identity(full,index) {

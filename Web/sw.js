@@ -1,21 +1,25 @@
-const VERSION = "0.9.0";
+const VERSION = "1.0.0";
 if(typeof importScripts==="function")importScripts("station-directory/rail-offline/version.js");
-const SHELL = `railway-atlas-web-${VERSION}-20-r23-cnrail-${self.railOfflineEdition}-2`;
+const SHELL = `railway-atlas-web-${VERSION}-25-rc1-platform-${self.railOfflineEdition}-1`;
 // Retain immutable track, station and timetable chunks. City projections are versioned below.
 const DETAILS = "railway-atlas-detail-0.7.0";
 const base = self.registration.scope;
 const address = path => new URL(path, base).href;
 const coreFiles = [
   ...["index.html","viewer.css","viewer.js","README.md","pack.js","map-bridge.js","catalog.json","packs.json","coarse.json","pins.json","extras.json","version.js",...Array.from({length:16},(_,i)=>`shape-${String(i).padStart(2,"0")}.json`)].map(n=>"station-directory/rail-offline/"+n),
-  "index.html","styles.css","ticket-typography.css","app.js","library.js","vendor/leaflet.js","vendor/leaflet.css","vendor/vector.js",
+  "assistant-reader/markdown-it.min.js","assistant-reader/render.js","assistant-reader/reader.css",
+  "index.html","guide/index.html","guide/features.html","guide/reader.css","guide/filter.js",
+  "release/index.html","release/catalog.json","styles.css","ticket-typography.css","app.js","library.js","vendor/leaflet.js","vendor/leaflet.css","vendor/vector.js",
   "fonts/AtlasTicketSong.woff2","fonts/AtlasTicketHei.woff2",
   "fonts/RailSpecimenTrain-Regular.ttf","fonts/RailSpecimenBody-Regular.ttf","fonts/RailSpecimenFare-Regular.ttf","data/specimen-editor.js",
   "dated-calendar.js","data/dated-calendar.json","dated-timetable.js","data/timetable-editions.json",
   "postcard-editor.js","ticket/index.html","ticket/site.css",
   "ticket-face.js","paper-ticket.js","sale-code.js","ticket-vault.js","data/ticket-stock.js","data/station-transliterations.js","vendor/qrcode-generator.js","journey-keepsakes.js","year-review.js","line-focus.js","metro-handoff.js","metro-updates.js","metro-source.js","metro-loader.js","card-map.js",
-  "station-directory/national.js","station-directory/print-station-codes.json","station-directory/ticket-sale-codes.json","data/journey-aliases.js","station-directory/cnrail.js","station-directory/catalog.js","station-directory/panel.js","station-directory/panel.css","station-directory/paths.js","station-directory/paths/manifest.js",
-  "map-preferences.js","map-hit.js","station-labels.js","rail-layers.js","vector-basemap.js","station-board.js","cache-client.js",
-  "station-directory/section-router.js","station-directory/sections/index.json",
+  "station-directory/national.js","station-directory/print-station-codes.json","station-directory/ticket-sale-codes.json","data/journey-aliases.js","station-directory/cnrail.js","station-directory/catalog.js","station-directory/panel.js","station-directory/panel.css","station-directory/paper-scan.js","station-directory/paths.js","station-directory/paths/manifest.js",
+  "map-preferences.js","map-hit.js","station-labels.js","rail-layers.js","vector-basemap.js","satellite-overlay.js","satellite-labels/maplibre-gl.js","satellite-labels/maplibre-gl.css","satellite-labels/styles.js","station-board.js","cache-client.js",
+  "line-station-lookup.js","station-directory/station-query.rq","station-directory/line-entry-pins.json",
+  "station-directory/section-router.js","station-directory/sections/index.json","station-directory/overviews/index.json",
+  ...Array.from({length:32},(_,i)=>`station-directory/overviews/${String(i).padStart(2,"0")}.json`),
   "world-rail.js","packed-rail.js","station-layout-layer.js","data/station-layouts.js",
   "rail-games.js","games/outlines.json","history-network.js","run-info.js","route-inspector.js","data/history-network/index.json",
   "journey-guide.js","station-directory/journey-guide-core.js","station-directory/journey-places.json",
@@ -88,10 +92,13 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET" || !request.url.startsWith(base)) return;
   const {pathname} = new URL(request.url);
   const path = pathname.slice(new URL(base).pathname.length);
-  if (request.mode === "navigate" && ["", "index.html", "ticket/", "ticket/index.html"].includes(path)) {
+  const pages={"":"index.html","index.html":"index.html","ticket/":"ticket/index.html","ticket/index.html":"ticket/index.html",
+    "guide/":"guide/index.html","guide/index.html":"guide/index.html","guide/features.html":"guide/features.html",
+    "release/":"release/index.html","release/index.html":"release/index.html"};
+  if (request.mode === "navigate" && Object.hasOwn(pages,path)) {
     event.respondWith((async () => {
       const cache = await caches.open(SHELL);
-      const page = await cache.match(address(path.startsWith("ticket/") ? "ticket/index.html" : "index.html"));
+      const page = await cache.match(address(pages[path]));
       if (!page) return fetch(request);
       // File servers may canonicalize index.html to "./". A navigation in
       // manual redirect mode rejects that cached redirect chain when offline.
@@ -101,13 +108,17 @@ self.addEventListener("fetch", event => {
     event.respondWith((async () => {
       const cache = await caches.open(SHELL);
       const key = address(path);
-      const hit = await cache.match(key);
+      const refreshOverview=request.cache==="reload" && /^station-directory\/overviews\/(?:index|\d{2})\.json$/.test(path);
+      const hit = !refreshOverview && await cache.match(key);
       if (hit) return hit;
       let response;
       try { response = await fetch(request); }
       catch { return new Response(null, {status:503}); }
       if (response.ok && !response.redirected) {
-        try { await cache.put(key, response.clone()); } catch { /* The response is still usable online. */ }
+        try {
+          if(refreshOverview)await response.clone().json();
+          await cache.put(key, response.clone());
+        } catch { /* An incomplete refreshed overview must not replace an offline copy. */ }
       }
       return response;
     })());

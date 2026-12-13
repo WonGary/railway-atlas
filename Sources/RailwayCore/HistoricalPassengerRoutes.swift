@@ -54,10 +54,21 @@ public actor HistoricalPassengerRoutes {
     private var readSheets = false
     private var sheetURL: URL {directory.deletingLastPathComponent().appendingPathComponent("public-archive-sheets.json")}
     private var versions:[String]?
-    public init(directory:URL) {
+    public init(directory:URL, resources: URL? = Bundle.main.resourceURL) {
         self.directory=directory
         publicArchive = PassengerCalendarArchive(directory:directory.deletingLastPathComponent().appendingPathComponent("PublicCalendarEditions"),
-                                                 resources:Bundle.main.resourceURL)
+                                                 resources:resources)
+    }
+    public func cachedTimetables(for query: DatedTrainQuery) throws -> [DatedTrainHit] {
+        try publicArchive?.lookup(query) ?? []
+    }
+    /// The Qingdao Railway Passenger Depot identified this summer 2023 service as a loop
+    /// in Qingdao Daily, 2023-07-21, p. 5. The ordered calls below are common to the
+    /// RailLog 2023.03.18 and 2023.11.25 editions. They constrain direction only.
+    static func loopWaypoints(for journey: RailJourney) -> [String]? {
+        guard journey.date.hasPrefix("2023-07-"),
+              !LuluRouteDatabase.trainNames(journey.train).isDisjoint(with: ["G6976", "G6977"]) else { return nil }
+        return ["青岛北", "潍坊北", "济南东", "济南西", "曲阜东", "临沂北", "日照西", "青岛西", "青岛北"]
     }
     public func prepareEditions(_ rides:[RailJourney]) async throws -> (ready:Int, failed:Int) {
         guard let publicArchive else { throw DataError.invalid("缺少历史调图目录") }
@@ -136,7 +147,7 @@ public actor HistoricalPassengerRoutes {
         let indexed = try calendarLocation().flatMap { try PublicPassengerCalendar.evidence(at:$0, for:j) }
         if let dated = try indexed ?? publicArchive?.evidence(for:j) {
             if dated.kilometres.isEmpty, let local,
-               dated.originDay == local.originDay, dated.table.stops == local.table.stops,
+               dated.originDay == local.originDay, dated.table.stops.elementsEqual(local.table.stops, by: { $0.sameCall(as: $1) }),
                !local.kilometres.isEmpty, !dated.trainNumbers.isDisjoint(with:local.trainNumbers) {
                 var table = dated.table
                 table.source.note += " 区间各站和到发时刻也与 RailLog 快照相符，里程据 " + local.editions.joined(separator:" / ") + "。"
@@ -190,10 +201,10 @@ public actor HistoricalPassengerRoutes {
             let s=try JSONDecoder().decode(Sheet.self,from:Data(contentsOf:file))
             guard s.version==v,s.trainNumber.uppercased()==code,
                   LuluRouteDatabase.trainNames(s.train_codes).contains(code),(2...250).contains(s.stops.count) else {return nil}
-            let pairs=s.stops.indices.filter{s.stops[$0].station_name==j.from}.flatMap{a in
-                s.stops.indices.filter{$0>a && s.stops[$0].station_name==j.to}.map{(a,$0)}}
-            guard pairs.count==1,let (a,b)=pairs.first else {return nil}
-            let calls=s.stops[a...b];var stops:[RailTimetable.Stop]=[],km:[Int]=[]
+            let ranges = RailStationCall.ranges(in: s.stops.map(\.station_name), from: j.from, to: j.to)
+            let matching = ranges.filter { !checkDeparture || j.departure.isEmpty || s.stops[$0.lowerBound].start_time == j.departure }
+            guard matching.count == 1, let range = matching.first else {return nil}
+            let a = range.lowerBound, calls=s.stops[range];var stops:[RailTimetable.Stop]=[],km:[Int]=[]
             var boardDay=0,prev = -1
             for (i,c) in calls.enumerated() {
                 guard Int(c.station_no)==a+i+1,(0...14).contains(c.arrive_day_diff),c.mileage>=0,
@@ -235,24 +246,18 @@ public actor HistoricalPassengerRoutes {
             guard idx+1<versions.count,versions[idx+1]>origin,let (later,marks,laterOrigin,laterNumbers)=try read(versions[idx+1],checkDeparture:false),
                   laterOrigin==origin,marks.last==km.last else{return nil}
             numbers.formIntersection(laterNumbers)
-            ticketAndBothEditionsAgree = !j.departure.isEmpty && later == calls && marks == km
-            if later.map(\.station) != calls.map(\.station) || marks != km {
+            ticketAndBothEditionsAgree = !j.departure.isEmpty && later.elementsEqual(calls, by: { $0.sameCall(as: $1) }) && marks == km
+            if later.map(\.stationKey) != calls.map(\.stationKey) || marks != km {
                 // A changed stopping pattern does not establish a changed line. Only
                 // accept strict nesting: every station and relative mileage of the
                 // shorter snapshot must occur in the longer, in order and uniquely.
-                guard calls.count != later.count, min(calls.count,later.count)>=3,
-                      Set(calls.map(\.station)).count==calls.count, Set(later.map(\.station)).count==later.count else{return nil}
+                guard calls.count != later.count, min(calls.count,later.count)>=3 else{return nil}
                 let priorIsShorter=calls.count<later.count
                 let shorter=priorIsShorter ? calls:later, distance=priorIsShorter ? km:marks
                 let longer=priorIsShorter ? later:calls, longKm=priorIsShorter ? marks:km
-                let positions=Dictionary(uniqueKeysWithValues:longer.indices.map{(longer[$0].station,$0)})
-                var cursor = -1
-                for (i,s) in shorter.enumerated() {
-                    guard let at=positions[s.station],at>cursor,distance[i]==longKm[at] else{return nil}
-                    cursor=at
-                }
-                let prior=Dictionary(uniqueKeysWithValues:calls.map{($0.station,$0)})
-                matchedCalls=shorter.compactMap{prior[$0.station]};matchedKm=distance;sharedOnly=true
+                guard let positions = RailStationCall.alignment(shorter.map(\.station), in: longer.map(\.station)),
+                      positions.map({ longKm[$0] }) == distance else {return nil}
+                matchedCalls=priorIsShorter ? calls : positions.map { calls[$0] };matchedKm=distance;sharedOnly=true
             }
             evidence.append(versions[idx+1])
         }

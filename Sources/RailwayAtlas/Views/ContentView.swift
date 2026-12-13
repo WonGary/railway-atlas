@@ -195,6 +195,12 @@ struct MobileMapLauncher: View {
                     Image(systemName: "sidebar.left").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("恢复探索入口").atlasMapActionID("restore-map-launcher")
+                #if os(iOS)
+                .contextMenu {
+                    Button("展开功能框", systemImage: "sidebar.left") { collapsed = false }
+                    Button("打开探索面板", systemImage: "map") { open() }
+                }
+                #endif
                 .atlasMapControl(.launcher, radius: 16 * scale)
             } else {
                 HStack(spacing: 4) {
@@ -212,6 +218,13 @@ struct MobileMapLauncher: View {
                         }.frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .atlasMapActionID("map-open-sidebar")
+                    #if os(iOS)
+                    .contextMenu {
+                        Button("打开探索面板", systemImage: "map") { open() }
+                        Button("收起功能框", systemImage: "chevron.down") { collapsed = true }
+                    }
+                    .accessibilityHint("长按可打开或收起功能框")
+                    #endif
                     Divider().frame(height: 20 * scale)
                     Button { collapsed = true } label: {
                         Image(systemName: "chevron.down").font(.subheadline.weight(.semibold))
@@ -310,6 +323,7 @@ struct SidebarView: View {
                         else { store.searchPlaces() }
                     }
                     .onChange(of: store.searchText) { _, _ in store.placeResults = [] }
+                    .inspectionProbe("rail-entry-search")
                 if !store.searchText.isEmpty {
                     Button { store.searchText = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }
                         .buttonStyle(.plain).accessibilityLabel("清除搜索")
@@ -393,13 +407,14 @@ struct SidebarView: View {
                     .buttonStyle(.bordered)
                 }
             }
-            SectionCaption(title: "车站与线路", detail: store.mapMode == .offline ? "当前地图包" : "已加载视野")
+            SectionCaption(title: "车站与线路", detail: store.mapMode == .offline ? "当前地图包" : "当前视野 · 全国站名可精确搜索")
             if store.results.isEmpty {
                 Text("没有找到匹配项。\n可尝试中文、拼音或线路编号。")
                     .atlasFont(.subheadline).foregroundStyle(.secondary).atlasPadding(.vertical, 12)
             }
             ForEach(store.results) { item in
                 FeatureRow(item: item)
+                    .inspectionProbe("rail-entry-result/\(item.id)")
             }
             if store.mapMode == .apple {
                 Button { store.searchPlaces() } label: {
@@ -471,6 +486,8 @@ struct DataControls: View {
             .labelsHidden()
             Text("在线浏览时自动保存铁路矢量数据。缓存模式完全不发起地图网络请求；Apple 街道底图不包含在铁路缓存中。")
                 .atlasFont(.caption).foregroundStyle(.secondary)
+            Divider()
+            ChinaRailOfflineControls(map:store)
             Divider()
             SectionCaption(title: "全国地铁概览", detail: "本地可用")
             Toggle("显示全国城市轨道概览", isOn: $store.showsNationalMetroOverview)

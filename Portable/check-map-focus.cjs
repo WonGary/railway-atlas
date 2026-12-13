@@ -25,7 +25,7 @@ async function main() {
     await board.locator("[data-directory-group=lines] > summary").click();
     await board.locator("summary").filter({hasText:/^京九线 ·/}).click();
     await page.waitForFunction(()=>LineFocus.active?.title==="京九线" && LineFocus.active.parts.length>0);
-    await board.getByRole("button",{name:/地图查看沿线站点/}).click();
+    await board.getByRole("button",{name:/地图查看全线/}).click();
     await page.waitForFunction(()=>LineFocus.active?.parts.length>0 && state.map.getZoom()<10);
     const directory=await page.evaluate(()=>({stops:LineFocus.active.stops.length,parts:LineFocus.active.parts.length,
       note:LineFocus.active.note,shadeOpacity:getComputedStyle(state.map.getPane("focusShade")).opacity}));

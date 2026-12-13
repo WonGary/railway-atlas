@@ -16,6 +16,8 @@ struct PassportFootprintPanel: View {
     @State private var historyMessage=""
     @State private var mapOpen = false
     @State private var yearOpen = false
+    @State private var reviewBatch: PassportReviewBatch?
+    @State private var reviewChanged = false
     @AppStorage("railway-atlas-footprint-heat") private var footprintHeat = true
     private struct Input: Equatable {
         let rides: [RailJourney]
@@ -45,7 +47,7 @@ struct PassportFootprintPanel: View {
                 if !snapshot.sections.isEmpty {
                     Text("累计约 \(km(snapshot.metres)) km").font(.title3.weight(.semibold)).monospacedDigit()
                     Text(auto.isEmpty ? "完整匹配 \(snapshot.sections.count) / \(rides.count) 条乘车记录。累计里程只含这些完整记录。"
-                         : "\(snapshot.sections.count) / \(rides.count) 条已上图，其中 \(auto.count) 条按历史停站逐段拼成，含自动补全约 \(km(auto.reduce(0) { $0 + $1.inferredMetres })) km。")
+                         : "\(snapshot.sections.count) / \(rides.count) 条已上图，其中 \(auto.count) 条由区段拼成或采用参考走向，参考轨迹约 \(km(auto.reduce(0) { $0 + $1.inferredMetres })) km。")
                         .font(.caption).foregroundStyle(.secondary)
                     if snapshot.sections.count > 1 {
                         Picker("地图区间", selection: $focus) {
@@ -64,7 +66,7 @@ struct PassportFootprintPanel: View {
                             .contentShape(Rectangle()).onTapGesture { showFootprint(sections, metres: sections.reduce(0) { $0 + $1.metres }) }
                         Text("\(s.journey.train) · \(s.journey.from) → \(s.journey.to) · 约 \(km(s.metres)) km")
                             .font(.caption)
-                        if let ev=s.evidence,ev.title.contains("历史") {
+                        if let ev=s.evidence,s.assembled || ev.title.contains("历史") {
                             Text(ev.title+" · "+ev.note).font(.caption2).foregroundStyle(.secondary)
                         }
                     } else {
@@ -90,7 +92,7 @@ struct PassportFootprintPanel: View {
                                 ForEach(section.inferred) { part in
                                     PassportMapChoices(rideID: ride.id, from: part.from, to: part.to, kilometres: part.kilometres,
                                                        train: ride.train, autoID: part.manual ? "" : part.choice,
-                                                       riderKey:section.evidence?.title=="本人选定的参考径路" ? PassportMapChoices.riderKey(ride) : nil) { retry += 1 }
+                                                       wholeRide:section.usesWholeRideChoice ? ride : nil) { retry += 1 }
                                     Text(part.source).font(.caption2).foregroundStyle(.secondary)
                                 }
                             }
@@ -99,6 +101,10 @@ struct PassportFootprintPanel: View {
                     .accessibilityIdentifier("passport-auto-completed")
                 }
                 if !snapshot.missing.isEmpty {
+                    Button("连续核查 \(snapshot.missing.count) 条待核行程",systemImage:"list.bullet.rectangle") {
+                        reviewChanged = false
+                        reviewBatch = PassportReviewBatch(snapshot.missing)
+                    }.accessibilityIdentifier("passport-review-queue")
                     Button("导入历史停站资料",systemImage:"tray.and.arrow.down") { importingHistory=true }
                     Button("按调图期补历史停站",systemImage:"calendar.badge.plus") {
                         syncingHistory=true
@@ -147,10 +153,12 @@ struct PassportFootprintPanel: View {
                                             Text("\(ev.table.source.title)\n\(ev.table.source.note)\n\(item.reason)").foregroundStyle(.secondary)
                                         }.textSelection(.enabled)
                                     }
-                                } else {
+                                } else if item.coverageIssue == nil {
                                     Text("\(title)\n\(item.coverageIssue ?? item.reason)").textSelection(.enabled)
                                     PassportMapChoices(rideID:item.journey.id,from:item.journey.from,to:item.journey.to,
-                                                       train:item.journey.train,riderKey:PassportMapChoices.riderKey(item.journey)) { retry += 1 }
+                                                       train:item.journey.train,wholeRide:item.journey) { retry += 1 }
+                                } else {
+                                    Text("\(title)\n\(item.coverageIssue ?? item.reason)").textSelection(.enabled)
                                 }
                             }
                             Button("重新检查本机径路") { retry += 1 }
@@ -176,6 +184,11 @@ struct PassportFootprintPanel: View {
             }
         }
         .background(Color.railwayAccent.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+        .sheet(item:$reviewBatch,onDismiss:{
+            if reviewChanged { retry += 1; reviewChanged = false }
+        }) { batch in
+            PassportReviewQueue(batch:batch) { reviewChanged = true }
+        }
         .sheet(isPresented: $yearOpen) {
             if let snapshot {
                 PassportYearReview(rides: rides, sections: snapshot.sections,

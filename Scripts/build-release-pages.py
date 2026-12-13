@@ -1,0 +1,129 @@
+"""Render the release page, offline handbook and platform index from checked-in data. No network."""
+import argparse
+from datetime import datetime
+from html import escape
+import json
+from pathlib import Path
+import re
+from urllib.parse import quote
+
+ROOT=Path(__file__).resolve().parents[1]
+WEB=ROOT/"Web"
+esc=lambda s:escape(str(s),quote=True)
+def link(url,text,cls=""):
+    return f'<a href="{esc(url)}"'+(f' class="{cls}"' if cls else "")+f'>{esc(text)}</a>'
+def anchors(items):
+    return "".join(link(u,l) for u,l in items)
+def page(title,body,active,js=""):
+    nav=[("../index.html","返回地图"),("../release/index.html","发布与下载"),("../guide/index.html","使用手册"),("../guide/features.html","平台功能对照")]
+    menu="".join(f'<a href="{u}"'+(' aria-current="page"' if t==active else "")+f'>{t}</a>' for u,t in nav)
+    return f'''<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer"><title>{esc(title)} · 铁道漫游</title>
+<link rel="stylesheet" href="../guide/reader.css">{js}</head>
+<body><a class="skip" href="#main">跳到正文</a><header class="mast"><span class="brand">铁道漫游</span><nav aria-label="网站导航">{menu}</nav></header>
+<main id="main">{body}</main><footer>{link("../release/index.html#sources","数据来源、许可与反馈")} · {link("#main","回到页首")}</footer></body></html>
+'''
+
+ROLES={
+    "mac":("Mac 原生版","macOS-Native · SwiftUI 地图。解压后打开应用；此试用包未公证。"),
+    "macweb":("Mac 便携版","macOS-universal · 浏览器界面。解压整个 ZIP，运行“打开铁道漫游.command”。"),
+    "win-x64":("Windows x64","Intel / AMD 的 x64 设备。解压整个目录，运行 Railway-Atlas.exe。"),
+    "win-arm":("Windows arm64","Windows on Arm 设备。解压整个目录，运行 Railway-Atlas.exe。"),
+    "android":("Android APK","Android 8 及以上。在文件管理器打开 APK；覆盖升级须沿用同一签名。"),
+    "ios":("iPhone / iPad IPA","iOS / iPadOS 17 及以上。供自行重签安装，不是 TestFlight 邀请。"),
+    "pwa":("网页 / PWA 离线包","适合自行部署；在线地图不用下载。请用 HTTPS 或回环地址打开。"),
+    "archive":("iOS 开发者归档","xcarchive 用于开发者导出或签名，不能直接安装到手机。"),
+    "points":("12306 积分助手","桌面 Edge 扩展，导出可导入的 CSV。座位和铺位不能自动填写。"),
+    "sums":("校验清单","发行附件的 SHA256SUMS.txt；也可展开各下载项核对 GitHub 给出的 SHA-256。")}
+
+def render():
+    guide=json.loads((ROOT/"Sources/RailwayAtlas/Resources/atlas-guide.json").read_bytes())
+    cat=json.loads((WEB/"release/catalog.json").read_bytes())
+    candidate=guide["candidate"]; platforms=guide["platforms"]
+    if (candidate["public"] is not False or candidate["channel"]!="RC1" or
+        candidate["version"]!=(ROOT/"Mobile/VERSION").read_text().strip() or
+        candidate["build"]!=(ROOT/"Mobile/IOS_BUILD").read_text().strip()):
+        raise ValueError("Candidate identity and build files disagree")
+    expected={"mac","ios","ipad","android","windows","macweb","web"}
+    if len(platforms)!=len(expected) or {p["id"] for p in platforms}!=expected:
+        raise ValueError("Missing or duplicated platform")
+    labels={"local":"本地试用","not-built":"尚无本版安装包"}
+    paths={p["id"]:f'../guide/features.html?platform={p["id"]}#candidate-{p["id"]}' for p in platforms}
+    short=f'{candidate["version"]} {candidate["channel"]}'
+    platform_links="".join(link(paths[p["id"]],p["name"]) for p in platforms)
+    summaries=[]
+    for p in platforms:
+        status=labels[p["availability"]]
+        summaries.append(f'<article class="asset" id="candidate-{p["id"]}" data-for="{p["id"]}"><h3>{esc(p["name"])} · {status}</h3><p>{esc(p["package"])}</p><p>{esc(p["checked"])}</p></article>')
+    if cat["repo"]!="WonGary/railway-atlas": raise ValueError("Unexpected repository")
+    repo="https://github.com/"+cat["repo"]; rel=cat["release"]
+    tag=quote(rel["tag"],safe=""); permalink=repo+"/releases/tag/"+tag
+    archive=repo+"/blob/"+quote(rel["commit"],safe="")+"/"; assets={a["role"]:a for a in rel["assets"]}
+    assert set(assets)==ROLES.keys() and len(assets)==len(rel["assets"])
+    assert re.fullmatch("[0-9a-f]{40}",rel["commit"])
+    ts=datetime.fromisoformat(rel["published"].replace("Z","+00:00")).date().isoformat()
+    download=repo+"/releases/download/"+tag+"/"
+    def asset(k):
+        a=assets[k]; title,notes=ROLES[k]; name=a["file"]; size=a["bytes"]; digest=a["sha256"]
+        if not re.fullmatch(r"[\w.-]+",name,re.ASCII) or not re.fullmatch("[0-9a-f]{64}",digest) or not isinstance(size,int) or size<=0: raise ValueError(name)
+        size_label=f"{size/1048576:.1f} MiB" if size>=1048576 else f"{size:,} B"
+        return f'''<article class="asset" id="pkg-{k}" data-role="{k}"><h3>{link(download+quote(name),title)}</h3><p>{esc(notes)}</p>
+<details><summary>文件名与校验值 · {size_label}</summary><code>{esc(name)}</code><p>SHA-256<br><code class="hash">{digest}</code></p></details></article>'''
+    release=f'''<div class="intro"><p class="eyebrow">铁路与城市轨道地图</p><h1>从一座车站，看整条线路。</h1><p>查铁路、地铁和站区细节，按日期找车次，把坐过的区间留在铁路护照里。</p>
+<div class="actions">{link("../index.html","打开地图","primary")}{link("../index.html#datedTimetable","按日期查车次")}{link("../ticket/index.html","制作纪念票")}</div></div>
+<section id="versions"><h2>选哪个版本？</h2><p class="notice"><strong>{esc(short)} 尚未公开发布。</strong> 有本地网页、Mac 和 Windows 试用包；本次没有 RC1 IPA 或 APK。下面的 GitHub 下载链接固定为已公开的 {esc(rel["title"])}。</p>
+<p>已经拿到试用包？选自己的平台，查看打开方式、已测功能和已知问题。</p><nav class="platform-links" aria-label="按平台查看候选状态">{platform_links}</nav>
+<p>{link(permalink,"查看 "+rel["title"]+" 发行说明")} · {link(repo+"/releases","其他已发布版本与更新记录")}</p></section>
+<section id="downloads"><h2>下载 {esc(rel["title"])}</h2><p>发布于 {ts}。不想安装时直接打开地图。已经有行程的用户请先看{link("../guide/index.html#backup","备份与恢复")}。</p>
+<div class="assets">{"".join(asset(k) for k in ["mac","macweb","win-x64","win-arm","android","ios","pwa"])}</div></section>
+<section id="tools"><h2>工具与开发者文件</h2><div class="assets">{"".join(asset(k) for k in ["points","archive","sums"])}</div>
+<p>{link(archive+"BrowserExtensions/12306-points/README.md","安装和使用积分助手")} · {link(archive+"Mobile/README.md","开发者签名说明")} · {link("catalog.json","机器可读的发行清单")}</p></section>
+<section id="sources"><h2>数据、隐私与反馈</h2><p>铁路、城市轨道及站区几何主要来自 OpenStreetMap。各地覆盖和更新日期不同，排图不代表当天实际开行。</p>
+<p>{link("../licenses/NOTICE.txt","地图资料署名")} · {link("../licenses/components.txt","软件与数据许可")} · {link("../guide/index.html#privacy","联网与本地资料说明")}</p>
+<p>报告缺站、坐标偏移或安装问题，请附平台、版本、线路或站名和复现步骤；不用上传个人护照、完整车票或密钥。
+{link(repo+"/issues","打开 GitHub 反馈区")} · {link(repo,"查看源码")}</p></section>'''
+    topics=guide["topics"]; features=guide["features"]
+    assert len({t["id"] for t in topics})==len(topics) and len({f["id"] for f in features})==len(features)
+    actions={"lines":[("../index.html","返回地图查线路")],"trains":[("../index.html#datedTimetable","打开按日期查车次")],
+             "passport":[("../release/index.html#pkg-points","获取积分助手")],"backup":[("../guide/features.html","核对两个平台支持的备份格式")],
+             "cards":[("../ticket/index.html","打开纪念票制作页")],"download":[("features.html#candidate","查看本版各平台状态"),("../release/index.html#downloads","下载已公开的 "+rel["title"])],
+             "privacy":[("../release/index.html#sources","查看署名、许可与反馈")]}
+    sections=[]
+    for t in topics:
+        assert re.fullmatch("[a-z-]+",t["id"])
+        links=actions.get(t["id"],[])
+        sections.append(f'<section id="{t["id"]}"><h2>{esc(t["title"])}</h2><ol>'+''.join(f'<li>{esc(s)}</li>' for s in t["steps"])+
+                        '</ol>'+('<p class="actions">'+anchors(links)+'</p>' if links else '')+'</section>')
+    manual=f'''<p class="eyebrow">{esc(guide["edition"])} · 离线手册</p><h1>铁道漫游使用手册</h1>
+<p>本手册记录 {esc(short)} 各平台的试用进度。操作前请看{link("features.html#candidate","自己平台的版本和 build")}；公开下载见{link("../release/index.html#downloads","发行附件")}。</p>
+<nav class="contents" aria-label="手册目录">{anchors([("#"+t["id"],t["title"]) for t in topics])}</nav>'''+''.join(sections)
+    choices='<option value="all">列出所有平台</option>'+''.join(f'<option value="{p["id"]}">{esc(p["name"])}</option>' for p in platforms)
+    table=[]
+    for f in features:
+        assert f["topic"] in {t["id"] for t in topics}
+        vals=f["values"]; groups={}
+        for p in platforms:
+            val=next((vals[k] for k in [p["id"],p["family"],"all"] if k in vals),None)
+            assert val is not None, (f["id"],p["id"])
+            groups.setdefault(val,[]).append(p)
+        text=""
+        for label,pgroup in groups.items():
+            names="各平台" if len(pgroup)==len(platforms) else "、".join(p["name"] for p in pgroup)
+            text+=f'<div data-for="{" ".join(p["id"] for p in pgroup)}"><dt>{esc(names)}</dt><dd>{esc(label)}</dd></div>'
+        table.append(f'<section class="feature" id="feature-{f["id"]}"><h2>{link("index.html#"+f["topic"],f["name"])}</h2><dl>{text}</dl></section>')
+    matrix=f'''<p class="eyebrow">{esc(guide["edition"])}</p><h1>平台功能对照</h1><p>这里说明不同版本的入口和限制。标为待验的项目还没有通过 1.0 整包或真机测试。</p>
+<label id="filterBox" hidden>只看我的平台 <select id="platform">{choices}</select></label><span id="filterStatus" role="status" aria-live="polite"></span>
+<section id="candidate"><h2>本版各平台状态</h2><p>{esc(short)}，截至 {esc(candidate["asOf"])}。本地试用包没有上架，{link("../release/index.html#downloads","公开附件")}仍是 {esc(rel["title"])}。网页实测不代替手机或 Windows 实机。</p>
+<div class="assets">{"".join(summaries)}</div></section>'''+''.join(table)
+    return {WEB/"release/index.html":page("发布与下载",release,"发布与下载"),
+            WEB/"guide/index.html":page("使用手册",manual,"使用手册"),
+            WEB/"guide/features.html":page("平台功能对照",matrix,"平台功能对照",'<script defer src="filter.js"></script>')}
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser();parser.add_argument("--check",action="store_true");args=parser.parse_args()
+    for p,s in render().items():
+        if args.check:
+            if p.read_text()!=s:raise SystemExit(f"Stale page: {p.name}")
+        else:p.write_text(s)
+    print("OK 3 static pages; offline source and release manifest verified")

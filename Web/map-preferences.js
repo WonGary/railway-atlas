@@ -361,6 +361,70 @@ const AtlasPrefs = (() => {
     $("basemapPanel").scrollIntoView({block:"start"});
     $("baseLayer").focus({preventScroll:true});
   }
+  const isRecord=value=>value!==null && typeof value==="object" && !Array.isArray(value);
+  const nativeFields={
+    layers:"categories networks hiddenRoutes forcedCategories forcedNetworks automaticDetail prioritizesUrbanTransit showsNationalMetroOverview showsStations showsStationLayouts showsStationOutlines showsConcourses showsPlatforms showsPassengerPassages showsPlatformNumbers showsStationEntrances showsPassageSigns showsLabels showsMetroColors",
+    rendering:"metroWidthScale railwayWidthScale stationRadiusMultiplier depotBrightness railwayPattern viewportBuffer focusColor",
+    interface:"uiScale panelWidth panelVisible panelSize panelLayout panelBackgroundOpacity inspectorWidth inspectorLayout inspectorBackgroundOpacity surfaceMode surfaceGroupOpacity lineFocusOpacity scaleOpacity zoomOpacity playbackOpacity statusVisible statusX statusY"
+  };
+  function importedMapSettings(data) {
+    if (!isRecord(data) || data.version!==1) throw Error("请选择版本 1 的地图设置 JSON。");
+    const visibility=currentLayerVisibility(), currentBase=$("baseLayer").value;
+    if (Object.hasOwn(data,"mapPreferences")) {
+      const prefs=validated(data.mapPreferences);
+      if (!Object.keys(data.mapPreferences).some(k=>Object.hasOwn(defaults,k))) throw Error("文件中没有可识别的地图设置。");
+      if (Object.hasOwn(data,"baseLayer") && (typeof data.baseLayer!=="string" || !Object.hasOwn(state.baseLayers,data.baseLayer)))
+        throw Error("文件中的网页底图无效，原设置未改动。");
+      if (Object.hasOwn(data,"layerVisibility")) {
+        const values=data.layerVisibility;
+        if (!isRecord(values) || !Object.keys(values).every(k=>Object.hasOwn(visibility,k) && typeof values[k]==="boolean"))
+          throw Error("文件中的图层开关无效，原设置未改动。");
+        Object.assign(visibility,values);
+      }
+      return {prefs,visibility,base:data.baseLayer ?? currentBase};
+    }
+
+    if (!["map",...Object.keys(nativeFields)].some(k=>Object.hasOwn(data,k))) throw Error("请选择地图设置 JSON。");
+    for (const k of ["map",...Object.keys(nativeFields)]) {
+      if (Object.hasOwn(data,k) && !isRecord(data[k])) throw Error("原生地图设置的分组格式有误。");
+    }
+    // Native backups also contain settings for other tools. Only transfer fields with a web counterpart.
+    const shared={};
+    for (const [section,keys] of Object.entries(nativeFields)) {
+      for (const k of keys.split(" ")) if (Object.hasOwn(data[section] || {},k)) shared[k]=data[section][k];
+    }
+    const opacityNames={topControlsOpacity:"topbarOpacity",attributionOpacity:"creditsOpacity",stationBoardOpacity:"stationDialogOpacity",
+      offlineNoticeOpacity:"noticeOpacity",statusBackgroundOpacity:"statusOpacity"};
+    for (const [native,web] of Object.entries(opacityNames))
+      if (Object.hasOwn(data.interface || {},native)) shared[web]=data.interface[native];
+    if (shared.surfaceMode==="textOnly") shared.surfaceMode="text";
+    const map=data.map || {};
+    for (const k of ["standardBasemapSource","satelliteBasemapSource","customSatelliteTileTemplate"]) {
+      if (Object.hasOwn(map,k) && typeof map[k]!=="string") throw Error("原生底图来源格式有误。");
+    }
+    if (Object.hasOwn(map,"basemapDarkness")) shared.basemapDarkness=map.basemapDarkness;
+    if (Object.hasOwn(map,"mode")) {
+      if (!["apple","cached","offline"].includes(map.mode)) throw Error("原生地图的数据模式无效。");
+      shared.mode=map.mode==="apple"?"online":map.mode;
+    }
+    let base=currentBase, note="";
+    if (Object.hasOwn(map,"basemapStyle")) {
+      let candidate;
+      if (map.basemapStyle==="standard") {
+        const sources=new Map([["versaTiles","versatiles-vector"],["openFreeMap","openfreemap-vector"],["openStreetMap","osm"]]);
+        candidate=sources.get(map.standardBasemapSource);
+      } else if (map.basemapStyle==="satellite" || map.basemapStyle==="hybrid") {
+        const sat=map.satelliteBasemapSource ?? "esri";
+        if (sat==="esri" || (sat==="custom" && typeof map.customSatelliteTileTemplate==="string" &&
+            map.customSatelliteTileTemplate.trim()==="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"))
+          candidate="esri-"+map.basemapStyle;
+      } else throw Error("原生底图类型无效。");
+      if (candidate) base=candidate;
+      else note="此原生底图在网页上不可用，已保留当前底图。";
+    }
+    if (!Object.keys(shared).length && !Object.hasOwn(map,"basemapStyle")) throw Error("文件中没有可识别的地图设置。");
+    return {prefs:validated({...p,...shared}),visibility,base,note};
+  }
   function setup(){
     controls();apply(false);
     MapWindows.attachMap(state.map);
@@ -375,21 +439,17 @@ const AtlasPrefs = (() => {
       p.mapAppearance="dark";p.basemapDarkness=0;persist();
       setBaseLayer("versatiles-vector");controls();apply(false);
     };
-    $("exportMapSettings").onclick=()=>downloadFile("铁道漫游-地图设置.json",new Blob([JSON.stringify({version:1,mapPreferences:p,baseLayer:$("baseLayer").value},null,2)],{type:"application/json"}));
+    $("exportMapSettings").onclick=()=>downloadFile("铁道漫游-地图设置.json",new Blob([JSON.stringify({
+      version:1,mapPreferences:p,baseLayer:$("baseLayer").value,layerVisibility:currentLayerVisibility()
+    },null,2)],{type:"application/json"}));
     $("importMapSettings").onchange=async e=>{
       const file=e.target.files[0];e.target.value="";if(!file)return;
       try {
         if(file.size>1048576)throw Error("设置文件上限为 1 MB。");
-        const data=JSON.parse(await file.text());
-        if(data.version!==1 || !(data.mapPreferences || data.layers || data.rendering || data.interface || data.map))throw Error("请选择地图设置 JSON。");
-        const native=!data.mapPreferences;
-        const settings=native?{...data.layers,...data.rendering,...data.interface,basemapDarkness:data.map?.basemapDarkness ?? 0,mode:({apple:"online",cached:"cached",offline:"offline"})[data.map?.mode] || "online"}:data.mapPreferences;
-        const next=validated(settings);
-        const standard=({versaTiles:"versatiles-vector",openFreeMap:"openfreemap-vector",openStreetMap:"osm"})[data.map?.standardBasemapSource] || "osm";
-        const base=native?({satellite:"satellite",hybrid:"hybrid",standard})[data.map?.basemapStyle]:data.baseLayer;
-        p=next;if(base && Object.hasOwn(state.baseLayers,base))$("baseLayer").value=base;
-        persist();controls();apply();showToast("地图设置已导入。");
-      }catch(error){showToast(error.message);}
+        const next=importedMapSettings(JSON.parse(await file.text()));
+        p=next.prefs;setLayerVisibility(next.visibility);$("baseLayer").value=next.base;
+        persist();controls();apply();showToast("地图设置已导入。"+(next.note || ""));
+      }catch(error){showToast(error instanceof SyntaxError?"设置文件的 JSON 格式有误。":error.message);}
     };
   }
   return {get value(){return p;},categories,visible,classify,restore,setup,routeList,visibleRoute,routeKey,indexRoutes,change,apply,paintSurface};

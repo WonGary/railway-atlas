@@ -9,6 +9,9 @@ struct PassengerRouteView: View {
     @State private var error: String?
     @State private var retry = 0
     @State private var loading = true
+    @State private var coverage: PassportRouteCoverage?
+    @State private var evidence: HistoricalPassengerRoutes.Evidence?
+    @State private var lookup = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("\(journey.from) → \(journey.to)").font(.title2.weight(.semibold))
@@ -23,9 +26,14 @@ struct PassengerRouteView: View {
                 ProgressView("正在按车次匹配乘车区间…").frame(maxWidth: .infinity, minHeight: 220)
             }
             if let error { Text(error).font(.caption).foregroundStyle(.orange) }
-            if !loading { PassportMapChoices(rideID:journey.id,from:journey.from,to:journey.to) }
+            if !lookup.isEmpty { Text(lookup).font(.caption).foregroundStyle(.secondary) }
+            if let coverage {
+                ScrollView {
+                    PassportPartialRouteView(coverage:coverage,rideID:journey.id,kilometres:evidence?.kilometres ?? [],train:journey.train)
+                }.frame(maxHeight:280)
+            } else if !loading && route == nil { PassportMapChoices(rideID:journey.id,from:journey.from,to:journey.to,train:journey.train,wholeRide:journey) }
             HStack {
-                Button("重试") { retry += 1 }.disabled(loading)
+                Button("补查全程缺段并刷新") { retry += 1 }.disabled(loading)
                 Button("制成明信片") { model.makePostcard(journey); dismiss() }.disabled(route == nil)
                 Spacer()
                 Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -35,11 +43,26 @@ struct PassengerRouteView: View {
         .frame(width: 620)
         #endif
         .task(id: retry) {
-            route = nil; error = nil; loading = true
+            error = nil; loading = true; lookup = ""
+            if retry > 0, model.map?.mapMode != .offline {
+                do {
+                    let n = try await model.historicalPassengerRoutes.prepare([journey])
+                    try Task.checkCancellation()
+                    lookup = "公开车次快照：找到 \(n.found) 份，未收录 \(n.empty) 份，查询失败 \(n.unavailable) 份。"
+                } catch { if Task.isCancelled { return }; lookup = error.localizedDescription }
+            }
             do {
-                let value = try await model.passengerRoute(journey)
-                try Task.checkCancellation(); route = value; loading = false
-            } catch { if !Task.isCancelled { self.error = error.localizedDescription; loading = false } }
+                let value = try await model.passengerRoute(journey,retryMissing:retry > 0)
+                try Task.checkCancellation(); route = value; coverage = nil; loading = false
+            } catch {
+                guard !Task.isCancelled else {return}
+                self.error = error.localizedDescription
+                if let ev = try? await model.historicalPassengerRoutes.evidence(for:journey),
+                   let partial = try? await model.passportPartialRoute(journey,evidence:ev), !Task.isCancelled {
+                    coverage = partial; evidence = ev
+                }
+                if !Task.isCancelled { loading = false }
+            }
         }
     }
 }

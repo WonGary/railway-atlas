@@ -37,18 +37,23 @@
   }
   function tableRows(root,rows){
     for(const t of rows){
-      const head=document.createElement("strong");head.textContent=`${t.tn}　${t.s[0].n} → ${t.s.at(-1).n}`;
+      const keys=t.s.map(s=>DatedCalendar.stationKey(s.n)),labels=StationCatalog.stopLabels(keys);
+      const head=document.createElement("strong");head.textContent=`${t.tn}　${keys[0]} → ${keys.at(-1)}`;
       const table=document.createElement("table"), caption=table.createCaption(),tbody=table.createTBody();
       caption.textContent="站序、到点和开点";const header=table.createTHead().insertRow();
       for(const v of ["序","车站","到站","发车"]){const c=document.createElement("th");c.scope="col";c.textContent=v;header.append(c);}
-      t.s.forEach((s,i)=>{const r=tbody.insertRow();for(const x of [i+1,s.n,i?clock(s.a):"—",i<t.s.length-1?clock(s.d):"—"])r.insertCell().textContent=x;});
+      t.s.forEach((s,i)=>{
+        const r=tbody.insertRow();
+        for(const x of [i+1,labels[i],i?clock(s.a):"—",i<t.s.length-1?clock(s.d):"—"])r.insertCell().textContent=x;
+      });
       root.append(head,table);
     }
   }
   function compare(){
     $("datedSourceConflict")?.remove();
     if(!calendar?.rows.length||!reference?.length)return;
-    if(reference.some(t=>!calendar.rows.some(c=>t.s[0].n===c.s[0].n&&t.s.at(-1).n===c.s.at(-1).n))){
+    const key=DatedCalendar.stationKey;
+    if(reference.some(t=>!calendar.rows.some(c=>key(t.s[0].n)===key(c.s[0].n)&&key(t.s.at(-1).n)===key(c.s.at(-1).n)))){
       const p=document.createElement("p");p.id="datedSourceConflict";
       p.textContent="快照中的起终点与当日排图不同，请分开查看。";out.prepend(p);
     }

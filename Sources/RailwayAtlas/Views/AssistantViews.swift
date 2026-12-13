@@ -26,6 +26,7 @@ struct AtlasSettingsView: View {
             HStack {
                 Text("设置").atlasFont(.title2.bold())
                 Spacer()
+                AtlasGuideButton()
                 Button("完成") { dismiss() }
             }
             Picker("设置分类", selection: $page) {
@@ -375,6 +376,7 @@ struct AtlasAssistantView: View {
     @State private var controlsHeight: CGFloat = 200
     #if os(iOS)
     @State private var optionsPresented = false
+    @State private var focusedReply: AssistantTurn?
     @FocusState private var writing: Bool
     #endif
     var body: some View {
@@ -389,6 +391,11 @@ struct AtlasAssistantView: View {
         .onDisappear { assistant.flushPendingDraft() }
         .sheet(isPresented: $historyPresented) { AssistantHistoryView() }
         .sheet(isPresented: $settingsPresented) { AtlasSettingsView(initialPage: .gpt) }
+        #if os(iOS)
+        .fullScreenCover(item: $focusedReply) { turn in
+            AssistantReadingRoom(turn: turn)
+        }
+        #endif
         #if os(macOS)
         .onChange(of: assistant.settings.presentation) { _, position in
             if !embedded && position != .window {
@@ -552,6 +559,9 @@ struct AtlasAssistantView: View {
         Menu {
             #if os(iOS)
             Button("问答设置", systemImage: "gearshape") { settingsPresented = true }
+            if let last = assistant.turns.last(where: { $0.role == "assistant" && !$0.text.isEmpty }) {
+                Button("全屏读最近回答", systemImage: "arrow.up.left.and.arrow.down.right") { writing = false; focusedReply = last }
+            }
             #endif
             Button("对话历史", systemImage: "clock.arrow.circlepath") {
                 assistant.flushPendingDraft()
@@ -676,8 +686,24 @@ struct AtlasAssistantView: View {
                         }
                         ForEach(assistant.turns) { turn in
                             VStack(alignment: .leading, spacing: 6 * uiScale) {
+                                #if os(iOS)
+                                if turn.role == "assistant" {
+                                    HStack {
+                                        Text(turn.model ?? "GPT").atlasFont(.caption.weight(.semibold))
+                                        Spacer()
+                                        Button { writing = false; focusedReply = turn } label: {
+                                            Label("全屏阅读", systemImage: "arrow.up.left.and.arrow.down.right")
+                                                .font(.caption).frame(minHeight: 44)
+                                        }.accessibilityIdentifier("gpt-focus-reply")
+                                    }
+                                    .contentShape(Rectangle())
+                                    .onLongPressGesture { writing = false; focusedReply = turn }
+                                    .accessibilityHint("也可以长按回答标题，全屏阅读")
+                                } else { Text("你").atlasFont(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+                                #else
                                 Text(turn.role == "user" ? "你" : (turn.model ?? "GPT"))
                                     .atlasFont(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                #endif
                                 if let reference = turn.reference {
                                     Text("\(turn.contextMode == .summary ? "精简引用" : "引用") · \(reference.title)")
                                         .atlasFont(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -763,6 +789,31 @@ struct AssistantPlacementMenu: View {
 }
 #endif
 
+#if os(iOS)
+private struct AssistantReadingRoom: View {
+    let turn: AssistantTurn
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    AssistantMarkdownView(turn.text)
+                    ForEach(turn.toolWarnings, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                    if !turn.citations.isEmpty {
+                        Text("来源").font(.headline)
+                        ForEach(turn.citations, id: \.url) { source in Link(source.title, destination: source.url) }
+                    }
+                }.padding().frame(maxWidth: .infinity, alignment: .leading)
+            }.navigationTitle("阅读回答").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() }.accessibilityIdentifier("gpt-close-focus") }
+                ToolbarItem(placement: .primaryAction) { AssistantCopyMenu(turn: turn) }
+            }
+        }.accessibilityIdentifier("gpt-focused-reader")
+    }
+}
+#endif
+
 @MainActor
 enum AssistantClipboard {
     static func copy(_ text: String) {
@@ -774,13 +825,20 @@ enum AssistantClipboard {
         #endif
     }
     static func copyFormatted(_ markdown: String) {
-        let value = AssistantRichText.render(markdown, scale: 1)
         #if os(macOS)
+        let value = AssistantRichText.render(markdown, scale: 1)
         writeFormatted(value, to: .general)
         #else
-        var item: [String: Any] = [UTType.utf8PlainText.identifier: value.string]
-        if let rtf = AssistantRichText.documentData(value, type: .rtf) { item[UTType.rtf.identifier] = rtf }
-        if let html = AssistantRichText.documentData(value, type: .html) { item[UTType.html.identifier] = html }
+        var item: [String: Any] = [UTType.utf8PlainText.identifier: AssistantMarkdown.plainText(markdown)]
+        if let html = AssistantReplyHTML.bundled?.fragment(markdown) {
+            let data = Data(("<meta charset=\"utf-8\">" + html).utf8)
+            item[UTType.html.identifier] = data
+            if let rich = try? NSAttributedString(data: data, options: [
+                .documentType: NSAttributedString.DocumentType.html, .characterEncoding: String.Encoding.utf8.rawValue
+            ], documentAttributes: nil), let rtf = AssistantRichText.documentData(rich, type: .rtf) {
+                item[UTType.rtf.identifier] = rtf
+            }
+        }
         UIPasteboard.general.setItems([item])
         #endif
     }

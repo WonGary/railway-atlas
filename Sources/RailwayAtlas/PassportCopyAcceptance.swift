@@ -11,6 +11,7 @@ enum PassportCopyAcceptance {
         var partialReviewed = 0, partialWithTrack = 0, partialIntervals = 0, verifiedIntervals = 0
         var gapIntervals = 0, brokenJoins = 0, partialIssues = 0, partialBoundaryChecks = 0
         var assembled = 0, autoCompleted = 0, autoIntervals = 0, autoManual = 0, autoKilometres = 0
+        var wholeRideEstimates = 0, wholeRideManual = 0, missingDated = 0, missingReference = 0, missingTimetable = 0
         var failures = [String:Int](), error: String?
     }
     static func run(_ model: ExperienceStore, at directory: URL) async {
@@ -40,7 +41,8 @@ enum PassportCopyAcceptance {
                 if (try? await model.currentPassengerRoute(ride, allowNetwork: false, retryMissing: false)) != nil { report.preHistoryComplete += 1 }
                 do {
                     let track = try await model.passengerRoute(ride, allowNetwork: false)
-                    guard track.serviceDate == ride.date, track.stations.first == ride.from, track.stations.last == ride.to,
+                    guard track.serviceDate == ride.date, track.stations.first.map(RailStationCall.key) == RailStationCall.key(ride.from),
+                          track.stations.last.map(RailStationCall.key) == RailStationCall.key(ride.to),
                           !LuluRouteDatabase.trainNames(track.train).isDisjoint(with: LuluRouteDatabase.trainNames(ride.train)),
                           !track.legs.isEmpty, track.legs.count + 1 == track.stations.count, track.distance > 0 else {
                         throw DataError.invalid("车次、乘车日或所选区间不符")
@@ -60,8 +62,8 @@ enum PassportCopyAcceptance {
                 } catch {
                     let s = error.localizedDescription
                     if let ev = try await model.historicalPassengerRoutes.evidence(for:ride) {
-                        guard ev.table.serviceDate==ride.date,ev.table.stops.first?.station==ride.from,
-                              ev.table.stops.last?.station==ride.to,
+                        guard ev.table.serviceDate==ride.date,ev.table.stops.first?.stationKey==RailStationCall.key(ride.from),
+                              ev.table.stops.last?.stationKey==RailStationCall.key(ride.to),
                               ev.kilometres.isEmpty || (ev.kilometres.count==ev.table.stops.count && (ev.kilometres.last ?? 0)>0) else {
                             throw DataError.invalid("历史站序与票面不符")
                         }
@@ -80,7 +82,7 @@ enum PassportCopyAcceptance {
             },partialRoute:{ ride, history in
                 guard ride.isPersonalTravel else { throw DataError.invalid("给别人兑换或归属待核的记录进入本人足迹") }
                 return try await model.passportPartialRoute(ride,evidence:history)
-            }) { ride in
+            }, riderRoute:{ try await model.passportRiderRoute($0) }) { ride in
                 if let r = cached[ride.id] { return r }
                 return try await model.passengerRoute(ride, allowNetwork: false)
             }
@@ -89,7 +91,7 @@ enum PassportCopyAcceptance {
             let completeMetres=personalIDs.compactMap {cached[$0]?.distance}.reduce(0,+)
             // 逐段拼成的行程（含自动补全）单独计数，不混入整段核实的里程。
             let whole=actual.sections.filter{!$0.assembled}, joined=actual.sections.filter(\.assembled)
-            let joinedIDs=Set(joined.map(\.id))
+            let joinedIDs=Set(joined.filter { !$0.usesWholeRideChoice }.map(\.id))
             guard Set(whole.map(\.id)) == completeIDs.intersection(personalIDs),
                   abs(completeMetres-whole.reduce(0){$0+$1.metres})<0.01,
                   personalPartial.union(joinedIDs)==timetableOnlyIDs.intersection(personalIDs), personalPartial.isDisjoint(with:joinedIDs),
@@ -102,6 +104,12 @@ enum PassportCopyAcceptance {
                     throw DataError.invalid("拼成的足迹缺少区段或里程")
                 }
                 if !section.inferred.isEmpty {report.autoCompleted+=1}
+                if section.usesWholeRideChoice {
+                    guard section.inferred.count == 1, !timetableOnlyIDs.contains(section.id) else {
+                        throw DataError.invalid("缺当期时刻的整程估算与站序证据不符")
+                    }
+                    if section.inferred[0].manual { report.wholeRideManual += 1 } else { report.wholeRideEstimates += 1 }
+                }
                 report.autoIntervals+=section.inferred.count
                 report.autoManual+=section.inferred.filter(\.manual).count
                 if detail, let index=entries.firstIndex(where:{$0.id==section.id}) {
@@ -111,6 +119,9 @@ enum PassportCopyAcceptance {
             report.assembled=joined.count
             report.autoKilometres=Int((joined.reduce(0){$0+$1.inferredMetres}/1000).rounded())
             for item in actual.missing {
+                if let ev=item.timetable {
+                    if ev.referenceOnly { report.missingReference+=1 } else { report.missingDated+=1 }
+                } else { report.missingTimetable+=1 }
                 let index = detail ? entries.firstIndex(where:{$0.id==item.id}) : nil
                 if let issue=item.coverageIssue {
                     report.partialIssues+=1

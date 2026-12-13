@@ -217,7 +217,7 @@ enum PassportEvidenceChecks {
         try RailwayPassportDatabase.replaceJourneys([old],at:url)
         var db: OpaquePointer?
         let opened = sqlite3_open(url.path,&db)
-        let migrationSQL = "ALTER TABLE passport_journeys DROP COLUMN ticket_json; PRAGMA user_version=1; UPDATE atlas_meta SET value='1' WHERE key='schema_version';"
+        let migrationSQL = "ALTER TABLE passport_journeys DROP COLUMN manual_routes_json; ALTER TABLE passport_journeys DROP COLUMN ticket_json; PRAGMA user_version=1; UPDATE atlas_meta SET value='1' WHERE key='schema_version';"
         let rc = opened == SQLITE_OK ? sqlite3_exec(db,migrationSQL,nil,nil,nil) : opened
         sqlite3_close(db); try check(rc == SQLITE_OK,"synthetic v1 fixture")
         let before = try RailwayPassportDatabase.readJourneys(at:url)
@@ -225,7 +225,7 @@ enum PassportEvidenceChecks {
         try check(before == [old] && v1.schemaVersion == 1,"read-only v1 stays v1")
         let v2 = try RailwayPassportDatabase.replaceJourneys(updates,at:url,expecting:before)
         let reopened = try RailwayPassportDatabase.readJourneys(at:url)
-        try check(v2.schemaVersion == 2 && reopened == updates,"v1 to v2 and reopen")
+        try check(v2.schemaVersion == RailwayPassportDatabase.schemaVersion && reopened == updates,"v1 upgrade and reopen")
         try RailwayPassportDatabase.replaceJourneys(confirmed,at:url,expecting:reopened)
         let reopenedOwners = try RailwayPassportDatabase.readJourneys(at:url)
         try check(RailwayPassportDatabase.sameJourneys(confirmed,reopenedOwners), "all passenger classes and seat case survive SQLite")

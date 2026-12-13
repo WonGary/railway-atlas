@@ -127,6 +127,16 @@ struct LayerControlsContent: View {
             // appearance change. Refresh only this control, never the map.
             .id(colorScheme)
             .disabled(store.mapMode != .apple)
+            if store.mapMode == .apple && store.basemapStyle == .hybrid {
+                Picker("地名来源", selection: $store.satelliteLabelSource) {
+                    Text(store.displayedBasemapSource == .apple ? "自动（Apple 地名）" : "自动（OpenFreeMap）")
+                        .tag(SatelliteLabelSource.automatic)
+                    Text(SatelliteLabelSource.openFreeMap.title).tag(SatelliteLabelSource.openFreeMap)
+                    Text(SatelliteLabelSource.versaTiles.title).tag(SatelliteLabelSource.versaTiles)
+                }
+                .pickerStyle(.menu)
+                .atlasFont(.caption)
+            }
             DisclosureGroup("底图来源") {
             Picker("标准地图来源", selection: $store.standardBasemapSource) {
                 ForEach(BasemapSource.standardChoices) { source in
@@ -140,7 +150,7 @@ struct LayerControlsContent: View {
                 BasemapTemplateEditor(title: "标准地图瓦片地址", value: $store.customStandardTileTemplate)
                     .disabled(store.mapMode != .apple)
             }
-            Picker("卫星地图来源", selection: $store.satelliteBasemapSource) {
+            Picker("卫星影像来源", selection: $store.satelliteBasemapSource) {
                 ForEach(BasemapSource.satelliteChoices) { source in
                     Text(source.title).tag(source)
                 }
@@ -191,15 +201,15 @@ struct LayerControlsContent: View {
                 store.automaticAlignment ? "auto" : store.alignment.rawValue
             }, set: { choice in
                 store.automaticAlignment = choice == "auto"
-                store.alignment = MapAlignment(rawValue: choice) ?? store.activeBasemapSource.defaultAlignment
+                store.alignment = MapAlignment(rawValue: choice) ?? store.suggestedAlignment
             })) {
                 Text("随底图来源").tag("auto")
-                ForEach(MapAlignment.allCases) { Text($0.title).tag($0.rawValue) }
+                ForEach(MapAlignment.manualChoices) { Text($0.title).tag($0.rawValue) }
             }
             .foregroundStyle(.primary)
             .id(colorScheme)
             .atlasFont(.caption)
-            .help("Apple 底图默认对大陆及港澳纠偏；无需港澳纠偏时可选“仅大陆”。台湾及境外保持原样，缓存始终为 WGS84。")
+            .help("Apple 标准地图在国境附近连续对齐；Esri 使用 WGS84，高德按大陆范围纠偏。手动选择只改变铁路叠层。")
         }
     }
 

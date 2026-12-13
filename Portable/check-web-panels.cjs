@@ -225,7 +225,7 @@ async function exercise({browser,url}, phone, opacityOnly = false) {
     await board.locator("[data-directory-group=lines] > summary").click();
     const line = board.locator("summary").filter({hasText:/^京九线 ·/});
     if (phone) await line.tap(); else await line.click();
-    const showLine = board.getByRole("button",{name:/地图查看沿线站点/});
+    const showLine = board.getByRole("button",{name:/地图查看全线/});
     if (phone) await showLine.tap(); else await showLine.click();
     await page.waitForFunction(()=>LineFocus.active?.title==="京九线" && LineFocus.active.parts.length>0);
     await fold("lineFocusBar"); await restore("lineFocusBar");

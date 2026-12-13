@@ -20,15 +20,33 @@ public struct StreetBasemapTile: Sendable {
     private var layers: [String: [Shape]] = [:]
     public private(set) var pointCount = 0
     private static let invalid = DataError.invalid("街道底图瓦片损坏或过大")
-    public init(_ data: Data) throws {
+    private enum Selection { case street, placeLabels, satelliteTile }
+    public init(_ data: Data, satelliteLabelsOnly: Bool = false) throws {
+        try self.init(data, selection: satelliteLabelsOnly ? .placeLabels : .street)
+    }
+    public init(_ data: Data, satelliteNamesOnly: Bool) throws {
+        try self.init(data, selection: satelliteNamesOnly ? .satelliteTile : .street)
+    }
+    private init(_ data: Data, selection: Selection) throws {
         guard data.count <= VectorTileDecoder.maxBytes else { throw Self.invalid }
         var tile = ProtoReader(data)
         while let field = try tile.field() {
-            if field == 26 { try readLayer(tile.bytes()) }
+            if field == 26 { try readLayer(tile.bytes(), selection: selection) }
             else { try tile.skip(field & 7) }
         }
     }
-    private mutating func readLayer(_ bytes: Data) throws {
+    private mutating func readLayer(_ bytes: Data, selection: Selection) throws {
+        if selection != .street {
+            let labels = selection == .placeLabels ? ["place", "water_name", "transportation_name"] : Self.names
+            var header = ProtoReader(bytes)
+            while let field = try header.field() {
+                if field == 10 {
+                    guard labels.contains(try header.string()) else { return }
+                    break
+                }
+                try header.skip(field & 7)
+            }
+        }
         var r = ProtoReader(bytes), name = "", extent = 4096
         var keys = [String](), values = [String](), features = [Data]()
         while let field = try r.field() {
@@ -64,7 +82,12 @@ public struct StreetBasemapTile: Sendable {
                 }
             }
             guard label || (area && kind == 3) || (line && kind == 2) else { continue }
-            let text = ["name:zh-Hans","name_zh-Hans","name:zh","name_zh","name","name:en","name_en"].compactMap { tags[$0] }.first ?? ""
+            let category = tags["class"] ?? tags["subclass"] ?? tags["kind"] ?? tags["type"] ?? name
+            if selection == .placeLabels && SatelliteName.Kind(layer: name, category: category) == nil { continue }
+            if selection == .satelliteTile && ["rail", "railway", "transit", "subway", "tram"].contains(category) { continue }
+            let text = ["name:zh-Hans","name_zh-Hans","name:zh","name_zh","name","name:en","name_en"]
+                .lazy.compactMap { tags[$0] }.first { !$0.isEmpty }
+                ?? (selection == .satelliteTile && name == "transportation_name" ? tags["ref"] ?? "" : "")
             if label && text.isEmpty { continue }
             var geometry = ProtoReader(bytes), paths = [[CGPoint]](), path = [CGPoint](), bounds = CGRect.null
             var x: Int64 = 0, y: Int64 = 0
@@ -86,13 +109,61 @@ public struct StreetBasemapTile: Sendable {
             }
             if !path.isEmpty { paths.append(path) }
             if !paths.isEmpty {
-                let category = tags["class"] ?? tags["subclass"] ?? tags["kind"] ?? tags["type"] ?? name
                 layers[name, default: []].append(Shape(paths: paths, bounds: bounds, kind: category,
                     label: String(text.prefix(100)), rank: Int(tags["rank"] ?? "") ?? 20))
             }
         }
     }
     private func absBound(_ n: Int64) -> Bool { (-10_000_000...10_000_000).contains(n) }
+
+    /// Anchor the text in geographic space. MapKit lays out glyphs across tile boundaries.
+    public func satelliteNames(in tile: RailTile) -> [SatelliteName] {
+        var names: [SatelliteName] = []
+        for layer in ["place", "water_name", "transportation_name"] {
+            for shape in layers[layer] ?? [] {
+                guard let kind = SatelliteName.Kind(layer: layer, category: shape.kind),
+                      let part = shape.paths.max(by: { $0.count < $1.count }), let first = part.first else { continue }
+                var anchor = first
+                if part.count > 1 {
+                    let segments = zip(part, part.dropFirst())
+                    var remaining = segments.reduce(0.0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) } / 2
+                    for (a, b) in segments {
+                        let length = hypot(b.x - a.x, b.y - a.y)
+                        if remaining <= length, length > 0 {
+                            anchor = CGPoint(x: a.x + (b.x - a.x) * remaining / length,
+                                             y: a.y + (b.y - a.y) * remaining / length)
+                            break
+                        }
+                        remaining -= length
+                    }
+                }
+                // Buffered features occur in adjacent tiles too. Keep their owner.
+                guard (0..<1).contains(anchor.x), (0..<1).contains(anchor.y) else { continue }
+                names.append(SatelliteName(text: shape.label, kind: kind, rank: shape.rank,
+                                           coordinate: tile.coordinate(anchor.x, anchor.y, extent: 1)))
+            }
+        }
+        return names
+    }
+
+    func satelliteSymbols(in parent: RailTile, target: RailTile, datum: MapAlignment) -> [SatelliteNameTile.Symbol] {
+        var result: [SatelliteNameTile.Symbol] = []
+        for layer in Self.names {
+            let road = layer == "transportation_name" || layer.hasPrefix("street_label")
+            let place = layer.contains("place")
+            guard target.z >= (place ? 0 : road ? 10 : 7) else { continue }
+            for f in layers[layer] ?? [] {
+                let smallRoad = ["minor", "service", "track", "path", "residential"].contains(f.kind)
+                if road && smallRoad && target.z < 14 { continue }
+                if let symbol = SatelliteNameTile.symbol(text: f.label, paths: f.paths, parent: parent, target: target,
+                    datum: datum, road: road, size: place ? (["country","state","city"].contains(f.kind) ? 14 : 12) : 10.5,
+                    priority: (place ? 0 : road ? (smallRoad ? 70 : 45) : 35) + min(30, max(0, f.rank))) {
+                    result.append(symbol)
+                }
+            }
+        }
+        return result
+    }
 
     public func png(zoom: Int, column: Int, row: Int, dark: Bool, retina: Bool) throws -> Data {
         guard (0...19).contains(zoom), column >= 0, row >= 0,
@@ -186,4 +257,45 @@ public struct StreetBasemapTile: Sendable {
         guard CGImageDestinationFinalize(dst) else { throw Self.invalid }
         return data as Data
     }
+}
+
+public struct SatelliteName: Sendable {
+    public enum Kind: Int, Sendable {
+        case country, region, city, town, district, locality, water, mainRoad, secondaryRoad
+
+        fileprivate init?(layer: String, category: String) {
+            switch (layer, category) {
+            case ("place", "country"), ("place", "continent"): self = .country
+            case ("place", "state"), ("place", "province"): self = .region
+            case ("place", "city"): self = .city
+            case ("place", "town"): self = .town
+            case ("place", "suburb"), ("place", "borough"), ("place", "district"): self = .district
+            case ("place", "village"), ("place", "hamlet"), ("place", "quarter"),
+                 ("place", "neighbourhood"), ("place", "neighborhood"): self = .locality
+            case ("water_name", _): self = .water
+            case ("transportation_name", "motorway"), ("transportation_name", "trunk"),
+                 ("transportation_name", "primary"): self = .mainRoad
+            case ("transportation_name", "secondary"), ("transportation_name", "tertiary"): self = .secondaryRoad
+            default: return nil
+            }
+        }
+
+        public var zooms: ClosedRange<Int> {
+            switch self {
+            case .country: 0...6
+            case .region: 4...9
+            case .city: 4...14
+            case .town: 8...16
+            case .district: 10...22
+            case .locality: 12...22
+            case .water: 6...22
+            case .mainRoad: 15...22
+            case .secondaryRoad: 17...22
+            }
+        }
+    }
+    public let text: String
+    public let kind: Kind
+    public let rank: Int
+    public let coordinate: Coordinate
 }

@@ -6,6 +6,14 @@ Rail geometry and station tags are community-contributed OpenStreetMap data.
 They may be incomplete or out of date. A missing attribute means unknown.
 Apple basemap tiles are not bundled or exported.
 
+水红线沙沱—红果区间：© OpenStreetMap contributors，ODbL 1.0。2026-12-11
+经 QLever 核对 OSM 关系 2964575、22068217 和 22068218；三个关系采用相同的轨道节点。
+这里记录随包地图的轨迹，不作为任一日期的列车运行证明。
+
+部分目录线路包含区段或方向名，随包地图按站序、里程和署名轨道的实际连接补录区间。
+南乌线南岔至乌伊岭沿用地图轨道名“汤林线”；名称依据见 Scripts/line-overview-inputs/section-track-names.json。
+几何仍来自上述 OpenStreetMap 数据，不是对某日列车运行或现场状态的确认。
+
 mainland-osm-mask.json: WGS84 display-coordinate mask derived from OpenStreetMap
 relations 270056 (China), 913110 (Hong Kong), and 1867188 (Macao), downloaded
 2026-11-04 from https://polygons.openstreetmap.fr/ (params=0, full precision).

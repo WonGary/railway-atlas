@@ -36,12 +36,19 @@ struct PassportActivity: Identifiable, Codable {
     }
 
     static func segment(_ timetable: RailTimetable, from: String, to: String) throws -> RailJourney {
-        let section = try timetable.passengerSection(from: from, to: to)
-        var result = RailJourney(date: section.serviceDate, train: section.train, from: from, to: to,
+        let ranges = RailStationCall.ranges(in: timetable.stops.map(\.station), from: from, to: to)
+        guard ranges.count == 1 else { throw DataError.invalid("请选择具体的上车和下车站次") }
+        return try segment(timetable, indices: ranges[0])
+    }
+
+    static func segment(_ timetable: RailTimetable, indices: ClosedRange<Int>) throws -> RailJourney {
+        let section = try timetable.passengerSection(indices: indices)
+        var saved = timetable
+        saved.selectedSection = indices
+        return RailJourney(date: section.serviceDate, train: section.train,
+                                 from: timetable.stops[indices.lowerBound].stationKey, to: timetable.stops[indices.upperBound].stationKey,
                                  departure: RailTimetable.clock(Double(section.start * 60), includeSeconds: false),
-                                 source: "车次区间")
-        result.timetable = timetable
-        return result
+                                 source: "车次区间", timetable: saved)
     }
 }
 
@@ -53,6 +60,7 @@ struct PassportFootprint {
         var evidence: RailEvidence?
         /// 由逐段结果拼成（含自动补全或站内未接通的区段），不是整段核实的径路。
         var assembled = false
+        var usesWholeRideChoice = false
         var inferred: [PassportRouteCoverage.Inferred] = []
         var inferredMetres: Double { inferred.reduce(0) { $0 + $1.metres } }
         var id: UUID { journey.id }
@@ -90,7 +98,8 @@ struct PassportFootprint {
             }
             do {
                 let track = try await route(journey)
-                guard track.serviceDate == journey.date, track.stations.first == journey.from, track.stations.last == journey.to,
+                guard track.serviceDate == journey.date, track.stations.first.map(RailStationCall.key) == RailStationCall.key(journey.from),
+                      track.stations.last.map(RailStationCall.key) == RailStationCall.key(journey.to),
                       track.legs.count == track.stations.count - 1, !track.legs.isEmpty else {
                     throw DataError.invalid("径路的上下车站与记录不符")
                 }
@@ -104,7 +113,6 @@ struct PassportFootprint {
                 let routeIssue = error.localizedDescription
                 var evidence: HistoricalPassengerRoutes.Evidence?
                 var coverage: PassportRouteCoverage?
-                var riderSelected = false
                 var issue: String?
                 do {
                     evidence = try await timetableEvidence?(journey)
@@ -112,25 +120,26 @@ struct PassportFootprint {
                     if let evidence, let partialRoute { coverage = try await partialRoute(journey, evidence) }
                     else if evidence == nil, let riderRoute {
                         coverage = try await riderRoute(journey)
-                        riderSelected = coverage != nil
                     }
                 } catch {
                     try Task.checkCancellation()
                     issue = error.localizedDescription
                 }
                 try Task.checkCancellation()
-                if let coverage, let legs = coverage.assembledLegs, evidence != nil || riderSelected {
-                    var source = evidence?.table.source ?? RailEvidence(title:"本人选定的参考径路",
-                        url:"https://github.com/wensimehrp/chinese-railway-gtfs", retrievedOn:journey.date,
-                        note:"本人按乘车记忆选择了上下车站之间的走向。历史停站和时刻待补。")
+                if let coverage, let legs = coverage.assembledLegs {
+                    let manual = coverage.inferred.contains(where:\.manual)
+                    var source = evidence?.table.source ?? RailEvidence(title:manual ? "本人选定的参考径路" : "自动估算的参考径路",
+                        url:"https://github.com/wensimehrp/chinese-railway-gtfs", retrievedOn:"",
+                        note:(coverage.inferred.first?.source ?? "") + "。乘车日逐站时刻待补。")
                     if !coverage.inferred.isEmpty {
                         let manual=coverage.inferred.filter(\.manual).count
                         source.note += " \(coverage.inferred.count) 段使用参考轨迹，其中 \(manual) 段由本人选定。里程按地图轨迹估算。"
                     }
                     let metres = legs.reduce(0) { $0 + RailTrackJourney.length($1) }, note = source, parts = coverage.inferred
+                    let wholeRideChoice = evidence == nil
                     let section = await Task.detached(priority: .utility) {
                         Section(journey: journey, legs: legs.map(Self.displayLeg), metres: metres, evidence: note,
-                                assembled: true, inferred: parts)
+                                assembled: true, usesWholeRideChoice:wholeRideChoice, inferred: parts)
                     }.value
                     result.sections.append(section)
                     continue

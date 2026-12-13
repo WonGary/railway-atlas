@@ -13,10 +13,12 @@ final class JourneyStore: ObservableObject {
     @Published private(set) var archiveForReview: URL?
     private(set) var hasReadableSnapshot = false
     let directory: URL
+    private let routeDefaults: UserDefaults
     var file: URL { directory.appendingPathComponent("journeys-v1.json") }
     var databaseFile: URL { directory.appendingPathComponent("railway-atlas-passport.railwaydb") }
 
-    init(directory: URL? = nil) {
+    init(directory: URL? = nil, routeDefaults: UserDefaults = .standard) {
+        self.routeDefaults = routeDefaults
         let args = CommandLine.arguments
         if let directory { self.directory = directory }
         else if let i = args.firstIndex(of: "--ui-smoke"), args.count > i + 1 {
@@ -55,6 +57,40 @@ final class JourneyStore: ObservableObject {
             readOnly = true
             databaseError = "护照暂时只读。\(error.localizedDescription)"
         }
+        if !readOnly { restoreRouteChoices(journeys) }
+    }
+
+    private static let choicePrefix = "passport-map-option/"
+    /// Read only choices owned by these journeys. Empty values are explicit removals.
+    private func withRouteChoices(_ input: [RailJourney]) -> [RailJourney] {
+        var result = input, indices = [UUID:Int]()
+        for (i,r) in input.enumerated() { indices[r.id] = i }
+        for (key, raw) in routeDefaults.dictionaryRepresentation() where key.hasPrefix(Self.choicePrefix) {
+            let tail = key.dropFirst(Self.choicePrefix.count)
+            guard let split = tail.firstIndex(of:"/"), let id = UUID(uuidString:String(tail[..<split])),
+                  let i = indices[id], let value = raw as? String else { continue }
+            let suffix = String(tail[tail.index(after:split)...])
+            guard RailJourney.validRouteChoice(suffix, value.isEmpty ? "_" : value) else { continue }
+            var choices = result[i].manualRouteChoices ?? [:]
+            choices[suffix] = value.isEmpty ? nil : value
+            result[i].manualRouteChoices = choices.isEmpty ? nil : choices
+        }
+        return result
+    }
+
+    private func restoreRouteChoices(_ rows: [RailJourney]) {
+        for r in rows {
+            for (suffix,value) in r.manualRouteChoices ?? [:] where RailJourney.validRouteChoice(suffix,value) {
+                let key = Self.choicePrefix + r.id.uuidString + "/" + suffix
+                if routeDefaults.object(forKey:key) == nil { routeDefaults.set(value, forKey:key) }
+            }
+        }
+    }
+
+    func archiveData() throws -> Data {
+        let data = try RailJourneyArchive(journeys:withRouteChoices(journeys)).encode()
+        _ = try RailJourneyArchive.decode(data)
+        return data
     }
 
     var travelled: [RailJourney] { journeys.filter(\.isPersonalTravel) }
@@ -131,15 +167,21 @@ final class JourneyStore: ObservableObject {
     }
 
     @discardableResult
-    func importReviewed(_ input: [RailJourney]) -> Bool {
+    func importReviewed(_ input: [RailJourney], keepingExisting backupIDs: Set<UUID> = []) -> Bool {
         var ids = Set(journeys.map(\.id))
-        let new = input.map { item -> RailJourney in
+        let new = input.compactMap { item -> RailJourney? in
             var item = item
-            if ids.contains(item.id) { item.id = UUID() }
+            if ids.contains(item.id) {
+                if backupIDs.contains(item.id) || item.legacyWebID != nil { return nil }
+                item.id = UUID()
+            }
             ids.insert(item.id)
             return item
         }
-        return commit(journeys + new)
+        if new.isEmpty { return !readOnly }
+        guard commit(journeys + new) else { return false }
+        restoreRouteChoices(new)
+        return true
     }
 
     @discardableResult
@@ -196,7 +238,7 @@ final class JourneyStore: ObservableObject {
                                                attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: temp) }
         let snapshot = temp.appendingPathComponent(databaseFile.lastPathComponent)
-        try RailwayPassportDatabase.replaceJourneys(journeys, at: snapshot)
+        try RailwayPassportDatabase.replaceJourneys(withRouteChoices(journeys), at: snapshot)
         return try Data(contentsOf: snapshot)
     }
 
@@ -209,7 +251,7 @@ final class JourneyStore: ObservableObject {
     private func commit(_ input: [RailJourney]) -> Bool {
         guard !readOnly else { return false }
         do {
-            let sorted = input.sorted { ($0.date, $0.departure, $0.train) > ($1.date, $1.departure, $1.train) }
+            let sorted = withRouteChoices(input).sorted { ($0.date, $0.departure, $0.train) > ($1.date, $1.departure, $1.train) }
             let data = try RailJourneyArchive(journeys: sorted).encode()
             _ = try RailJourneyArchive.decode(data)
             try PassportLocalFiles.prepare(directory)

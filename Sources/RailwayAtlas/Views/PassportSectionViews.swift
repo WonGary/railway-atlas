@@ -52,12 +52,9 @@ struct PassportSectionRequest: Identifiable {
         source = "时刻表区间"
     }
     init?(_ journey: RailJourney) {
-        guard let table = journey.timetable,
-              (try? table.passengerSection(from: journey.from, to: journey.to)) != nil,
-              let first = table.stops.firstIndex(where: { $0.station == journey.from }),
-              let last = table.stops.indices.last(where: { $0 > first && table.stops[$0].station == journey.to })
+        guard let table = journey.timetable, let range = table.passengerRange(for: journey)
         else { return nil }
-        self.table = table; limits = first...last; source = journey.source
+        self.table = table; limits = range; source = journey.source
     }
 }
 
@@ -95,18 +92,18 @@ struct PassportSectionPicker: View {
                         first = next; error = nil
                     })) {
                         ForEach(request.limits.dropLast().filter { stops[$0].departure != nil }, id: \.self) { i in
-                            Text(stops[i].station).tag(i)
+                            Text(request.table.stopLabel(at: i, withTime: true)).tag(i)
                         }
                     }
                     Picker("下车站", selection: $last) {
                         ForEach(request.limits.filter { $0 > first && stops[$0].arrival != nil }, id: \.self) { i in
-                            Text(stops[i].station).tag(i)
+                            Text(request.table.stopLabel(at: i, withTime: true)).tag(i)
                         }
                     }
                     if let a = stops[first].departure, let b = stops[last].arrival {
                         Text("\(dayTime(a)) 上车\n\(dayTime(b)) 下车").font(.subheadline.monospacedDigit())
                     }
-                    Text(stops[first...last].map(\.station).joined(separator: " → "))
+                    Text((first...last).map { request.table.stopLabel(at: $0) }.joined(separator: " → "))
                         .font(.caption).foregroundStyle(.secondary)
                     Button("查看区间路线", systemImage: "map") { choose(review: false) }
                     Button("导入护照待核对", systemImage: "book") { choose(review: true) }
@@ -134,8 +131,7 @@ struct PassportSectionPicker: View {
 
     private func choose(review: Bool) {
         do {
-            let stops = request.table.stops
-            var section = try PassportActivity.segment(request.table, from: stops[first].station, to: stops[last].station)
+            var section = try PassportActivity.segment(request.table, indices: first...last)
             section.source = request.source
             if review { sheet = .review(.section(section)) }
             else {

@@ -36,6 +36,12 @@ struct TimetableLibraryPanel: View {
                     if library.busy { ProgressView().controlSize(.small) }
                 }.disabled(library.busy)
                 DisclosureGroup("其他数据源") {
+                    Menu("选择历史快照（与网页版共用）") {
+                        ForEach(library.crtransfer.editions.reversed(), id: \.day) { edition in
+                            Button("CRTransfer · \(edition.day)") { library.updateURL = edition.url.absoluteString }
+                        }
+                    }
+                    Text("选好版次后点「同步」，或直接导入网页使用的 rdat.json。同步后从铁路护照的「按日期查车次」查看。").font(.caption)
                     HStack {
                         TextField("HTTPS 离线库更新地址", text: $library.updateURL).textFieldStyle(.roundedBorder)
                         Button("同步") { Task { await library.synchronize() } }.disabled(library.busy)
@@ -116,10 +122,11 @@ struct TimetableLibraryPanel: View {
 
 extension RailTimetable {
     var draftJourney: RailJourney {
-        var draft = RailJourney(date: serviceDate, train: train, from: stops.first?.station ?? "", to: stops.last?.station ?? "",
+        var draft = RailJourney(date: serviceDate, train: train, from: stops.first?.stationKey ?? "", to: stops.last?.stationKey ?? "",
                     departure: RailTimetable.clock(Double(start * 60), includeSeconds: false),
                     source: "离线时刻库 · 待核对")
         draft.timetable = self
+        if stops.count >= 2 { draft.timetable?.selectedSection = 0...(stops.count-1) }
         return draft
     }
 }

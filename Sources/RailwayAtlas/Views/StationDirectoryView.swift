@@ -290,10 +290,20 @@ struct StationTravelRow: Decodable, Identifiable, Sendable {
 
     func matches(_ reference: GeoGVStations.Train) -> Bool {
         guard !LuluRouteDatabase.trainNames(reference.number).isDisjoint(with: LuluRouteDatabase.trainNames(train)),
-              stops.first?.station == reference.from, stops.last?.station == reference.to else { return false }
+              stops.indices.contains(index),
+              stops.first?.stationKey == RailStationCall.key(reference.from),
+              stops.last?.stationKey == RailStationCall.key(reference.to) else { return false }
         let stop = stops[index]
         for (published, minute) in [(reference.arrival, stop.arrival), (reference.departure, stop.departure)] {
-            if published == "始发" || published == "终到" || published == "—" || published.isEmpty { continue }
+            if published == "始发" {
+                guard index == 0 else { return false }
+                continue
+            }
+            if published == "终到" {
+                guard index == stops.count - 1 else { return false }
+                continue
+            }
+            if published == "—" || published.isEmpty { continue }
             let clock = GeoGVStations.clock(published)
             guard let hhmm = clock.split(separator: " ").last, let value = RailCivilDate.minute(String(hhmm)),
                   let minute, minute % 1440 == value else { return false }
@@ -312,7 +322,8 @@ struct StationTravelRow: Decodable, Identifiable, Sendable {
     func resolve(_ bounds: ClosedRange<Int>, paths: NationalJourneyPaths = .shared) async throws -> (RailTimetable, RailTrackJourney) {
         let expected = try evidence.passengerSection(indices: bounds)
         let (table, route) = try await paths.relaySection(train: train, origin: origin, trip: trip, indices: bounds)
-        guard table.id == expected.id, table.serviceDate == expected.serviceDate, table.stops == expected.stops else {
+        guard table.id == expected.id, table.serviceDate == expected.serviceDate,
+              table.stops.elementsEqual(expected.stops, by: { $0.sameCall(as: $1) }) else {
             throw DataError.invalid("站表与径路库的班次、上下车站或到发时刻不一致。")
         }
         try route.validate(for: table)
@@ -456,8 +467,8 @@ struct StationTravelDirectory: View {
             else {
                 let found = rows.filter { row in
                     (reference.map(row.matches) ?? true) &&
-                    (search.isEmpty || [row.train, row.stops[0].station, row.stops[row.stops.count - 1].station]
-                        .contains { $0.localizedCaseInsensitiveContains(search) })
+                    (search.isEmpty || [row.train, row.stops[0].stationKey, row.stops[row.stops.count - 1].stationKey]
+                        .contains { $0.localizedCaseInsensitiveContains(RailStationCall.key(search)) })
                 }
                 if found.isEmpty { Text("该站、日期和筛选条件下没有匹配班次。").font(.callout) }
                 ForEach(found) { row in
@@ -466,7 +477,7 @@ struct StationTravelDirectory: View {
                     } label: {
                         let call = row.stops[row.index]
                         VStack(alignment: .leading) {
-                            Text("\(row.train)　\(row.stops[0].station) → \(row.stops[row.stops.count - 1].station)")
+                            Text("\(row.train)　\(row.stops[0].stationKey) → \(row.stops[row.stops.count - 1].stationKey)")
                             if let minute = call.departure ?? call.arrival {
                                 Text("\(call.departure == nil ? "本站到达" : "本站开车") \(RailTimetable.clock(Double(minute % 1440) * 60, includeSeconds: false))")
                                     .font(.caption)
@@ -544,16 +555,17 @@ private struct StationTravelSection: View {
     }
 
     var body: some View {
+        let timetable = row.evidence
         VStack(alignment: .leading, spacing: 10) {
             Text("\(row.train) · \(row.origin) 始发").font(.headline)
             if from < row.stops.count - 1 {
             Picker("上车站", selection: Binding(get: { from }, set: {
                 from = $0; to = max(to, from + 1); failure = nil
             })) {
-                ForEach(row.stops.indices.dropLast(), id: \.self) { i in Text(row.stops[i].station).tag(i) }
+                ForEach(row.stops.indices.dropLast(), id: \.self) { i in Text(timetable.stopLabel(at: i, withTime: true)).tag(i) }
             }.accessibilityIdentifier("station-board-from")
             Picker("下车站", selection: $to) {
-                ForEach((from + 1)..<row.stops.count, id: \.self) { i in Text(row.stops[i].station).tag(i) }
+                ForEach((from + 1)..<row.stops.count, id: \.self) { i in Text(timetable.stopLabel(at: i, withTime: true)).tag(i) }
             }.accessibilityIdentifier("station-board-to").onChange(of: to) { failure = nil }
             if let minute = row.stops[from].departure, let day = RailCivilDate.addingDays(minute / 1440, to: row.origin) {
                 Text("\(day) 上车　\(RailTimetable.clock(Double(minute % 1440) * 60, includeSeconds: false))")
@@ -563,9 +575,7 @@ private struct StationTravelSection: View {
                 .buttonStyle(.borderedProminent).accessibilityIdentifier("station-board-start")
             Button("制作路线明信片") {
                 do {
-                    var draft = try row.evidence.passengerSection(indices: from...to).draftJourney
-                    draft.timetable = row.evidence
-                    postcard(draft)
+                    postcard(try PassportActivity.segment(timetable, indices: from...to))
                 } catch { failure = error.localizedDescription }
             }
             } else {
@@ -581,7 +591,7 @@ private struct StationTravelSection: View {
                     ForEach(from...to, id: \.self) { i in
                         let stop = row.stops[i]
                         let offset = ((row.stops[from].departure ?? row.stops[from].arrival ?? 0) / 1440) * 1440
-                        Text("\(stop.station)　\(clock(stop.arrival.map { $0 - offset }) ?? "始发") / \(clock(stop.departure.map { $0 - offset }) ?? "终到")")
+                        Text("\(timetable.stopLabel(at: i))　\(clock(stop.arrival.map { $0 - offset }) ?? "始发") / \(clock(stop.departure.map { $0 - offset }) ?? "终到")")
                     }
                 }.font(.caption).frame(maxWidth: .infinity, alignment: .leading)
             }

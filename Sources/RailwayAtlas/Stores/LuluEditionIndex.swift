@@ -242,16 +242,13 @@ actor LuluEditionIndex {
                 let c = try catalog(file, edition: day)
                 for i in Set(aliases.flatMap { c.indices[$0] ?? [] }).sorted() {
                     let svc = c.snapshot.services[i]
-                    let pairs = svc.stops.indices.filter { svc.stops[$0].station == ride.from }.flatMap { a in
-                        svc.stops.indices.filter { $0 > a && svc.stops[$0].station == ride.to }.map { (a, $0) }
+                    let query = try DatedTrainQuery(train:ride.train,day:ride.date,boardingAt:ride.from)
+                    for origin in query.originDays(for:svc.stops) where svc.validFrom <= origin && origin <= svc.validThrough {
+                        let t = try c.snapshot.timetable(svc, on: origin)
+                        guard t.passengerRange(for:ride) != nil else {continue}
+                        if !options.contains(where: { $0.serviceDate == t.serviceDate && $0.stops == t.stops && $0.routing?.nodes == t.routing?.nodes &&
+                            $0.routing?.edges == t.routing?.edges && $0.routingIssue == t.routingIssue }) { options.append(t) }
                     }
-                    guard pairs.count == 1, let (a, _) = pairs.first, let d = svc.stops[a].departure,
-                          let origin = RailCivilDate.addingDays(-(d / 1440), to: ride.date),
-                          svc.validFrom <= origin, origin <= svc.validThrough,
-                          ride.departure.isEmpty || RailCivilDate.minute(ride.departure) == d % 1440 else { continue }
-                    let t = try c.snapshot.timetable(svc, on: origin)
-                    if !options.contains(where: { $0.stops == t.stops && $0.routing?.nodes == t.routing?.nodes &&
-                        $0.routing?.edges == t.routing?.edges && $0.routingIssue == t.routingIssue }) { options.append(t) }
                 }
             }
             if !options.isEmpty { return options }

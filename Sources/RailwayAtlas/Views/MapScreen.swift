@@ -88,14 +88,18 @@ struct MapScreen: View {
 
     private var workspace: some View {
       GeometryReader { geometry in
+        let statusFrame = isShowing(.status) ? statusLayout(size: geometry.size).frame : CGRect.zero
+        let drawnStatus = statusFrame.height >= 68 * uiScale ? statusFrame : .zero
         #if os(macOS)
         let lineViewport = LineFitViewport(size: geometry.size,
-            leftFloat: desktopPanels?.leftFloatingFrame ?? .zero, rightFloat: desktopPanels?.rightFloatingFrame ?? .zero)
+            leftFloat: desktopPanels?.leftFloatingFrame ?? .zero, rightFloat: desktopPanels?.rightFloatingFrame ?? .zero,
+            statusFrame: drawnStatus)
         #endif
         ZStack {
             #if os(macOS)
             mapCanvas
                 .frame(width: geometry.size.width, height: geometry.size.height)
+                .modifier(PanelLayoutProbe(id: "line-map-surface"))
                 .background { if CommandLine.arguments.contains("--line-framing-check") { FramingEventSurface() } }
             #endif
 
@@ -137,15 +141,22 @@ struct MapScreen: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     HStack(spacing: 8) {
                                         Text(focus.title).atlasFont(.caption.weight(.semibold)).lineLimit(2)
+                                        if focus.directory && focus.offlineRow == nil { LoadDirectorySectionsButton(map: store).inspectionProbe("load-sections-open") }
                                         Button("恢复全图") { store.clearLineFocus() }
                                         Button { visibility.set(.focus, false) } label: { Image(systemName: "chevron.up") }
                                             .buttonStyle(.plain).accessibilityLabel("收起全线站序卡")
+                                            .inspectionProbe("collapse-section-card")
                                     }
+                                    if let status = focus.overviewStatus {
+                                        Text(status).atlasFont(.caption).foregroundStyle(.secondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    if let d=focus.offlineDrawing { ChinaRailOfflineStops(drawing:d,map:store) }
                                     #if !os(macOS)
                                     if let line = focus.inspectionDirectory {
-                                        InspectionStationSequence(line: line, map: store).id(focus.revision)
+                                        InspectionStationSequence(line: line, map: store, showsLoadButton: false).id(focus.revision)
                                     }
-                                    if let note = focus.inspectionSummary {
+                                    if let note = focus.inspectionSummary, note != focus.overviewStatus {
                                         Text(note).atlasFont(.caption).fixedSize(horizontal: false, vertical: true)
                                             .frame(maxWidth: 236, alignment: .leading)
                                     }
@@ -154,8 +165,10 @@ struct MapScreen: View {
                                 .padding(7)
                                 .atlasMapControl(.focus, radius: 8)
                             } else if store.lineFocus != nil {
-                                Button("显示全线站序卡") { visibility.set(.focus, true) }
-                                    .buttonStyle(.plain).padding(6).atlasMapControl(.focus, radius: 8)
+                                HStack(spacing: 8) {
+                                    Button("显示全线站序卡") { visibility.set(.focus, true) }.buttonStyle(.plain)
+                                    if store.lineFocus?.directory == true { LoadDirectorySectionsButton(map: store).inspectionProbe("load-sections-closed") }
+                                }.padding(6).atlasMapControl(.focus, radius: 8)
                             }
                             #if !os(macOS)
                             if isShowing(.scale) { MapScaleView(width: geometry.size.width, height: geometry.size.height) }
@@ -284,14 +297,14 @@ struct MapScreen: View {
                 }
             }
             #endif
-            if isShowing(.status) {
-                let layout = statusLayout(size: geometry.size)
-                if layout.frame.height >= 68 * uiScale {
-                    statusCard(height: layout.frame.height, viewport: geometry.size)
-                        .frame(width: layout.frame.width, height: layout.frame.height)
-                        .atlasMapControl(.status, radius: 15 * uiScale)
-                        .position(x: layout.frame.midX, y: layout.frame.midY)
-                }
+            if !drawnStatus.isEmpty {
+                statusCard(height: drawnStatus.height, viewport: geometry.size)
+                    .frame(width: drawnStatus.width, height: drawnStatus.height)
+                    .atlasMapControl(.status, radius: 15 * uiScale)
+                    #if os(macOS)
+                    .modifier(PanelLayoutProbe(id: "line-status-card"))
+                    #endif
+                    .position(x: drawnStatus.midX, y: drawnStatus.midY)
             }
             VStack {
                 Spacer()
@@ -333,14 +346,23 @@ struct MapScreen: View {
         .clipped()
         #endif
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            let source = store.mapMode == .apple ? store.activeBasemapSource : nil
-            if startupCredit || source == .openStreetMap || source == .openFreeMap || source == .gaode {
+            let source = store.mapMode == .apple ? store.displayedBasemapSource : nil
+            let vectorNames = store.mapMode == .apple ? store.vectorLabelSource : nil
+            if startupCredit || source == .openStreetMap || source == .openFreeMap || source == .gaode || source == .esri || vectorNames != nil {
                 HStack(spacing: 8) {
                     Link("© OpenStreetMap contributors", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
-                    if source == .openFreeMap {
+                    if source == .openFreeMap || vectorNames == .openFreeMap {
                         Link("© OpenMapTiles", destination: URL(string: "https://openmaptiles.org/")!)
-                    } else if source == .gaode {
+                    }
+                    if source == .gaode {
                         Link("高德地图", destination: URL(string: "https://lbs.amap.com/")!)
+                    } else if source == .esri, let url = source?.attributionURL {
+                        Link("影像：\(BasemapSource.esri.attributionTitle)", destination: url)
+                    }
+                    if vectorNames == .openFreeMap {
+                        Link("地名：OpenFreeMap", destination: URL(string: "https://openfreemap.org/")!)
+                    } else if vectorNames == .versaTiles {
+                        Link("地名：VersaTiles", destination: URL(string: "https://versatiles.org/")!)
                     }
                     Spacer()
                 }
