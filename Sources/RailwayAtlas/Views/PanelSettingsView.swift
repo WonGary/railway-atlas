@@ -63,18 +63,18 @@ struct InterfaceSurfaceSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10 * scale) {
             Text("部件透明度").atlasFont(.headline)
+            #if os(iOS)
+            surfacePicker
+            #endif
             MapOpacitySlider(title: "全部地图部件", opacity: $configuration.interfaceSettings.surfaceGroupOpacity)
                 .accessibilityIdentifier("opacity-surfaceGroupOpacity")
             Text("向右拖动可让背景变透明，文字和图标保持清晰。")
                 .atlasFont(.caption).foregroundStyle(.secondary)
             DisclosureGroup("高级") {
               VStack(alignment: .leading, spacing: 10 * scale) {
-                Picker("浮窗表面", selection: $configuration.interfaceSettings.surfaceMode) {
-                    ForEach(AtlasSurfaceMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
+                #if os(macOS)
+                surfacePicker
+                #endif
                 Text(configuration.interfaceSettings.surfaceMode.detail)
                     .atlasFont(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -108,6 +108,11 @@ struct InterfaceSurfaceSettingsView: View {
         }
     }
 
+    private var surfacePicker: some View {
+        Picker("浮窗表面", selection: $configuration.interfaceSettings.surfaceMode) {
+            ForEach(AtlasSurfaceMode.allCases) { mode in Text(mode.title).tag(mode) }
+        }.pickerStyle(.segmented)
+    }
 }
 
 struct MapOpacitySlider: View {
