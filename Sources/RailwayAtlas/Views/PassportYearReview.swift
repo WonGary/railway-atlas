@@ -8,6 +8,8 @@ struct PassportYearReview: View {
     let sections: [PassportFootprint.Section]
     let alignment: MapAlignment
     let map: RailwayMapStore?
+    let mapped:[PassportFootprint.MapRide]
+    private var yearRides:[PassportFootprint.MapRide] {mapped.filter{$0.journey.date.hasPrefix(year)}}
     @State private var year: String
     @State private var mapOpen = false
     @State private var exporting = false
@@ -17,7 +19,8 @@ struct PassportYearReview: View {
     @Environment(\.dismiss) private var dismiss
 
     init(rides: [RailJourney], sections: [PassportFootprint.Section], alignment: MapAlignment,
-         map: RailwayMapStore? = nil) {
+         map: RailwayMapStore? = nil, mapped:[PassportFootprint.MapRide]?=nil) {
+        self.mapped=mapped ?? sections.map(PassportFootprint.MapRide.init)
         self.rides = rides; self.sections = sections; self.alignment = alignment; self.map = map
         _year = State(initialValue: PassportYearSummary.years(rides).first ?? String(Calendar.current.component(.year, from: .now)))
     }
@@ -26,11 +29,11 @@ struct PassportYearReview: View {
     private var summary: PassportYearSummary { .init(year: year, rides: rides, sections: sections) }
 
     private func showOnMainMap() {
-        guard !summary.sections.isEmpty else { return }
+        guard !yearRides.isEmpty else { return }
         #if os(macOS)
         if let map {
-            map.showFootprint(summary.sections.flatMap(\.legs),
-                              summary: "\(summary.sections.count) 程 · 约 \(summary.kilometres(summary.metres)) km")
+            map.showFootprint(yearRides.flatMap(\.verifiedLegs), references:yearRides.flatMap(\.referenceLegs),
+                              summary: "\(yearRides.count) 程有图 · 计入里程约 \(summary.kilometres(summary.metres)) km")
             AtlasWorkspaceMode.show(.map)
             return
         }
@@ -49,7 +52,7 @@ struct PassportYearReview: View {
                     Text(year).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("在地图上看", systemImage: "map") { showOnMainMap() }.disabled(summary.sections.isEmpty)
+                Button("在地图上看", systemImage: "map") { showOnMainMap() }.disabled(yearRides.isEmpty)
                 Button("导出卡片", systemImage: "square.and.arrow.up") { export() }.disabled(summary.rides.isEmpty)
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
@@ -63,14 +66,14 @@ struct PassportYearReview: View {
                     } else {
                         tiles
                         if summary.unmatched > 0 {
-                            Text("另有 \(summary.unmatched) 程还没匹配到轨迹，未计入里程和地图。").font(.callout).foregroundStyle(.secondary)
+                            Text("有轨迹 \(yearRides.count) 程，计入里程 \(summary.sections.count) 程。虚线为参考走向。").font(.callout).foregroundStyle(.secondary)
                         }
                         if summary.inferredMetres >= 1000 {
                             Text("里程中约 \(summary.kilometres(summary.inferredMetres)) km 是自动补全的区段，取现行公开轨迹。")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
-                        if !summary.sections.isEmpty {
-                            PassportOverviewMap(sections: summary.sections, heat: footprintHeat).frame(height: 240)
+                        if !yearRides.isEmpty {
+                            PassportOverviewMap(rides:yearRides, heat: footprintHeat).frame(height: 240)
                                 .contentShape(Rectangle()).onTapGesture { showOnMainMap() }
                             Toggle("同径路只画一次，按乘车次数加深颜色", isOn: $footprintHeat)
                                 .font(.caption)
@@ -87,7 +90,7 @@ struct PassportYearReview: View {
         #if os(macOS)
         .frame(minWidth: 620, idealWidth: 720, minHeight: 600, idealHeight: 760)
         #endif
-        .sheet(isPresented: $mapOpen) { PassportMapView(sections: summary.sections, alignment: alignment) }
+        .sheet(isPresented: $mapOpen) { PassportMapView(rides:yearRides, alignment: alignment) }
         .fileExporter(isPresented: $exporting, document: document, contentType: .png,
                       defaultFilename: "铁路年度回顾-\(year).png") { result in
             if case .failure(let error) = result { message = error.localizedDescription }
@@ -175,7 +178,7 @@ struct PassportYearReview: View {
     }
 
     @MainActor private func export() {
-        let renderer = ImageRenderer(content: PassportYearCard(summary: summary, heat: footprintHeat).environment(\.colorScheme, .light))
+        let renderer = ImageRenderer(content: PassportYearCard(summary: summary, heat: footprintHeat,mapped:yearRides).environment(\.colorScheme, .light))
         renderer.scale = 2
         guard let image = renderer.cgImage else { message = "年度卡片生成失败"; return }
         do { document = PostcardDocument(try PostcardOutput.png.encode(image)); exporting = true; message = "" }
@@ -187,6 +190,7 @@ struct PassportYearReview: View {
 struct PassportYearCard: View {
     let summary: PassportYearSummary
     var heat = true
+    var mapped:[PassportFootprint.MapRide]? = nil
     var body: some View {
         let ink = FootprintInk(.light), s = summary
         VStack(alignment: .leading, spacing: 16) {
@@ -196,11 +200,12 @@ struct PassportYearCard: View {
                 Spacer()
                 Text("铁道漫游").font(.system(size: 13, weight: .medium)).foregroundStyle(ink.city)
             }
-            if s.sections.isEmpty {
+            let routes=mapped ?? s.sections.map(PassportFootprint.MapRide.init)
+            if routes.isEmpty {
                 RoundedRectangle(cornerRadius: 8).fill(ink.paper).frame(height: 300)
                     .overlay(Text("本年行程尚未匹配到轨迹").font(.callout).foregroundStyle(ink.city))
             } else {
-                PassportOverviewMap(sections: s.sections, heat: heat).frame(height: 300)
+                PassportOverviewMap(rides:routes, heat: heat).frame(height: 300)
             }
             HStack(spacing: 0) {
                 big("\(s.rides.count)", "次乘车"); big(s.kilometres(s.metres), "公里"); big("\(s.stations)", "座车站")

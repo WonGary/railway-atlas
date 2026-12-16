@@ -75,7 +75,8 @@ enum PublicPassengerCalendar {
     /// The (already established) origin day, calls, arrival/departure and every relative
     /// fare mark must agree in both surrounding, nearby snapshot editions. A later
     /// publication after a route change cannot veto a contemporaneous pair, or date a detour.
-    static func bracketedPlan(at url:URL,for ev:HistoricalPassengerRoutes.Evidence,origin:String)throws->(LuluRoutePlan,[String])? {
+    static func bracketedPlan(at url:URL,for ev:HistoricalPassengerRoutes.Evidence,origin:String,
+                              rejectConflicts:Bool=false)throws->(LuluRoutePlan,[String])? {
         let stops=ev.table.stops, numbers=ev.trainNumbers.sorted(), km=ev.kilometres
         guard !ev.corridorDistance, (1...6).contains(numbers.count),numbers.allSatisfy({$0.range(of:#"^[A-Z]{0,3}[0-9]{1,6}$"#,options:.regularExpression) != nil}),
               km.count==stops.count,let ds=day(origin),let db=try Query.open(url) else{return nil}
@@ -115,7 +116,10 @@ enum PublicPassengerCalendar {
                 let mark=all[a].km
                 guard zip(ii,km).allSatisfy({abs(all[$0.0].km-mark-$0.1)<=1}) else{continue}
                 var cut=Array(all[a...b]);for i in cut.indices {cut[i].km-=mark};cut[cut.count-1].line=""
-                guard agreed==nil || agreed==cut else{return nil}
+                guard agreed==nil || agreed==cut else {
+                    if rejectConflicts {throw DataError.invalid("同期排图的站序、时刻和里程相符，但给出了不同的区间经由。")}
+                    return nil
+                }
                 agreed=cut;callIndices=ii.map{$0-a};witness=true
                 evidence.append(date+"@"+String(v[0].prefix(12)))
             }

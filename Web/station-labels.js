@@ -61,7 +61,7 @@ const StationLabels = (() => {
       const {x,y} = map.latLngToContainerPoint(latlng);
       if (x < 0 || y < 0 || x > size.x || y > size.y) return;
       const kind = station.focused ? "focus" : selected ? "selected" : station.important ? "major" : "regular";
-      candidates.push({station, latlng, x, y, kind, priority: station.focused ? 4 : isHover ? 3 : selected ? 2 : station.important ? 1 : 0});
+      candidates.push({station, latlng, x, y, kind, priority: selected ? 5 : station.focused ? 4 : isHover ? 3 : station.important ? 1 : 0});
     }
     markers.forEach(collect);
     if (showsLabels && zoom >= 12) tileCandidates(collect);
@@ -81,8 +81,7 @@ const StationLabels = (() => {
       const repeats = byName.get(station.name) || [];
       if (repeats.some(p => Math.hypot(x - p.x, y - p.y) < 55 * uiScale)) continue;
       const preferred=x+gap+width+2<=size.x?"right":"left";
-      const sides=station.focused && map.getContainer().classList.contains("full-line-view") && size.x<=520 ?
-        [preferred,preferred==="right"?"left":"right"] : [preferred];
+      const sides=[preferred,preferred==="right"?"left":"right"];
       let box,direction;
       for(const side of sides){
         const left=side==="right"?x+gap:x-gap-width;

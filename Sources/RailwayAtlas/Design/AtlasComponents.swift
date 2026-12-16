@@ -46,6 +46,8 @@ struct AtlasSection<Content: View, Accessory: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasMetrics.m) {
             HStack(spacing: AtlasMetrics.s) {
+                Capsule().fill(Color.railwayAccent).frame(width:3,height:14)
+                    .accessibilityHidden(true)
                 Text(title).atlasFont(.headline)
                 if let help { HelpBubble(text: help) }
                 Spacer(minLength: 0)
@@ -55,7 +57,9 @@ struct AtlasSection<Content: View, Accessory: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .atlasPadding(AtlasMetrics.l)
-        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(.quaternary.opacity(0.18), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius:14,style:.continuous)
+            .strokeBorder(.primary.opacity(0.08),lineWidth:0.75).allowsHitTesting(false))
     }
 }
 

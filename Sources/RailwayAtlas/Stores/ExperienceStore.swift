@@ -372,6 +372,7 @@ final class ExperienceStore: ObservableObject {
     lazy var routeRepository = RailJourneyRouteRepository(directory: directory.appendingPathComponent("JourneyRoutes"),
         mapCache: mapCacheDirectory.appendingPathComponent("railways.railcache"))
     weak var map: RailwayMapStore?
+    @Published var passportRouteRevision = 0
     private var loaded = false
     let directory: URL
     private var customTrains: [RailTimetable] = []

@@ -28,6 +28,17 @@ private struct MobileMapFrames: PreferenceKey {
 }
 #endif
 
+private struct AtlasMapButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Color.railwayAccent.opacity(configuration.isPressed ? 0.18 : 0),
+                        in:RoundedRectangle(cornerRadius:10,style:.continuous))
+            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.94 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration:0.11),value:configuration.isPressed)
+    }
+}
+
 struct MapScreen: View {
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
@@ -518,7 +529,7 @@ struct MapScreen: View {
 
     private func mapButton(_ symbol: String, title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { mapGlyph(symbol) }
-            .buttonStyle(.plain)
+            .buttonStyle(AtlasMapButtonStyle())
             .accessibilityLabel(title)
             .help(title)
     }
@@ -527,11 +538,12 @@ struct MapScreen: View {
         Image(systemName: symbol)
             .symbolRenderingMode(.monochrome)
             #if os(iOS)
-            .font(.system(size: 17 * min(uiScale, 1.3), weight: .semibold))
+            .font(.system(size: 17 * min(uiScale, 1.3), weight: .medium))
             .foregroundStyle(Color(uiColor: .label))
             .shadow(color: Color(uiColor: .systemBackground).opacity(0.85), radius: 1)
             .frame(width: max(44, 36 * uiScale), height: max(44, 36 * uiScale))
             #else
+            .atlasFont(.system(size:15,weight:.medium))
             .foregroundStyle(.primary).atlasFrame(width: 38, height: 38)
             #endif
             .contentShape(Rectangle())
@@ -691,9 +703,12 @@ struct OfflineRailwayMap: View {
                         .atlasFont(StationLabelStyle.font(style.kind, selected: selected), scale: uiScale)
                         .foregroundStyle(scheme == .dark ? Color.white.opacity(0.85) : Color(red: 0.21, green: 0.28, blue: 0.30)))
                     let textSize = text.measure(in: CGSize(width: 180 * uiScale, height: 24 * uiScale))
-                    let rect = CGRect(x: point.x + radius + 4 * uiScale, y: point.y - 11 * uiScale,
-                                      width: textSize.width + 8 * uiScale, height: 22 * uiScale)
-                    guard !labels.contains(where: { $0.intersects(rect.insetBy(dx: -5, dy: -4)) }) else { continue }
+                    let width=textSize.width+8*uiScale, gap=radius+3*uiScale
+                    let positions=[point.x+gap,point.x-gap-width]
+                    let bounds=CGRect(origin:.zero,size:size)
+                    guard let rect=positions.map({CGRect(x:$0,y:point.y-11*uiScale,width:width,height:22*uiScale)})
+                        .first(where:{ candidate in bounds.contains(candidate) &&
+                            !labels.contains(where:{$0.intersects(candidate.insetBy(dx:-3,dy:-2))}) }) else{continue}
                     labels.append(rect)
                     dots[dots.count-1].label = CGRect(x: rect.minX + 4*uiScale, y: rect.midY-textSize.height/2,
                                                      width: textSize.width, height: textSize.height)

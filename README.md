@@ -1,5 +1,9 @@
 # 铁道漫游 Railway Atlas
 
+**1.1.0 · build 30**　[使用手册](Web/guide/index.html) · [平台区别](Web/guide/features.html) · [稳定版下载](https://github.com/WonGary/railway-atlas/releases/latest)
+
+网页、Android 和桌面便携版可以从顶部搜索车站。桌面按 ⌘K 或 Ctrl+K 搜索，用左右键切换面板。原生地图按站名实际宽度避让，离线地图会尝试在站点两侧排字。铁路护照保留核实区间与推算走向的区别，参考轨迹使用虚线。
+
 铁道漫游是一张可以点开线路和车站的地图。你可以按速度和用途筛选铁路，单独显示某条地铁，查换乘和站表，也可以收藏要素或向地图助手提问。
 
 ## 给朋友的最短用法

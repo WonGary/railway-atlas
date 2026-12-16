@@ -65,6 +65,9 @@ struct DatedTrainSearchSheet: View {
             Divider()
             if busy { ProgressView("正在查本机时刻库…").controlSize(.small) }
             if let message { Text(message).font(.callout).foregroundStyle(.secondary) }
+            Link("历年时刻档案：查版次、停站或下载离线库",
+                 destination: URL(string:"https://wongary.github.io/railway-atlas/data/train-history/")!)
+                .font(.callout)
             if !Self.hasBundledCalendar {
                 Link("查网页版历史排图（按始发日）", destination: URL(string: "https://wongary.github.io/railway-atlas/#datedTimetable")!)
                     .font(.callout)
