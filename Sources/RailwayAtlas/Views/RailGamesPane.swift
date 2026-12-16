@@ -48,6 +48,26 @@ struct RailGamesPane: View {
 #if os(iOS)
 import UIKit
 
+private struct RailShortcutButton: UIViewRepresentable {
+    let game: ExperienceTab
+    let size: CGFloat
+    let open: () -> Void
+    func makeUIView(context:Context) -> UIButton {
+        let button=UIButton(type:.system)
+        button.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+        return button
+    }
+    func updateUIView(_ button:UIButton,context:Context) {
+        button.setTitle(game.title,for:.normal)
+        button.titleLabel?.font = .systemFont(ofSize:size,weight:.medium)
+        button.titleLabel?.adjustsFontSizeToFitWidth=true
+        button.tintColor = .label
+        button.accessibilityIdentifier="rail-game-entry-"+game.rawValue
+        let action=UIAction(identifier:.init("atlas.open."+game.rawValue)) { [open] _ in open() }
+        button.addAction(action,for:.touchUpInside)
+    }
+}
+
 struct RailGameShortcuts: View {
     let open: (ExperienceTab) -> Void
     @Environment(\.atlasUIScale) private var scale
@@ -58,19 +78,9 @@ struct RailGameShortcuts: View {
         let column = GridItem(.adaptive(minimum: max(56, size * 4 + 12)), spacing: 5)
         LazyVGrid(columns: [column], spacing: 0) {
             ForEach(ExperienceTab.games) { game in
-                Button { open(game) } label: {
-                    Text(game.title)
-                        .font(.system(size: size, weight: .medium))
-                        .lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                        .padding(.vertical, 5)
-                        .frame(maxWidth: .infinity)
-                        .background(.secondary.opacity(0.13), in: Capsule())
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.primary)
-                .accessibilityIdentifier("rail-game-entry-" + game.rawValue)
+                RailShortcutButton(game:game,size:size) {open(game)}
+                    .frame(maxWidth:.infinity).frame(height:max(44,size+16))
+                    .background {Capsule().fill(.secondary.opacity(0.13)).padding(.vertical,6)}
             }
         }
     }

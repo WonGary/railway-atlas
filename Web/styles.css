@@ -499,7 +499,10 @@ input:focus, select:focus, textarea:focus { border-color: var(--ui-focus); }
 .mini-button:hover { color: var(--ink); background: var(--ui-hover); }
 .composer { padding: 12px 16px 16px; border-top: 1px solid var(--line); }
 .composer-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
-.assistant-status { color: var(--faint); font-size: var(--fs-note); }
+.assistant-status { color: var(--muted); font-size: var(--fs-note); overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.assistant-stream {white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; line-height:1.65}
+.assistant-stream[data-live]::after {content:"";display:inline-block;width:6px;height:1em;margin-left:3px;background:var(--accent);vertical-align:middle}
+#stopQuestion,#retryQuestion {white-space:nowrap;flex:none}
 .primary-button { border-color: var(--accent); background: var(--accent); color: #18201e; padding: 7px 13px; font-weight: 700; font-size: 12px; }
 .primary-button:disabled { opacity: .5; cursor: wait; }
 .assistant-window .topbar { display: none; }

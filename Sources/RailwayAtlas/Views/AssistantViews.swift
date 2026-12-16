@@ -156,6 +156,24 @@ struct AtlasSettingsView: View {
     private var assistantSettings: some View {
         VStack(alignment: .leading, spacing: 16 * uiScale) {
             Text("地图问答").atlasFont(.headline)
+            GroupBox("请求与响应 · 所有服务") {
+                VStack(alignment:.leading,spacing:10) {
+                    Toggle("流式输出",isOn:$draft.streaming)
+                    Text("逐段显示回答。中转服务不支持 SSE 时可关闭。").font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Text("等待响应（秒）")
+                        Spacer()
+                        TextField("600",value:$draft.idleSeconds,format:.number.grouping(.never)).frame(width:90)
+                    }
+                    HStack {
+                        Text("整体请求（秒）")
+                        Spacer()
+                        TextField("1800",value:$draft.totalSeconds,format:.number.grouping(.never)).frame(width:90)
+                    }
+                    Text("等待时间从最近一次收到数据起算。总时间包含联网搜索和工具续接。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }.padding(6)
+            }
             Picker("当前服务", selection: $draft.provider) {
                 ForEach(AssistantProvider.allCases) { Text($0.title).tag($0) }
             }.pickerStyle(.menu)
@@ -433,6 +451,7 @@ struct AtlasAssistantView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityIdentifier("gpt-transcript")
+            generationStatus
             if let message = assistant.error ?? assistant.persistenceError {
                 HStack {
                     ScrollView { Text(message).font(.caption).foregroundStyle(.orange).textSelection(.enabled) }
@@ -519,6 +538,7 @@ struct AtlasAssistantView: View {
             }.controlSize(embedded ? .small:.regular).fixedSize(horizontal:false,vertical:true)
             Divider()
             conversation.frame(maxWidth:.infinity,maxHeight:.infinity)
+            generationStatus
             if let error=assistant.error ?? assistant.persistenceError {
                 HStack {
                     ScrollView {Text(error).font(.caption).foregroundStyle(.orange).textSelection(.enabled)}
@@ -550,6 +570,19 @@ struct AtlasAssistantView: View {
         .padding(.horizontal,embedded ? 10:16).padding(.vertical,10)
         .tint(.railwayAccent)
         #endif
+    }
+
+    @ViewBuilder private var generationStatus: some View {
+        if assistant.busy {
+            TimelineView(.periodic(from:assistant.generationStarted,by:1)) { tick in
+                let seconds=max(0,Int(tick.date.timeIntervalSince(assistant.generationStarted)))
+                let phase = !assistant.receivedHeaders ? "正在等待首个响应" : assistant.partialAnswer.isEmpty ? "服务已响应，正在处理" : "正在生成"
+                Label("\(phase) · \(seconds) 秒",systemImage:"waveform")
+                    .font(.caption.monospacedDigit()).foregroundStyle(Color.railwayAccent)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                    .accessibilityIdentifier("assistant-generation-status")
+            }
+        }
     }
 
     private var contextModePicker: some View {
@@ -722,9 +755,19 @@ struct AtlasAssistantView: View {
                                     AssistantCopyMenu(turn: turn)
                                 } else {
                                     AssistantMarkdownView(turn.text, plain: true)
-                                    if turn.state != .complete {
-                                        Text(turn.state == .pending ? "等待回答…" : turn.state == .failed ? "请求失败 · 问题已保留" : "请求已中止 · 问题已保留")
-                                            .atlasFont(.caption2).foregroundStyle(.secondary)
+                                    if turn.state == .failed || turn.state == .cancelled {
+                                        HStack {
+                                            Text(turn.state == .failed ? "未完成 · 已保留问题" : "已停止")
+                                            if turn.id==assistant.turns.last?.id {
+                                                Button("重新发送"){assistant.retryLast()}.disabled(assistant.busy)
+                                                    .accessibilityIdentifier("assistant-retry")
+                                            }
+                                        }.font(.caption)
+                                    }
+                                    if turn.id==assistant.partialID,!assistant.partialAnswer.isEmpty {
+                                        Text(verbatim:assistant.partialAnswer).textSelection(.enabled)
+                                            .frame(maxWidth:.infinity,alignment:.leading)
+                                            .accessibilityIdentifier("assistant-stream")
                                     }
                                 }
                             }.atlasPadding(12).atlasPanelDecoration(.quaternary.opacity(turn.role == "user" ? 0.7 : 0.25),
@@ -732,6 +775,8 @@ struct AtlasAssistantView: View {
                                 .id(turn.id)
                         }
                     }
+                }.onChange(of: assistant.partialAnswer.isEmpty) { _, empty in
+                    if !empty,let id=assistant.partialID {proxy.scrollTo(id,anchor:.top)}
                 }.onChange(of: assistant.turns.count) { _, _ in
                     if let last = assistant.turns.last { proxy.scrollTo(last.id, anchor: last.role == "assistant" ? .top : .bottom) }
                 }

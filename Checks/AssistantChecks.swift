@@ -20,7 +20,7 @@ enum AssistantChecks {
         let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
         try check(request.url?.path == "/v1/responses" && body["model"] as? String == "fixture-model",
                   "GPT custom base URL normalizes to chosen Responses endpoint")
-        try check(body["store"] as? Bool == false && body["stream"] as? Bool == false
+        try check(body["store"] as? Bool == false && body["stream"] as? Bool == true
                   && body["tools"] == nil
                   && String(decoding: request.httpBody!, as: UTF8.self).contains("有哪些车站"),
                   "GPT sends explicit context and question with storage disabled")
