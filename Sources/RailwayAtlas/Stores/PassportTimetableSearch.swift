@@ -9,6 +9,12 @@ enum PassportTimetableSearch {
         var out = DatedTrainResults()
         do { out = try DatedTrainLookup.historical(q, resources: resources) }
         catch { out.notes.append("历史索引：\(error.localizedDescription)") }
+        do { for hit in try DatedTrainLookup.publishedReferences(q,resources:resources) {out.add(hit)} }
+        catch {out.notes.append("文献样本：\(error.localizedDescription)")}
+        do { for hit in try DatedTrainLookup.publishedCalendar(q,resources:resources) where !out.hits.contains(where:{
+            $0.kind == .calendar && $0.table.train == hit.table.train && $0.table.serviceDate == hit.table.serviceDate && $0.table.stops == hit.table.stops
+        }) {out.add(hit)} }
+        catch {out.notes.append("公开时刻档案：\(error.localizedDescription)")}
         try Task.checkCancellation()
         if let history {
             do {
@@ -23,7 +29,9 @@ enum PassportTimetableSearch {
             try Task.checkCancellation()
         }
         do {
-            for t in try await paths.timetables(for: q) { out.add(.init(t, .calendar)) }
+            for t in try await paths.timetables(for: q) where !out.hits.contains(where:{
+                $0.kind == .calendar && $0.table.train == t.train && $0.table.serviceDate == t.serviceDate && $0.table.stops == t.stops
+            }) { out.add(.init(t, .calendar)) }
         } catch { out.notes.append("全国 GTFS：\(error.localizedDescription)") }
         try Task.checkCancellation()
         do {

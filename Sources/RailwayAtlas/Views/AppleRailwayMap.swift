@@ -830,6 +830,10 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                 symbols.append((annotation, view, stationAppearance(annotation.station)))
             }
             symbols.sort {
+                let selected=store.selection?.id
+                if ($0.0.station.id == selected) != ($1.0.station.id == selected) {
+                    return $0.0.station.id == selected
+                }
                 if let focus = store.lineFocus {
                     let left = focus.includes($0.0.station), right = focus.includes($1.0.station)
                     if left != right { return left }
@@ -840,11 +844,17 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             for (annotation, view, appearance) in symbols {
                 let point = map.convert(annotation.coordinate, toPointTo: map)
                 let scale = store.uiScale
-                let rect = CGRect(x: point.x + 10 * scale, y: point.y - 11 * scale, width: 160 * scale, height: 22 * scale)
                 let member = store.lineFocus?.includes(annotation.station) == true
-                let label = store.showsLabels && (member || RailDisplayPolicy.labelVisible(appearance.kind, zoom: zoom))
-                    && map.bounds.contains(point) && !occupied.contains { $0.intersects(rect) }
-                if label { occupied.append(rect) }
+                let selected = annotation.station.id == store.selection?.id
+                let wantsLabel = store.showsLabels && map.bounds.contains(point)
+                    && (selected || member || RailDisplayPolicy.labelVisible(appearance.kind, zoom: zoom))
+                var label=false
+                if wantsLabel {
+                    let rect=StationSymbol.titleBounds(annotation.station.name,style:appearance,scale:scale)
+                        .offsetBy(dx:point.x,dy:point.y).insetBy(dx:-4*scale,dy:-2*scale)
+                    label = (selected || map.bounds.contains(rect)) && !occupied.contains { $0.intersects(rect) }
+                    if label {occupied.append(rect)}
+                }
                 configure(view, station: annotation.station, label: label, appearance: appearance)
             }
             for annotation in map.annotations where annotation is PlatformNumberAnnotation || annotation is ExperienceTrainAnnotation {

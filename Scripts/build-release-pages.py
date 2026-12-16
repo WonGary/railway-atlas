@@ -41,14 +41,14 @@ def render():
     guide=json.loads((ROOT/"Sources/RailwayAtlas/Resources/atlas-guide.json").read_bytes())
     cat=json.loads((WEB/"release/catalog.json").read_bytes())
     candidate=guide["candidate"]; platforms=guide["platforms"]
-    if (candidate["public"] is not False or candidate["channel"]!="RC1" or
+    if (candidate["public"] is not False or candidate["channel"]!="候选版" or
         candidate["version"]!=(ROOT/"Mobile/VERSION").read_text().strip() or
         candidate["build"]!=(ROOT/"Mobile/IOS_BUILD").read_text().strip()):
         raise ValueError("Candidate identity and build files disagree")
     expected={"mac","ios","ipad","android","windows","macweb","web"}
     if len(platforms)!=len(expected) or {p["id"] for p in platforms}!=expected:
         raise ValueError("Missing or duplicated platform")
-    labels={"local":"本地试用","not-built":"尚无本版安装包"}
+    labels={"candidate":"构建 "+candidate["build"],"local":"本地试用","not-built":"尚无本版安装包"}
     paths={p["id"]:f'../guide/features.html?platform={p["id"]}#candidate-{p["id"]}' for p in platforms}
     short=f'{candidate["version"]} {candidate["channel"]}'
     platform_links="".join(link(paths[p["id"]],p["name"]) for p in platforms)
@@ -72,7 +72,7 @@ def render():
 <details><summary>文件名与校验值 · {size_label}</summary><code>{esc(name)}</code><p>SHA-256<br><code class="hash">{digest}</code></p></details></article>'''
     release=f'''<div class="intro"><p class="eyebrow">铁路与城市轨道地图</p><h1>从一座车站，看整条线路。</h1><p>查铁路、地铁和站区细节，按日期找车次，把坐过的区间留在铁路护照里。</p>
 <div class="actions">{link("../index.html","打开地图","primary")}{link("../index.html#datedTimetable","按日期查车次")}{link("../ticket/index.html","制作纪念票")}</div></div>
-<section id="versions"><h2>选哪个版本？</h2><p class="notice"><strong>{esc(short)} 尚未公开发布。</strong> 有本地网页、Mac 和 Windows 试用包；本次没有 RC1 IPA 或 APK。下面的 GitHub 下载链接固定为已公开的 {esc(rel["title"])}。</p>
+<section id="versions"><h2>选哪个版本？</h2><p class="notice"><strong>{esc(short)} 尚未公开发布。</strong> 下方列出上一版稳定下载。下面的 GitHub 下载链接固定为已公开的 {esc(rel["title"])}。</p>
 <p>已经拿到试用包？选自己的平台，查看打开方式、已测功能和已知问题。</p><nav class="platform-links" aria-label="按平台查看候选状态">{platform_links}</nav>
 <p>{link(permalink,"查看 "+rel["title"]+" 发行说明")} · {link(repo+"/releases","其他已发布版本与更新记录")}</p></section>
 <section id="downloads"><h2>下载 {esc(rel["title"])}</h2><p>发布于 {ts}。不想安装时直接打开地图。已经有行程的用户请先看{link("../guide/index.html#backup","备份与恢复")}。</p>
@@ -112,9 +112,9 @@ def render():
             names="各平台" if len(pgroup)==len(platforms) else "、".join(p["name"] for p in pgroup)
             text+=f'<div data-for="{" ".join(p["id"] for p in pgroup)}"><dt>{esc(names)}</dt><dd>{esc(label)}</dd></div>'
         table.append(f'<section class="feature" id="feature-{f["id"]}"><h2>{link("index.html#"+f["topic"],f["name"])}</h2><dl>{text}</dl></section>')
-    matrix=f'''<p class="eyebrow">{esc(guide["edition"])}</p><h1>平台功能对照</h1><p>这里说明不同版本的入口和限制。标为待验的项目还没有通过 1.0 整包或真机测试。</p>
+    matrix=f'''<p class="eyebrow">{esc(guide["edition"])}</p><h1>平台功能对照</h1><p>这里说明不同版本的入口和限制。标为待验的项目还没有通过本版整包或真机测试。</p>
 <label id="filterBox" hidden>只看我的平台 <select id="platform">{choices}</select></label><span id="filterStatus" role="status" aria-live="polite"></span>
-<section id="candidate"><h2>本版各平台状态</h2><p>{esc(short)}，截至 {esc(candidate["asOf"])}。本地试用包没有上架，{link("../release/index.html#downloads","公开附件")}仍是 {esc(rel["title"])}。网页实测不代替手机或 Windows 实机。</p>
+<section id="candidate"><h2>本版各平台状态</h2><p>{esc(short)}，截至 {esc(candidate["asOf"])}。本地试用包没有上架，{link("../release/index.html#downloads","稳定版附件")}仍是 {esc(rel["title"])}。网页实测不代替手机或 Windows 实机。</p>
 <div class="assets">{"".join(summaries)}</div></section>'''+''.join(table)
     return {WEB/"release/index.html":page("发布与下载",release,"发布与下载"),
             WEB/"guide/index.html":page("使用手册",manual,"使用手册"),

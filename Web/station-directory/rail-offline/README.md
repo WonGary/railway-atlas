@@ -1,5 +1,7 @@
 # 铁道漫游 · 全国铁路离线包
 
+1.1 增加的 `passenger-track-v1.json` 供铁路护照推算参考径路，覆盖安徽、湖北、江苏和江西的部分线路。几何、道岔和线路关系来自 © OpenStreetMap contributors，派生库按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。车次与端点另据 [Chinese Railway GTFS](https://github.com/wensimehrp/chinese-railway-gtfs)（wensimehrp，CC BY 4.0）核对。各区域输入摘要见文件的 sources 字段。历史资料不足时，推算结果仅用于地图展示。
+
 打开同目录的 `index.html`，搜线路或车站。浏览器首次访问需要联网，等基础文件保存后可断网重开。Mac 和 iOS 原生版从侧栏「数据 → 全国铁路离线包」进入。Android 使用随应用提供的网页界面。
 
 目录、站点索引和简化轨迹随包提供。选择「下载细轨」可保存全国或一个地理分区；各区按地图网格划分，不是省界。放大到 Z9 开始读本机细轨，Z12 起也画站场股道。下载逐片检查长度及 SHA-256，全部成功才切换已安装记录。中断后可重试，已校验的分片可以复用。OSM 几何是 WGS84；没有卫星瓦片、商业底图或乘客资料。

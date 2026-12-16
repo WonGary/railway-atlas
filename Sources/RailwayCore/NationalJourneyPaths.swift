@@ -45,6 +45,56 @@ public actor NationalJourneyPaths {
         }
     }
     private let directory: URL
+    private var physicalGraph: PassengerPhysicalGraph?
+    private var triedPhysicalGraph=false
+    private var physicalHits=[String:PassengerPhysicalGraph.Candidate](),physicalMisses=Set<String>()
+    public func stationSeparation(_ name:String,arrival:Coordinate,departure:Coordinate)->Double? {
+        physicalGraph?.stationSeparation(at:name,arrival:arrival,departure:departure)
+    }
+    public func physicalContinuation(_ previous:PassengerPhysicalGraph.Candidate,_ next:PassengerPhysicalGraph.Candidate)->Bool {
+        physicalGraph?.continues(previous,next) ?? false
+    }
+    public func alignedDeparture(_ next:PassengerPhysicalGraph.Candidate,after previous:PassengerPhysicalGraph.Candidate,
+                                at station:String,train:String,kilometres:Double)->PassengerPhysicalGraph.Candidate? {
+        physicalGraph?.alignedDeparture(next,after:previous,at:station,train:train,kilometres:kilometres)
+    }
+    public func illustrativeRail(from:String,to:String,train:String,km:Double?,minutes:Int?) throws -> PassengerPhysicalGraph.Candidate? {
+        try loadPhysicalGraph()
+        guard let graph=physicalGraph else{return nil}
+        if let km,let r=try physicalPassportReference(from:from,to:to,train:train,kilometres:km,plan:nil),
+           minutes.map({Self.plausibleReference(r.km,train:train,minutes:$0,fare:nil)}) ?? true {return r}
+        let limit:Double
+        if let km {limit=max(km*1.22,km+5)}
+        else if let a=stationPin(from),let b=stationPin(to) {
+            let direct=RailTrackJourney.metres(a,b)/1000
+            limit=max(direct*1.7,direct+15)
+        } else if let minutes {limit=Double(minutes)*(Self.lane(train)==2 ? 2.7:6.0)}
+        else{return nil}
+        return try graph.illustrative(from:from,to:to,train:train,km:km,minutes:minutes,maximum:limit)
+    }
+    private func loadPhysicalGraph() throws {
+        try Task.checkCancellation()
+        if !triedPhysicalGraph {
+            let u=directory.deletingLastPathComponent().appendingPathComponent("rail-offline/passenger-track-v1.json")
+            if let data=try? Data(contentsOf:u,options:.mappedIfSafe) { physicalGraph=try PassengerPhysicalGraph(data:data) }
+            triedPhysicalGraph=true
+        }
+    }
+    public func physicalPassportReference(from:String,to:String,train:String,kilometres:Double,plan:LuluRoutePlan?) throws -> PassengerPhysicalGraph.Candidate? {
+        try loadPhysicalGraph()
+        guard let graph=physicalGraph else{return nil}
+        let key=[from,to,String(train.uppercased().prefix(1)),String(kilometres)].joined(separator:"\u{1f}")
+        if plan==nil {
+            if let found=physicalHits[key]{return found};if physicalMisses.contains(key){return nil}
+        }
+        let result=try graph.reference(from:from,to:to,train:train,kilometres:kilometres,plan:plan)
+        if plan==nil {
+            if physicalHits.count>=128 {physicalHits.removeAll(keepingCapacity:true)}
+            if physicalMisses.count>=4096 {physicalMisses.removeAll(keepingCapacity:true)}
+            if let result {physicalHits[key]=result}else{physicalMisses.insert(key)}
+        }
+        return result
+    }
     private var index: Index?
     private var groups: [String: Group] = [:]
     private var recentLegs: [String:[String:[Coordinate]]] = [:]
@@ -72,6 +122,68 @@ public actor NationalJourneyPaths {
     private var nameIDs=[String:Int32]()
     private var candidateCache=[String:[MapAlternative]]()
     private var undatedPairs = [String:[MapAlternative]]()
+    private struct Link {let target:Int32, shape:Int, lane:Int}
+    private var links=[Int32:[Link]]()
+    private var passCells=[Int:[Int]]()
+    private var referencePins=[String:Coordinate]()
+    private var rejectedPins=Set<String>()
+    /// Missing or relocated station labels must not remove an otherwise
+    /// continuous train path. Only accept a single compact station cluster.
+    public func referencePin(_ station:String)throws -> Coordinate? {
+        let key=RailStationCall.key(station)
+        if let pin=stationPin(key) ?? referencePins[key] {return pin}
+        if rejectedPins.contains(key) {return nil}
+        try fillPairIndex()
+        let points=(departingShapes[key] ?? []).sorted().compactMap { id -> Coordinate? in
+            let path=decodedPair(encodedShapes[abs(id)-1])
+            return id>0 ? path?.first:path?.last
+        }
+        guard points.count>=2,let anchor=points.first,
+              points.allSatisfy({RailTrackJourney.metres(anchor,$0)<500}) else{
+            rejectedPins.insert(key);return nil
+        }
+        referencePins[key]=anchor
+        return anchor
+    }
+    private func cell(_ p:Coordinate)->Int {
+        Int(floor(p.latitude*10))*4000+Int(floor(p.longitude*10))
+    }
+    /// Nearby points are used for indexing only. The returned fragment is cut
+    /// from a published continuous shape, with multiple passages rejected.
+    public func passingReference(from:String,to:String,train:String,km:Double?,minutes:Int?,
+                                 origin:Coordinate?=nil,destination:Coordinate?=nil) throws -> MapAlternative? {
+        try fillPairIndex()
+        guard let a=try referencePin(from) ?? origin,let b=try referencePin(to) ?? destination else{return nil}
+        if passCells.isEmpty {
+            var ready=[Int:[Int]]()
+            for (i,encoded) in encodedShapes.enumerated() {
+                if i%128==0 {try Task.checkCancellation()}
+                guard let p=try? Self.decode(encoded) else{continue}
+                for k in Set(p.map(cell)) {ready[k,default:[]].append(i)}
+            }
+            passCells=ready
+        }
+        func near(_ p:Coordinate)->Set<Int> {
+            let k=cell(p)
+            var ids=Set<Int>()
+            for i in -1...1 {for j in -1...1 {ids.formUnion(passCells[k+i*4000+j] ?? [])}}
+            return ids
+        }
+        var choices=[MapAlternative]()
+        let direct=RailTrackJourney.metres(a,b)/1000
+        for index in near(a).intersection(near(b)).sorted() {
+            try Task.checkCancellation()
+            let code=encodedShapes[index]
+            let counts=shapeCounts[code] ?? .zero
+            guard counts[Self.lane(train)]>0 || (Self.lane(train)==1 && counts[0]>0),
+                  let p=decodedPair(code),let cut=Self.passengerSlice(p,from:a,to:b) else{continue}
+            let length=RailTrackJourney.length(cut)/1000
+            guard km != nil || length<max(direct+15,direct*1.65) else{continue}
+            let id=SHA256.hash(data:Data(code.utf8)).prefix(12).map{String(format:"%02x",$0)}.joined()
+            choices.append(.init(id:"via/"+id,points:cut,kilometres:length,families:Self.mask(counts),counts:counts))
+        }
+        return Self.recreationalChoice(choices,train:train,minutes:minutes,km:km)
+    }
     private func fillPairIndex() throws {
         if pairIndex != nil {return}
         let meta=try loadIndex()
@@ -132,6 +244,15 @@ public actor NationalJourneyPaths {
         }
         pairIndex=pairs; throughPairs=through; encodedShapes=shapes; departingShapes=departing; shapeCounts=counts
         walks=walkList; walksAt=at; nameIDs=byName
+        var seen=Set<[Int32]>()
+        for walk in walks {
+            for i in walk.shapes.indices {
+                let a=walk.stations[i], b=walk.stations[i+1], s=walk.shapes[i]
+                guard a>=0,b>=0,a != b,s>=0,seen.insert([a,b,s,Int32(walk.lane)]).inserted else{continue}
+                links[a,default:[]].append(Link(target:b,shape:Int(s)+1,lane:walk.lane))
+                links[b,default:[]].append(Link(target:a,shape: -Int(s)-1,lane:walk.lane))
+            }
+        }
     }
     /// G/C 归高速（1），D 归动车（2），其余车次归普速（4）。
     public static func family(_ train:String) -> UInt8 { 1 << UInt8(lane(train)) }
@@ -288,6 +409,92 @@ public actor NationalJourneyPaths {
         }
     }
     public func stationPin(_ name:String) -> Coordinate? { publishedPins()[RailStationCall.key(name)] }
+
+    /// A continuous rail shape may pass a station without stopping. Interpolate
+    /// only on that shape and reject multiple passes in splitTrack.
+    public static func passengerSlice(_ shape:[Coordinate], from a:Coordinate, to b:Coordinate) -> [Coordinate]? {
+        guard RailTrackJourney.metres(a,b)>1000,shape.count>=2 else{return nil}
+        let line:[Coordinate]
+        if let parts=splitTrack(shape,at:[a,b]) {line=parts[1]}
+        else if let parts=splitTrack(shape,at:[b,a]) {line=Array(parts[1].reversed())}
+        else{return nil}
+        guard line.count>=2, RailTrackJourney.length(line)>500,
+              zip(line,line.dropFirst()).allSatisfy({RailTrackJourney.metres($0,$1)<2000}) else{return nil}
+        return line
+    }
+
+    public static func plausibleReference(_ km:Double, train:String, minutes:Int?, fare:Double?) -> Bool {
+        guard km.isFinite,km>0,let minutes,minutes>0 else{return false}
+        let ceiling:Double
+        switch train.uppercased().first {
+        case "G","C": ceiling=355
+        case "D": ceiling=310
+        case "K","Y": ceiling=125
+        default: ceiling=165
+        }
+        guard km*60 <= ceiling*Double(minutes+1) else{return false}
+        if let fare {return fare>0 && abs(km-fare)<=max(2.0,min(20,fare*0.12))}
+        return true
+    }
+
+    /// 同一列车经过两站的有序轨迹。对没有计价里程的记录也可用，保留不同走向。
+    private func longerPassengerPaths(_ a:String,_ b:String) throws -> [(legs:[String], reverse:Bool)] {
+        guard let sa=nameIDs[a],let sb=nameIDs[b],sa != sb else{return []}
+        let ids=Set(walksAt[sa] ?? []).intersection(walksAt[sb] ?? [])
+        var paths=[(legs:[String],reverse:Bool)](),seen=Set<[Int32]>()
+        for index in ids.sorted() {
+            try Task.checkCancellation()
+            let walk=walks[Int(index)]
+            guard let i=walk.stations.firstIndex(of:sa),let j=walk.stations.firstIndex(of:sb),
+                  i==walk.stations.lastIndex(of:sa),j==walk.stations.lastIndex(of:sb),
+                  abs(j-i)>8 else{continue}
+            let path=Array(walk.shapes[min(i,j)..<max(i,j)])
+            guard !path.contains(-1),seen.insert(path).inserted else{continue}
+            paths.append((path.map {encodedShapes[Int($0)]},j<i))
+        }
+        return paths
+    }
+
+    /// Two sources sometimes cut the same station approach at different points.
+    /// Reuse the tail of a published rail shape, only on the reference drawing.
+    /// Neither a station pin nor a straight station-to-station chord is a rail shape.
+    public func overviewApproach(verified:[Coordinate],reference:[Coordinate],from:String,to:String,
+                                 kilometres:Double,reverse:Bool) throws -> [Coordinate]? {
+        let v=reverse ? Array(verified.reversed()):verified, ref=reverse ? Array(reference.reversed()):reference
+        guard v.count>=2,ref.count>=2,let a=v.last,let b=ref.first,let pin=stationPin(reverse ? from:to) else{return nil}
+        let gap=RailTrackJourney.metres(a,b), m=RailTrackJourney.metres
+        guard (120...700).contains(gap),m(a,pin)<=750,m(b,pin)<=750 else{return nil}
+        let choices=try passportCandidates(from:from,to:to,kilometres:kilometres)
+        guard choices.count==1 else{return nil}
+        let shape=reverse ? Array(choices[0].points.reversed()):choices[0].points
+        guard shape.count>=2,let end=shape.last,m(end,b)<=2 else{return nil}
+        let c=cos(a.latitude * .pi/180)
+        func vector(_ p:Coordinate,_ q:Coordinate)->(Double,Double){((q.longitude-p.longitude)*c,q.latitude-p.latitude)}
+        func forward(_ u:(Double,Double),_ w:(Double,Double))->Bool {
+            let norm=hypot(u.0,u.1)*hypot(w.0,w.1)
+            return norm>0 && (u.0*w.0+u.1*w.1)/norm>0.75
+        }
+        var remaining=0.0, hits=[[Coordinate]]()
+        for i in (1..<shape.count).reversed() {
+            let p=shape[i-1],q=shape[i],d=vector(p,q),x=vector(p,a),den=d.0*d.0+d.1*d.1
+            if remaining>850{break}
+            remaining+=m(p,q)
+            guard den>0 else{continue}
+            let t=min(1,max(0,(x.0*d.0+x.1*d.1)/den))
+            let cut=Coordinate(p.latitude+t*d.1,p.longitude+t*(q.longitude-p.longitude))
+            guard m(a,cut)<=18,forward(vector(v[v.count-2],a),d),
+                  forward(vector(shape[shape.count-2],end),vector(b,ref[1])) else{continue}
+            var path=[a]
+            if m(a,cut)>0.5 {path.append(cut)}
+            path.append(contentsOf:shape[i...]);path[path.count-1]=b
+            let length=RailTrackJourney.length(path)
+            guard length<=gap*1.22, path.allSatisfy({m($0,pin)<=800}) else{continue}
+            if hits.contains(where:{abs(RailTrackJourney.length($0)-length)>15}) {return nil}
+            hits.append(path)
+        }
+        guard let best=hits.min(by:{RailTrackJourney.length($0)<RailTrackJourney.length($1)}) else{return nil}
+        return reverse ? Array(best.reversed()):best
+    }
     /// A dated timetable without fare mileage can still identify a reference track.
     /// Require the entire passenger interval in one run, matching clocks, and agreement
     /// between all published same-number runs over those endpoints.
@@ -493,6 +700,134 @@ public actor NationalJourneyPaths {
         public let automatic: MapAlternative?
         public let reason: String
         public let referenceStations: [String]
+        public let loopRestricted:Bool
+        public init(options:[MapAlternative],automatic:MapAlternative?,reason:String,referenceStations:[String],loopRestricted:Bool=false) {
+            self.options=options;self.automatic=automatic;self.reason=reason
+            self.referenceStations=referenceStations;self.loopRestricted=loopRestricted
+        }
+    }
+
+    public static func forwardTurn(_ before:Coordinate,_ arrival:Coordinate,_ departure:Coordinate,_ after:Coordinate) -> Bool {
+        let scale=cos(arrival.latitude * .pi/180)
+        let ax=(arrival.longitude-before.longitude)*scale, ay=arrival.latitude-before.latitude
+        let bx=(after.longitude-departure.longitude)*scale, by=after.latitude-departure.latitude
+        let norm=hypot(ax,ay)*hypot(bx,by)
+        return norm>0 && (ax*bx+ay*by)/norm > -0.45
+    }
+    /// A display-only fallback. Join published passenger legs at the same
+    /// station, never across arbitrary points that happen to be close.
+    public func referenceNetwork(from:String,to:String,train:String,km:Double?,minutes:Int?,
+                                 excluding:Set<String>=[]) throws -> MapAlternative? {
+        try fillPairIndex()
+        let book=try loadIndex()
+        guard let a=nameIDs[RailStationCall.key(from)],let b=nameIDs[RailStationCall.key(to)],a != b,
+              let start=try referencePin(from),let end=try referencePin(to)
+        else{return nil}
+        let direct=RailTrackJourney.metres(start,end)/1000
+        let cap=km.map{max($0*1.28,$0+7)} ?? min(2600,max(direct*1.75,direct+30))
+        guard direct>0.5,cap.isFinite,cap>0 else{return nil}
+        let lane=Self.lane(train)
+        struct Arrival:Hashable {let station:Int32,track:Int}
+        struct Step {let arrival:Arrival,cost:Double,distance:Double,estimate:Double}
+        let origin=Arrival(station:a,track:0)
+        var frontier=[Step(arrival:origin,cost:0,distance:0,estimate:0)]
+        var costs=[origin:0.0],prior=[Arrival:Arrival](),visited=Set<Arrival>()
+        var finish:Arrival?
+        func ordered(_ l:Step,_ r:Step)->Bool {
+            (l.estimate,l.arrival.station,l.arrival.track)<(r.estimate,r.arrival.station,r.arrival.track)
+        }
+        func push(_ step:Step) {
+            frontier.append(step)
+            var i=frontier.count-1
+            while i>0 {
+                let parent=(i-1)/2
+                if !ordered(frontier[i],frontier[parent]) {break}
+                frontier.swapAt(i,parent);i=parent
+            }
+        }
+        func pop()->Step {
+            frontier.swapAt(0,frontier.count-1)
+            let best=frontier.removeLast()
+            var i=0
+            while 2*i+1<frontier.count {
+                var j=2*i+1
+                if j+1<frontier.count,ordered(frontier[j+1],frontier[j]) {j+=1}
+                if !ordered(frontier[j],frontier[i]) {break}
+                frontier.swapAt(i,j);i=j
+            }
+            return best
+        }
+        func line(_ id:Int)->[Coordinate]? {
+            guard let p=decodedPair(encodedShapes[abs(id)-1]) else{return nil}
+            return id>0 ? p:Array(p.reversed())
+        }
+        while !frontier.isEmpty,visited.count<4200 {
+            try Task.checkCancellation()
+            let here=pop()
+            let state=here.arrival
+            guard visited.insert(state).inserted else{continue}
+            if state.station==b {finish=state;break}
+            let pin=try referencePin(book.names[Int(state.station)])
+            let incoming=state==origin ? nil:line(state.track)
+            var history=Set<Int32>(),cursor:Arrival?=state
+            while let at=cursor {history.insert(at.station);cursor=prior[at]}
+            if history.count>100 {continue}
+            for edge in links[state.station] ?? [] {
+                let next=Arrival(station:edge.target,track:edge.shape)
+                guard !history.contains(edge.target),!visited.contains(next),lane != 2 || edge.lane==2 else{continue}
+                let name=book.names[Int(edge.target)]
+                guard edge.target==b || !excluding.contains(RailStationCall.key(name)),
+                      let anchor=try referencePin(name) else{continue}
+                let remaining=RailTrackJourney.metres(anchor,end)/1000
+                guard remaining+here.distance<=cap+1,
+                      let shape=line(edge.shape),let first=shape.first,let last=shape.last,
+                      let pin,RailTrackJourney.metres(pin,first)<700,RailTrackJourney.metres(last,anchor)<700 else{continue}
+                if let incoming,let prev=incoming.last {
+                    guard RailTrackJourney.metres(prev,first)<120,
+                          let before=incoming.reversed().first(where:{RailTrackJourney.metres(prev,$0)>150}),
+                          let after=shape.first(where:{RailTrackJourney.metres(first,$0)>150}),
+                          Self.forwardTurn(before,prev,first,after)
+                    else{continue}
+                }
+                let d=RailTrackJourney.length(shape)/1000
+                let total=here.distance+d
+                guard d>0,total+remaining<=cap+1 else{continue}
+                let factor=lane==edge.lane ? 1.0 : edge.lane==2 ? 1.55:1.08
+                let cost=here.cost+d*factor+0.65
+                guard cost<costs[next,default:.infinity] else{continue}
+                costs[next]=cost;prior[next]=state
+                push(Step(arrival:next,cost:cost,distance:total,estimate:cost+remaining))
+            }
+        }
+        guard var at=finish else{return nil}
+        var ids=[Int]()
+        while at != origin {
+            guard let prev=prior[at],ids.count<100 else{return nil}
+            ids.append(at.track);at=prev
+        }
+        var path=[Coordinate]()
+        for id in ids.reversed() {
+            guard let p=line(id) else{return nil}
+            path+=p
+        }
+        let distance=RailTrackJourney.length(path)/1000
+        guard distance<=cap,km.map({distance >= $0*0.74}) ?? true,
+              minutes.map({Self.plausibleReference(distance,train:train,minutes:$0,fare:nil)}) ?? true,
+              zip(path,path.dropFirst()).allSatisfy({RailTrackJourney.metres($0,$1)<2000}) else{return nil}
+        let signature=ids.reversed().map{String($0>0 ? "+":"-")+encodedShapes[abs($0)-1]}.joined(separator:"\n")
+        let key=SHA256.hash(data:Data(signature.utf8)).prefix(12).map{String(format:"%02x",$0)}.joined()
+        return .init(id:"network/"+key,points:path,kilometres:distance,families:Self.family(train))
+    }
+    public static func recreationalChoice(_ options:[MapAlternative],train:String,minutes:Int?=nil,km:Double?=nil)->MapAlternative? {
+        let lane=lane(train)
+        let usable=options.filter{ option in
+            guard option.kilometres>0,option.points.count>1,
+                  lane != 2 || option.families & 4 != 0,
+                  km.map({abs(option.kilometres-$0)<=max(7,$0*0.25)}) ?? true else{return false}
+            return minutes.map{plausibleReference(option.kilometres,train:train,minutes:$0,fare:nil)} ?? true
+        }
+        let same=usable.filter{$0.families & family(train) != 0}
+        return preferredCandidate((same.isEmpty ? usable:same).sorted{($0.kilometres,$0.id)<($1.kilometres,$1.id)},train:train)
     }
 
     /// Select a passenger's forward slice of a published train, before trying generic tracks
@@ -550,7 +885,7 @@ public actor NationalJourneyPaths {
         let preferred = options.count == 1 && !conflicting ? options.first : nil
         // A generic short route in the reverse direction cannot stand in for a loop.
         if seenLoop && options.isEmpty {
-            return RideOptions(options:[], automatic:nil, reason:"环线缺少符合方向和停站顺序的轨迹", referenceStations:[])
+            return RideOptions(options:[], automatic:nil, reason:"环线缺少符合方向和停站顺序的轨迹", referenceStations:[],loopRestricted:true)
         }
         let generic = seenLoop ? [] : try mapAlternatives(from:ride.from, to:ride.to)
         let merged = options + generic.filter { other in !options.contains(where:{ $0.id == other.id }) }
@@ -559,21 +894,38 @@ public actor NationalJourneyPaths {
             let stops = calls[preferred.id] ?? []
             let stations = anchors.map { waypoints in stops.filter { waypoints.contains($0) || $0 == ride.from || $0 == ride.to } } ?? stops
             reason = anchors == nil ? "同号车同向站序 · 轨迹版次 \(meta.edition)" : "齐鲁环线 · 2023 年 7 月青岛客运段报道及 3 月、11 月版共同走向"
-            return RideOptions(options:merged, automatic:preferred, reason:reason, referenceStations:stations)
+            return RideOptions(options:merged, automatic:preferred, reason:reason, referenceStations:stations,loopRestricted:seenLoop)
         }
         let auto = options.isEmpty && !seenLoop && !conflicting ? Self.confidentCandidate(generic, train:ride.train, hasMileage:false) : nil
+        if auto==nil,!seenLoop {
+            if let selected=Self.recreationalChoice(options.isEmpty ? generic:options,train:ride.train) {
+                return RideOptions(options:merged,automatic:selected,reason:"按车型优选公开客车走向，供足迹参考",referenceStations:[])
+            }
+            if let via=try passingReference(from:ride.from,to:ride.to,train:ride.train,km:nil,minutes:nil) {
+                return RideOptions(options:[via]+merged,automatic:via,reason:"按经过两站的同类客车轨迹推算",referenceStations:[])
+            }
+            if let via=try referenceNetwork(from:ride.from,to:ride.to,train:ride.train,km:nil,minutes:nil) {
+                return RideOptions(options:[via]+merged,automatic:via,reason:"按同站接续的客车轨迹推算，供足迹参考",referenceStations:[])
+            }
+            if let route=try illustrativeRail(from:ride.from,to:ride.to,train:ride.train,km:nil,minutes:nil) {
+                let via=MapAlternative(id:"rail/"+route.ways.map(String.init).joined(separator:"-"),points:route.points,kilometres:route.km,families:Self.family(ride.train))
+                return RideOptions(options:[via]+merged,automatic:via,reason:"按现行正线及联络线推算 · © OpenStreetMap contributors",referenceStations:[])
+            }
+        }
         reason = auto == nil ? (seenLoop ? "环线需按列车方向核对" : "走向待核对") : "按车型及同区间公开列车走向估算"
-        return RideOptions(options:merged, automatic:auto, reason:reason, referenceStations:[])
+        return RideOptions(options:merged, automatic:auto, reason:reason, referenceStations:[],loopRestricted:seenLoop)
     }
     /// Display-only alternatives from published runs. These do not identify the passenger's train.
     public func mapAlternatives(from a:String,to b:String) throws -> [MapAlternative] {
         let cacheKey = a + "\u{1f}" + b
         if let hit = undatedPairs[cacheKey] { return hit }
         try fillPairIndex()
+        let extended = try longerPassengerPaths(a,b)
         var picks = [MapAlternative]()
         for (key,rev) in [(a+"\u{1f}"+b,false),(b+"\u{1f}"+a,true)] {
             var lists = (pairIndex?[key] ?? []).sorted().map { [$0] }
             lists += (throughPairs[key] ?? []).sorted { $0.lexicographicallyPrecedes($1) }.prefix(64).map { $0.map { encodedShapes[$0] } }
+            lists += extended.filter{$0.reverse == rev}.map(\.legs)
             for legs in lists.prefix(128) {
                 try Task.checkCancellation()
                 let decoded = legs.compactMap(decodedPair)
@@ -1065,6 +1417,9 @@ public actor NationalJourneyPaths {
                 }) else{throw DataError.invalid("同号车有不同轨迹：\(names[i]) → \(names[i+1])")}
                 legs.append(shape)
             } else {
+                // Another service documents available track, not this train's historic path.
+                // Draw such candidates via the partial resolver, outside verified mileage.
+                guard requireProviderGeometry, plan != nil else { return nil }
                 var shapes=try pairShapes(names[i],names[i+1],km:km)
                 if shapes.isEmpty {shapes=passingShapes(names[i],names[i+1],km:km)}
                 if requireProviderGeometry {shapes=shapes.filter{fitsWaypoints($0,plan:plan!,leg:i)}}

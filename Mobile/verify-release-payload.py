@@ -42,6 +42,8 @@ def slots(kind, files):
             "metro-source.js", "data/metro-index.json", "data/station-transliterations.js"}
     if kind in ("mac", "ios"):
         flat.add("data/timetable-editions.json")
+        flat.update({"data/train-history/train-history.sqlite","data/train-history/reference-calls.json",
+                     "data/train-history/LICENSE-MetroMan.txt"})
     result = {}
     for path, oid in files.items():
         if path.startswith("Web/"):

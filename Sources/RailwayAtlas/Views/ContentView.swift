@@ -210,14 +210,17 @@ struct MobileMapLauncher: View {
                             VStack(alignment: .leading, spacing: 3 * scale) {
                                 Text(title).atlasFont(.headline).lineLimit(1)
                                 if !compact {
-                                    Text("搜索 · 图层 · 离线地图").atlasFont(.caption).foregroundStyle(.secondary)
+                                    Label("车站、线路与图层", systemImage:"magnifyingglass")
+                                        .atlasFont(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }
                             }
                             Spacer(minLength: 0)
                             Image(systemName: "chevron.up").font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.railwayAccent)
                         }.frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .atlasMapActionID("map-open-sidebar")
+                    .accessibilityAction(named:"收起探索入口") {collapsed=true}
                     #if os(iOS)
                     .contextMenu {
                         Button("打开探索面板", systemImage: "map") { open() }
@@ -232,7 +235,7 @@ struct MobileMapLauncher: View {
                     }
                     .accessibilityLabel("收起探索入口").atlasMapActionID("collapse-map-launcher")
                 }
-                .atlasPadding(.leading, 12).atlasPadding(.vertical, compact ? 0 : 5)
+                .atlasPadding(.leading, 12).atlasPadding(.vertical, compact ? 0 : 4)
                 .atlasMapControl(.launcher, radius: 22 * scale)
                 .frame(maxWidth: compact ? 320 : 480)
             }

@@ -56,6 +56,7 @@ struct JourneyContextMap: View {
     let ink, paper: Color
     var stations: [String] = []
     var referenceLegs: [[Coordinate]] = []
+    var dashedLegs: Set<Int> = []
 
     var body: some View {
         Canvas { context, size in
@@ -117,11 +118,15 @@ struct JourneyContextMap: View {
                                style:StrokeStyle(lineWidth:weight,lineCap:.round,lineJoin:.round,dash:small ? [4,3] : [6,4]))
             }
             let tracks = legs.map { $0.map { project($0.latitude,$0.longitude) } }
-            let route = path(tracks), weight: CGFloat = small ? 1.9 : 3
+            let route = path(tracks.indices.filter { !dashedLegs.contains($0) }.map { tracks[$0] }), weight: CGFloat = small ? 1.9 : 3
             let reference = path(referenceLegs.map { $0.map { project($0.latitude,$0.longitude) } })
             context.stroke(reference, with: .color(ink.opacity(0.34)), lineWidth: weight * 0.6)
             context.stroke(route, with:.color(paper),style:StrokeStyle(lineWidth:weight+2,lineCap:.round,lineJoin:.round))
             context.stroke(route, with:.color(ink),style:StrokeStyle(lineWidth:weight,lineCap:.round,lineJoin:.round))
+            if !dashedLegs.isEmpty {
+                let candidate = path(tracks.indices.filter(dashedLegs.contains).map { tracks[$0] })
+                context.stroke(candidate,with:.color(ink),style:StrokeStyle(lineWidth:weight,lineCap:.round,lineJoin:.round,dash:[5,4]))
+            }
             let first = project(start.latitude,start.longitude), last = project(end.latitude,end.longitude)
             func dot(_ p: CGPoint, _ radius: CGFloat, _ fill: Color) {
                 let ring = Path(ellipseIn:CGRect(x:p.x-radius,y:p.y-radius,width:2*radius,height:2*radius))

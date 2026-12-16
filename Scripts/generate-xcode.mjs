@@ -47,7 +47,9 @@ const stationLibrary = object("station-library", 'isa = PBXFileReference; lastKn
 const stationLatin = object("station-latin", 'isa = PBXFileReference; lastKnownFileType = file; path = Web/data/station-transliterations.js; sourceTree = SOURCE_ROOT;');
 const gamesScript = object("games-script", 'isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = Web/rail-games.js; sourceTree = SOURCE_ROOT;');
 const gamesPack = object("games-pack", 'isa = PBXFileReference; lastKnownFileType = folder; path = Web/games; sourceTree = SOURCE_ROOT;');
-const datedCalendar = ["Web/dated-calendar.js","Web/data/dated-calendar.json","Web/data/timetable-editions.json"].map(p => object(p,`isa = PBXFileReference; lastKnownFileType = file; path = ${quote(p)}; sourceTree = SOURCE_ROOT;`));
+const datedCalendar = ["Web/dated-calendar.js","Web/data/dated-calendar.json","Web/data/timetable-editions.json",
+  "Web/data/train-history/reference-calls.json","Web/data/train-history/train-history.sqlite",
+  "Web/data/train-history/LICENSE-MetroMan.txt"].map(p => object(p,`isa = PBXFileReference; lastKnownFileType = file; path = ${quote(p)}; sourceTree = SOURCE_ROOT;`));
 // On iOS an app is a flat bundle. A top-level "Resources" directory makes
 // Apple's bundle reader look there for Info.plist and misidentify the binary.
 const iosResources = fs.readdirSync(path.join(sourceRoot, "Resources"), {withFileTypes: true})

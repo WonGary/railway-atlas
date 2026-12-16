@@ -151,20 +151,21 @@ extension ExperienceStore {
     }
 
     private func segmentedHistoricalRoute(_ ev:HistoricalPassengerRoutes.Evidence,current:LuluRouteDatabase?,edition:String) async throws -> RailTrackJourney {
-        var all=[[Coordinate]](),witnesses=Set<String>(),usedCommon=false,usedStation=false,cutNotes=Set<String>()
+        var all=[[Coordinate]](),witnesses=Set<String>(),usedStation=false,cutNotes=Set<String>()
         for i in 0..<(ev.table.stops.count-1) {
             try Task.checkCancellation()
             let result=try await historicalPassengerLeg(ev.adjacentLeg(at:i),current:current,edition:edition)
+            // Whole-route successes are counted as verified by the passport. Preserve other-service
+            // witnesses in the partial resolver, where each interval has its own evidence class.
+            guard !result.common else { throw DataError.invalid("该段只有其他客车的经由，分段显示为参考。") }
             if let prior=all.last,let trimmed=await NationalJourneyPaths.shared.trimmedPassportArrival(prior,departing:result.points,at:ev.table.stops[i].station,origin:ev.originDayForMatching) {
                 all[i-1]=trimmed.points;cutNotes.insert(trimmed.note)
             }
             all.append(result.points);witnesses.formUnion(result.sources)
-            usedCommon = usedCommon || result.common
             usedStation = usedStation || result.station
         }
         var route=RailTrackJourney.joinHistoricalLegs(ev,legs:all)
         route.source.note+=" 分段核对历史停站、方向和计价里程，并检查相邻站内轨迹是否衔接。地图按轨迹量距，计价里程另列。"
-        if usedCommon {route.source.note+=" 部分区间按多个路路通版本中一致的已知客车经由和实际轨道重建。"}
         if usedStation {route.source.note+=" 已比对站外轨迹；所示接入线不能确定当时的站台。"}
         for note in cutNotes.sorted() {route.source.note+=" "+note}
         if !witnesses.isEmpty {route.source.note+=" 经由版次："+witnesses.sorted().joined(separator:" / ")+"。"}
@@ -181,7 +182,7 @@ extension ExperienceStore {
             if let r=try await atlas.historicalRailFerry(leg) {
                 return (r.legs[0],["2026-03-20 / 03-28 两版排图、路路通经由和开行日历已核对。湛江西至海口含粤海铁路轮渡，海段按 3 月 1 日与 4 月 1 日相同的 OSM 航线绘制（© OpenStreetMap contributors，ODbL；陆段 GTFS：Jeremy Gao，CC BY 4.0）。不是当天船舶的实测轨迹"],false,false)
             }
-            if let (p,versions)=try await historicalPassengerRoutes.bracketedPlan(for:leg) {
+            if let (p,versions)=try await historicalPassengerRoutes.bracketedPlan(for:leg,rejectConflicts:true) {
                 // Both contemporary timetables and their corresponding topologies must agree.
                 // Do not use a present-day competing alignment if that earlier route has no geometry.
                 if let r=try await atlas.witnessedHistoricalJourney(leg,plan:p) {

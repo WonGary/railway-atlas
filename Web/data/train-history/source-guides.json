@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "checked": "2026-12-14",
+  "sources": [
+    {"provider":"RailLog","kind":"edition-index","url":"https://raillog.top/api-docs/timetable.html","coverage":"本目录已冻结 2010–2026 年 193 个版号。按版次查询公共车次；快照日期不是开行日。","distribution":"只登记版号和查询入口，未镜像原库。"},
+    {"provider":"CnOpenData","kind":"licensing-lead","url":"https://www.cnopendata.com/data/m/geography_traffic/railway.html","coverage":"供应方列出 2011 年、2013 年起多年度列车时刻表；以其具体版本表为准。","distribution":"未购买、未取得再分发许可，不随本库提供。"},
+    {"provider":"吴秋平 / MetroMan","kind":"packed","url":"https://github.com/metromancn/Parse12306/tree/6fc9f94512b80238bb862b6825e15470bf83e40b","coverage":"2016-03-10 工作簿。G、D、C 字头；带明确日期的方案按原表列日查询。","distribution":"许可正文见 LICENSE-MetroMan.txt；收录源表的时刻字段。"},
+    {"provider":"wensimehrp / 中国铁路 GTFS","kind":"packed-and-indexed","url":"https://github.com/wensimehrp/chinese-railway-gtfs/releases","coverage":"本档收录 2026-11-24 版的站序和日历；其他已登记发布版可查原包。","distribution":"时刻投影依 CC BY 4.0 标注来源，轨道几何另包。"}
+  ]
+}

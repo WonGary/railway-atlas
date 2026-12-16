@@ -341,7 +341,14 @@ function endedJourneyToast() {
 function setWorkspaceView(view) {
   // 行程只由播放栏的 ×、Esc 或“全国”结束；切页时保留播放栏和当前位置。
   state.workspaceView = view;
-  document.querySelectorAll(".workspace-tab").forEach(tab => tab.classList.toggle("selected", tab.dataset.view === view));
+  document.querySelectorAll(".workspace-tab").forEach(tab => {
+    const active = tab.dataset.view === view;
+    tab.classList.toggle("selected", active);
+    tab.setAttribute("aria-pressed", String(active));
+    if(active && tab.parentElement.scrollWidth>tab.parentElement.clientWidth) {
+      tab.parentElement.scrollLeft=tab.offsetLeft-tab.parentElement.offsetLeft-8;
+    }
+  });
   document.querySelectorAll(".workspace-page").forEach(page => { page.hidden = page.dataset.page !== view; });
   const titles = { route: "沿线旅行", stations: "车站目录", favorites: "我的收藏", experiences: "更多工具", layers: "地图图层", settings:"地图设置" };
   $("workspaceTitle").textContent = titles[view] || "工作区";
@@ -1936,7 +1943,43 @@ function setupPanels() {
     if (document.querySelector(".app-shell").classList.contains("workspace-open")) closeWorkspace();
     else if (state.playbackVisible) closeJourney();
   });
-  document.querySelectorAll(".workspace-tab").forEach(tab => tab.addEventListener("click", () => setWorkspaceView(tab.dataset.view)));
+  const quick = $("quickStation");
+  quick.querySelector("kbd").textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K";
+  const searchStations = () => {
+    if(document.querySelector("dialog[open]") || document.body.classList.contains("assistant-window")) return;
+    MapWindows.forget($("workspacePanel"));
+    setWorkspaceOpen(true);
+    setWorkspaceView("stations");
+    $("stationSearch").focus({preventScroll:true});
+    $("stationSearch").select();
+    requestAnimationFrame(()=>{
+      if(state.workspaceView==="stations" && $("workspacePanel").getClientRects().length &&
+         (document.activeElement===quick || document.activeElement===document.body)) {
+        $("stationSearch").focus({preventScroll:true});
+      }
+    });
+    document.querySelector(".workspace-content").scrollTop=0;
+  };
+  quick.addEventListener("click",searchStations);
+  document.addEventListener("keydown",event=>{
+    if(event.isComposing || event.defaultPrevented || event.altKey || event.shiftKey ||
+       document.querySelector("dialog[open]") || document.body.classList.contains("assistant-window"))return;
+    if((event.ctrlKey||event.metaKey) && event.key.toLowerCase()==="k"){
+      event.preventDefault();searchStations();
+    }
+  });
+  document.querySelectorAll(".workspace-tab").forEach(tab => {
+    tab.addEventListener("click", () => setWorkspaceView(tab.dataset.view));
+    tab.addEventListener("keydown",event=>{
+      if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;
+      const tabs=[...document.querySelectorAll(".workspace-tab")].filter(t=>t.getClientRects().length && !t.disabled);
+      if(!tabs.length)return;
+      event.preventDefault();event.stopPropagation();
+      const i=tabs.indexOf(tab)+(event.key==="ArrowRight"?1:-1);
+      const next=tabs[event.key==="Home"?0:event.key==="End"?tabs.length-1:(i+tabs.length)%tabs.length];
+      next.focus({preventScroll:true});next.click();
+    });
+  });
   document.querySelectorAll(".experience-tab").forEach(tab => tab.addEventListener("click", () => setExperiencePage(tab.dataset.experience)));
   $("stationSearch").addEventListener("input", () => {
     state.directoryLimit = 100;

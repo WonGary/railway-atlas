@@ -61,6 +61,8 @@ struct PassportFootprint {
         /// 由逐段结果拼成（含自动补全或站内未接通的区段），不是整段核实的径路。
         var assembled = false
         var usesWholeRideChoice = false
+        var eligibleChoices = [Int:Set<String>]()
+        var referenceChoices = [Int:[NationalJourneyPaths.MapAlternative]]()
         var inferred: [PassportRouteCoverage.Inferred] = []
         var inferredMetres: Double { inferred.reduce(0) { $0 + $1.metres } }
         var id: UUID { journey.id }
@@ -73,9 +75,40 @@ struct PassportFootprint {
         var coverageIssue: String?
         var id: UUID { journey.id }
     }
+    /// Drawing only. A partially located trip never enters `sections` or earns distance stamps.
+    struct MapRide: Identifiable {
+        let journey:RailJourney, from:String, to:String
+        let legs:[[Coordinate]], dashed:Set<Int>
+        let drawMetres:Double, referenceMetres:Double
+        let partial:Bool
+        var id:UUID {journey.id}
+        init(_ s:Section) {
+            journey=s.journey;from=s.journey.from;to=s.journey.to;legs=s.legs
+            dashed=Set(s.inferred.map(\.id));drawMetres=s.metres;referenceMetres=s.inferredMetres;partial=false
+        }
+        init?(_ item:Missing) {
+            guard let c=item.coverage,!c.drawableLegs.isEmpty else{return nil}
+            journey=item.journey;from=c.drawnFrom;to=c.drawnTo;dashed=c.referenceDrawingIndices
+            let geometry=c.overviewLegs
+            legs=geometry.map(PassportFootprint.displayLeg)
+            drawMetres=c.drawableLegs.reduce(0){$0+RailTrackJourney.length($1)}
+            referenceMetres=c.inferred.reduce(0){$0+$1.metres}
+            // The map's “未接全” label describes a visible gap. A complete reference
+            // drawing still stays in the review list and earns no extra mileage.
+            partial = c.needsReview
+        }
+        var verifiedLegs:[[Coordinate]] {legs.enumerated().compactMap{dashed.contains($0.offset) ? nil:$0.element}}
+        var referenceLegs:[[Coordinate]] {legs.enumerated().compactMap{dashed.contains($0.offset) ? $0.element:nil}}
+    }
+    private(set) var mapRides:[MapRide]=[]
     let confirmed: [RailJourney]
     var sections: [Section] = []
     var missing: [Missing] = []
+    var unresolved: [Missing] {missing.filter{$0.coverage?.needsReview != false}}
+    func selectedRides(_ focus: UUID?) -> [MapRide] {
+        guard let focus, let selected = mapRides.first(where: { $0.id == focus }) else { return mapRides }
+        return [selected]
+    }
     var metres: Double { sections.reduce(0) { $0 + $1.metres } }
     /// 自动补全的区段长度；里程章只按核实部分（`metres - inferredMetres`）发放。
     var inferredMetres: Double { sections.reduce(0) { $0 + $1.inferredMetres } }
@@ -139,7 +172,8 @@ struct PassportFootprint {
                     let wholeRideChoice = evidence == nil
                     let section = await Task.detached(priority: .utility) {
                         Section(journey: journey, legs: legs.map(Self.displayLeg), metres: metres, evidence: note,
-                                assembled: true, usesWholeRideChoice:wholeRideChoice, inferred: parts)
+                                assembled: true, usesWholeRideChoice:wholeRideChoice, eligibleChoices:coverage.eligibleChoices,
+                                referenceChoices:coverage.referenceChoices, inferred: parts)
                     }.value
                     result.sections.append(section)
                     continue
@@ -148,6 +182,7 @@ struct PassportFootprint {
             }
         }
         try Task.checkCancellation()
+        result.mapRides=result.sections.map(MapRide.init)+result.missing.compactMap(MapRide.init)
         return result
     }
 
