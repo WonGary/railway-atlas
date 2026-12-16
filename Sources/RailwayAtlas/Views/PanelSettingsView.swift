@@ -54,9 +54,9 @@ struct InterfaceSurfaceSettingsView: View {
 
     private var controls: [MapControl] {
         #if os(iOS)
-        MapControl.allCases
+        MapControl.allCases.filter { $0 != .credit }
         #else
-        MapControl.allCases.filter { $0 != .launcher && $0 != .stationBoard }
+        MapControl.allCases.filter { $0 != .launcher && $0 != .stationBoard && $0 != .credit }
         #endif
     }
 

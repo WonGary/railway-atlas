@@ -128,6 +128,40 @@ final class StationBoardUITests: XCTestCase {
     }
 
     @MainActor
+    func testHybridCreditsInManualOnly() throws {
+        continueAfterFailure=false
+        let app=XCUIApplication()
+        let folder=try XCTUnwrap(ProcessInfo.processInfo.environment["ATLAS_STATION_TEST_DIR"])
+        app.launchArguments=["--ui-smoke",folder+"/credits-"+UUID().uuidString,"--hybrid-guide-check","-AppleLanguages","(zh-Hans)"]
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        let launcher=app.buttons["map-open-sidebar"]
+        XCTAssertTrue(launcher.waitForExistence(timeout:20))
+        func checkMap(){
+            XCTAssertFalse(app.descendants(matching:.any)["basemap-credit-line"].exists)
+            XCTAssertFalse(app.links.matching(NSPredicate(format:"label CONTAINS 'Vantor' OR label CONTAINS 'OpenMapTiles'")).firstMatch.exists)
+        }
+        checkMap()
+        let shot=XCTAttachment(screenshot:XCUIScreen.main.screenshot())
+        shot.name="satellite-labels-no-credit-strip";shot.lifetime = .keepAlways;add(shot)
+        tap(app.buttons["collapse-map-launcher"],in:app)
+        checkMap()
+        tap(app.buttons["restore-map-launcher"],in:app)
+        tap(app.buttons["map-toolbar-settings"],in:app)
+        tap(app.buttons["atlas-guide-open"],in:app)
+        let topic=app.buttons["地图来源与版权"]
+        XCTAssertTrue(topic.waitForExistence(timeout:15),app.debugDescription)
+        for _ in 0..<4 where !topic.isHittable {app.swipeUp()}
+        tap(topic,in:app)
+        let source=app.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS 'Vantor'")).firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout:10),app.debugDescription)
+        tap(app.buttons["atlas-guide-close"],in:app)
+        tap(app.buttons["完成"],in:app)
+        XCTAssertTrue(launcher.waitForExistence(timeout:10))
+        checkMap()
+    }
+
+    @MainActor
     func testMapFillsScreenAndGlassButtonsRemainUsable() async throws {
         continueAfterFailure = false
         let app = XCUIApplication()

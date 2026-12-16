@@ -290,6 +290,7 @@ const AtlasPrefs = (() => {
     const parts=section(surfaces,"individualOpacity","分别调整部件",false);
     parts.className="surface-ranges";
     for (const [field,group,title] of surfaceGroups) {
+      if(group==="credits")continue; // retain saved values for older clients
       const item=make("div");
       item.className="surface-item";
       const row=make("label",title), input=make("input"), output=make("output");

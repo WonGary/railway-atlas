@@ -37,6 +37,31 @@ struct AtlasGuideButton: View {
 }
 
 struct AtlasGuideReader: View {
+    @EnvironmentObject private var map: RailwayMapStore
+    private var mapCredits: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if map.mapMode == .apple {
+                if let url = map.activeBasemapAttributionURL {
+                    Link("当前底图 · \(map.activeBasemapAttributionTitle)", destination: url)
+                } else { Text("当前底图 · \(map.activeBasemapAttributionTitle)") }
+            }
+            if map.mapMode == .apple,let labels=map.vectorLabelSource {
+                Text("当前地名 · \(labels.title)")
+            }
+            if map.displayedBasemapSource != .esri || map.mapMode != .apple,let url=BasemapSource.esri.attributionURL {
+                Link("卫星影像 · \(BasemapSource.esri.attributionTitle)",destination:url)
+            }
+            Text("[© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) · [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)")
+            Text("铁路瓦片与底图 · [OpenRailwayMap](https://openrailwaymap.app/) · [VersaTiles](https://versatiles.org/) · [OpenFreeMap](https://openfreemap.org/) · [© OpenMapTiles](https://openmaptiles.org/) · [Apple 地图](https://www.apple.com/maps/) · [高德地图](https://lbs.amap.com/)")
+            Text("新加坡车站出口 · [Land Transport Authority](https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view) · [Singapore Open Data Licence](https://data.gov.sg/open-data-licence)")
+            Text("车次与径路 · [中国铁路地图](https://cnrail.geogv.com/) · [Jeremy Gao](https://github.com/wensimehrp/chinese-railway-gtfs)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。本机时刻库 · [路路通](http://www.lltskb.com/)")
+            Text("沿线地理 · [Natural Earth](https://www.naturalearthdata.com/) · 天地图 / 干旱区生态与资源科学数据中心")
+            Text("票面排字与 CRTicket Digits · 感谢 [Xulostinty / make_ticket](https://github.com/Xulostinty/make_ticket)。车次数字参考 Liberation Serif。")
+            Text("城轨配色 · [RMG Palette](https://github.com/railmapgen/rmg-palette)（[GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html)）· [Wikidata](https://www.wikidata.org/) · [Wikipedia](https://www.wikipedia.org/)")
+        }
+        .font(.callout).fixedSize(horizontal:false,vertical:true).foregroundStyle(.secondary).textSelection(.enabled)
+        .accessibilityIdentifier("settings-map-credits")
+    }
     @Environment(\.dismiss) private var dismiss
     @State private var guide: AtlasReaderGuide?
     @State private var failed = false
@@ -72,7 +97,11 @@ struct AtlasGuideReader: View {
                                 }.padding(.vertical,5)
                             }
                         }
-                        if topics.isEmpty { Text("没有找到这个主题。可以试试“护照”或“线路”。").foregroundStyle(.secondary) }
+                        let showCredits=query.isEmpty || "地图来源与版权 署名 影像 地名 Esri Vantor Earthstar OpenStreetMap OSM OpenMapTiles OpenFreeMap VersaTiles 高德 Apple 许可 credits".localizedStandardContains(query)
+                        if showCredits {
+                            DisclosureGroup("地图来源与版权") { mapCredits.padding(.vertical,8) }
+                        }
+                        if topics.isEmpty && !showCredits { Text("没有找到这个主题。可以试试“护照”或“线路”。").foregroundStyle(.secondary) }
                         Divider()
                         DisclosureGroup("本平台的功能与限制") {
                             VStack(alignment:.leading,spacing:8) {
