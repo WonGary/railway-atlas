@@ -57,7 +57,6 @@ struct MapScreen: View {
     @GestureState private var statusDrag = CGSize.zero
     @State private var controlFrames: [String: CGRect] = [:]
     @State private var statusContentHeight: CGFloat = 120
-    @State private var startupCredit = true
     @State private var visibility = MapControlVisibility()
     var body: some View {
         #if os(iOS)
@@ -361,43 +360,10 @@ struct MapScreen: View {
         #if os(macOS)
         .clipped()
         #endif
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            let source = store.mapMode == .apple ? store.displayedBasemapSource : nil
-            let vectorNames = store.mapMode == .apple ? store.vectorLabelSource : nil
-            if startupCredit || source == .openStreetMap || source == .openFreeMap || source == .gaode || source == .esri || vectorNames != nil {
-                HStack(spacing: 8) {
-                    Link("© OpenStreetMap contributors", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
-                    if source == .openFreeMap || vectorNames == .openFreeMap {
-                        Link("© OpenMapTiles", destination: URL(string: "https://openmaptiles.org/")!)
-                    }
-                    if source == .gaode {
-                        Link("高德地图", destination: URL(string: "https://lbs.amap.com/")!)
-                    } else if source == .esri, let url = source?.attributionURL {
-                        Link("影像：\(BasemapSource.esri.attributionTitle)", destination: url)
-                    }
-                    if vectorNames == .openFreeMap {
-                        Link("地名：OpenFreeMap", destination: URL(string: "https://openfreemap.org/")!)
-                    } else if vectorNames == .versaTiles {
-                        Link("地名：VersaTiles", destination: URL(string: "https://versatiles.org/")!)
-                    }
-                    Spacer()
-                }
-                .font(.caption2).padding(.horizontal, 8).padding(.vertical, 2)
-                .atlasMapControl(.credit, radius: 0).accessibilityIdentifier("basemap-credit-line")
-            }
-        }
-        .simultaneousGesture(TapGesture().onEnded { startupCredit = false })
         .onChange(of: configuration.interfaceSettings.topControlsVisible) { _, _ in visibility.set(.toolbar, nil) }
         .onChange(of: configuration.interfaceSettings.bottomControlsVisible) { _, _ in visibility.set(.footer, nil) }
         .onChange(of: configuration.interfaceSettings.experienceControlsVisible) { _, _ in visibility.set(.playback, nil) }
         .onChange(of: store.statusVisible) { _, _ in visibility.set(.status, nil) }
-        .simultaneousGesture(DragGesture(minimumDistance: 4).onChanged { _ in
-            if startupCredit { startupCredit = false }
-        })
-        .task {
-            try? await Task.sleep(for: .seconds(5))
-            if !Task.isCancelled { startupCredit = false }
-        }
     }
 
     private func isShowing(_ control: MapControl) -> Bool {

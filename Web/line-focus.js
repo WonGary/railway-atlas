@@ -3,7 +3,7 @@
 const LineFocus = (() => {
   let map, ink, current, rimRenderer, trackRenderer, renderer;
   let frame, fitting = false, layoutTick = 0, directoryRings=[];
-  const floatingUI="#mapLegend,#mapStatus,#uiShelf,#basemapCreditLine,#lineFocusBar,#footprintBar,.map-notices,#map .leaflet-control";
+  const floatingUI="#mapLegend,#mapStatus,#uiShelf,#lineFocusBar,#footprintBar,.map-notices,#map .leaflet-control";
   const files = new Map(), noticeAfter = 5000;
   async function file(path,signal) {
     if (files.has(path)) return files.get(path);

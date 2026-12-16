@@ -98,6 +98,12 @@ def render():
     manual=f'''<p class="eyebrow">{esc(guide["edition"])} · 离线手册</p><h1>铁道漫游使用手册</h1>
 <p>本手册记录 {esc(short)} 各平台的试用进度。操作前请看{link("features.html#candidate","自己平台的版本和 build")}；公开下载见{link("../release/index.html#downloads","发行附件")}。</p>
 <nav class="contents" aria-label="手册目录">{anchors([("#"+t["id"],t["title"]) for t in topics])}</nav>'''+''.join(sections)
+    manual=manual.replace('</nav>', '<a href="#credits">地图来源与版权</a></nav>',1)
+    manual+='''<section id="credits"><h2>地图来源与版权</h2>
+<p>铁路、站区及底图数据 · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a></p>
+<p>卫星影像 · <a href="https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9">Esri, Vantor, Earthstar Geographics, and the GIS User Community</a> · <a href="https://www.earthdata.nasa.gov/data/tools/gibs">NASA GIBS</a></p>
+<p>底图与地名 · <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://versatiles.org/">VersaTiles</a></p>
+<p><a href="https://www.openrailwaymap.org/">OpenRailwayMap</a> · <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a> · <a href="../licenses/NOTICE.txt">完整来源说明</a></p></section>'''
     choices='<option value="all">列出所有平台</option>'+''.join(f'<option value="{p["id"]}">{esc(p["name"])}</option>' for p in platforms)
     table=[]
     for f in features:

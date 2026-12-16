@@ -101,6 +101,12 @@ struct ContentView: View {
         .task {
             #if targetEnvironment(simulator)
             let launch = CommandLine.arguments
+            if launch.contains("--ui-smoke"),launch.contains("--hybrid-guide-check") {
+                store.satelliteBasemapSource = .esri
+                store.satelliteLabelSource = .openFreeMap
+                store.basemapStyle = .hybrid
+                store.mapMode = .apple
+            }
             if launch.contains(PostcardDeliveryValidation.simulatorFlag),
                let index = launch.firstIndex(of:"--ui-smoke"), launch.indices.contains(index + 1) {
                 await PostcardDeliveryValidation.runWithReceipt(in:URL(fileURLWithPath:launch[index + 1]))

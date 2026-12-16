@@ -1,6 +1,8 @@
 # 铁道漫游 Railway Atlas
 
-**1.1.0 · build 31**　[使用手册](Web/guide/index.html) · [平台区别](Web/guide/features.html) · [稳定版下载](https://github.com/WonGary/railway-atlas/releases/latest)
+**1.1.0 · build 32**　[使用手册](Web/guide/index.html) · [平台区别](Web/guide/features.html) · [稳定版下载](https://github.com/WonGary/railway-atlas/releases/latest)
+
+地图来源与版权收在「设置 → 使用手册」中。切换卫星影像和地名时，主地图不再插入多列署名栏。
 
 地图问答默认逐段显示回答。GPT、Claude、DeepSeek 和豆包共用等待与整体超时设置，默认分别为 600 秒和 1800 秒。中转服务仅返回完整 JSON 时可关闭流式输出。失败后可用原问题与引用重新发送，服务商可能按新请求收费。
 

@@ -2129,7 +2129,6 @@ function setBaseLayer(name) {
     }
   }
   for (const tile of nextTiles) if (!state.map.hasLayer(tile)) tile.addTo(state.map);
-  updateBasemapCreditLine();
   updateBasemapAppearance();
   setRouteStatus();
   saveLayerPreferences();
@@ -3305,27 +3304,6 @@ function closeTopMapPanel() {
   if(document.querySelector(".workspace-open")){closeWorkspace();return true;}
   if(journeyOpen()){closeJourney();return true;}return false;
 }
-let startupCredit=true;
-function updateBasemapCreditLine() {
-  const source=AtlasPrefs.value.mode==="online" ? $("baseLayer").value : "";
-  const providers={
-    "esri-satellite":["影像：Esri World Imagery","https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9"],
-    "esri-hybrid":["影像：Esri World Imagery","https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9"],
-    hybrid:["影像：NASA GIBS","https://www.earthdata.nasa.gov/data/tools/gibs"],
-    satellite:["影像：NASA GIBS","https://www.earthdata.nasa.gov/data/tools/gibs"],
-    "openfreemap-vector":["© OpenMapTiles","https://openmaptiles.org/"],
-    railway:["OpenRailwayMap","https://www.openrailwaymap.org/"]
-  };
-  const partner=providers[source], link=$("basemapPartnerCredit"), line=$("basemapCreditLine");
-  link.hidden=!partner;
-  $("railStyleCredit").hidden=source!=="railway";
-  if (partner) [link.textContent,link.href]=partner;
-  const hidden=!startupCredit && source!=="osm" && !partner;
-  if (hidden!==line.hidden) {
-    line.hidden=hidden;
-    requestAnimationFrame(()=>state.map.invalidateSize({pan:false}));
-  }
-}
 
 function initializeMap() {
   state.map = L.map("map", { zoomControl:true, attributionControl:false, preferCanvas:true,minZoom:2,maxZoom:19,
@@ -3350,11 +3328,6 @@ function initializeMap() {
   const activeCredits=credits.getContainer();
   activeCredits.className="active-sources";
   $("activeMapCredits").replaceChildren(activeCredits);
-  updateBasemapCreditLine();
-  const collapseCredit=()=>{if(startupCredit){startupCredit=false;updateBasemapCreditLine();}};
-  state.map.getContainer().addEventListener("pointerdown",collapseCredit,{once:true});
-  state.map.getContainer().addEventListener("wheel",collapseCredit,{once:true,passive:true});
-  setTimeout(collapseCredit,5000);
   for (const method of ["addAttribution","removeAttribution"]) {
     const update=credits[method].bind(credits);
     credits[method]=text=>{

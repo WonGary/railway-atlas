@@ -112,8 +112,6 @@ struct AtlasSettingsView: View {
                         Button("应用数据源") { map.applySource() }
                         HelpBubble(text: "更换地址后仍按现有规则尝试备用源。API key 不写入配置文件，只存本机钥匙串。铁路缓存上限 8 GB，Apple 底图和卫星影像不写入铁路缓存。")
                     }
-                    Divider()
-                    DisclosureGroup("地图来源与版权") { mapCredits.padding(.top, 6) }
                   }
                 }.textFieldStyle(.roundedBorder).atlasPadding(4)
             }
@@ -134,24 +132,6 @@ struct AtlasSettingsView: View {
         .onAppear { draft = assistant.settings; page = initialPage }
     }
 
-    private var mapCredits: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            if map.mapMode == .apple {
-                if let url = map.activeBasemapAttributionURL {
-                    Link("当前底图 · \(map.activeBasemapAttributionTitle)", destination: url)
-                } else { Text("当前底图 · \(map.activeBasemapAttributionTitle)") }
-            }
-            Text("[© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) · [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)")
-            Text("铁路瓦片与底图 · [OpenRailwayMap](https://openrailwaymap.app/) · [VersaTiles](https://versatiles.org/) · [OpenFreeMap](https://openfreemap.org/) · [© OpenMapTiles](https://openmaptiles.org/) · [Apple 地图](https://www.apple.com/maps/) · [高德地图](https://lbs.amap.com/)")
-            Text("新加坡车站出口 · [Land Transport Authority](https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view) · [Singapore Open Data Licence](https://data.gov.sg/open-data-licence)")
-            Text("车次与径路 · [中国铁路地图](https://cnrail.geogv.com/) · [Jeremy Gao](https://github.com/wensimehrp/chinese-railway-gtfs)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。本机时刻库 · [路路通](http://www.lltskb.com/)")
-            Text("沿线地理 · [Natural Earth](https://www.naturalearthdata.com/) · 天地图 / 干旱区生态与资源科学数据中心")
-            Text("票面排字与 CRTicket Digits · 感谢 [Xulostinty / make_ticket](https://github.com/Xulostinty/make_ticket)。车次数字参考 Liberation Serif。")
-            Text("城轨配色 · [RMG Palette](https://github.com/railmapgen/rmg-palette)（[GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html)）· [Wikidata](https://www.wikidata.org/) · [Wikipedia](https://www.wikipedia.org/)")
-        }
-        .atlasFont(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-        .accessibilityIdentifier("settings-map-credits")
-    }
 
     private var assistantSettings: some View {
         VStack(alignment: .leading, spacing: 16 * uiScale) {
