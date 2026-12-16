@@ -1,6 +1,8 @@
 # 铁道漫游 Railway Atlas
 
-**1.1.0 · build 30**　[使用手册](Web/guide/index.html) · [平台区别](Web/guide/features.html) · [稳定版下载](https://github.com/WonGary/railway-atlas/releases/latest)
+**1.1.0 · build 31**　[使用手册](Web/guide/index.html) · [平台区别](Web/guide/features.html) · [稳定版下载](https://github.com/WonGary/railway-atlas/releases/latest)
+
+地图问答默认逐段显示回答。GPT、Claude、DeepSeek 和豆包共用等待与整体超时设置，默认分别为 600 秒和 1800 秒。中转服务仅返回完整 JSON 时可关闭流式输出。失败后可用原问题与引用重新发送，服务商可能按新请求收费。
 
 网页、Android 和桌面便携版可以从顶部搜索车站。桌面按 ⌘K 或 Ctrl+K 搜索，用左右键切换面板。原生地图按站名实际宽度避让，离线地图会尝试在站点两侧排字。铁路护照保留核实区间与推算走向的区别，参考轨迹使用虚线。
 

@@ -1,11 +1,12 @@
 const VERSION = "1.1.0";
 if(typeof importScripts==="function")importScripts("station-directory/rail-offline/version.js");
-const SHELL = `railway-atlas-web-${VERSION}-30-${self.railOfflineEdition}-2`;
+const SHELL = `railway-atlas-web-${VERSION}-31-${self.railOfflineEdition}-1`;
 // Retain immutable track, station and timetable chunks. City projections are versioned below.
 const DETAILS = "railway-atlas-detail-0.7.0";
 const base = self.registration.scope;
 const address = path => new URL(path, base).href;
 const coreFiles = [
+  "assistant-stream.js",
   ...["index.html","viewer.css","viewer.js","README.md","pack.js","map-bridge.js","catalog.json","packs.json","coarse.json","pins.json","extras.json","version.js",...Array.from({length:16},(_,i)=>`shape-${String(i).padStart(2,"0")}.json`)].map(n=>"station-directory/rail-offline/"+n),
   "assistant-reader/markdown-it.min.js","assistant-reader/render.js","assistant-reader/reader.css",
   "index.html","guide/index.html","guide/features.html","guide/reader.css","guide/filter.js",

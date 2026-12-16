@@ -81,6 +81,10 @@ final class AssistantStore: ObservableObject {
     @Published var turns: [AssistantTurn] = [] { didSet { autosave() } }
     @Published var question = "" { didSet { if question != oldValue { scheduleDraftSave() } } }
     @Published var busy = false
+    @Published private(set) var generationStarted = Date()
+    @Published private(set) var receivedHeaders = false
+    @Published private(set) var partialAnswer = ""
+    private(set) var partialID:UUID?
     @Published var error: String?
     @Published private(set) var context = ""
     @Published private(set) var contextTitle = ""
@@ -91,7 +95,7 @@ final class AssistantStore: ObservableObject {
     @Published private(set) var historyWarnings: [String] = []
     @Published var height = 650.0
     let repository: AssistantConversationRepository
-    private let requestReply: ReplyRequest
+    private let requestReply: ReplyRequest?
     private var work: Task<Void, Never>?
     private var requestID = UUID()
     private var pendingTurnID: UUID?
@@ -104,11 +108,7 @@ final class AssistantStore: ObservableObject {
     init(repository: AssistantConversationRepository? = nil, notificationCenter: NotificationCenter = .default,
          requestReply: ReplyRequest? = nil) {
         self.repository = repository ?? AssistantConversationRepository(directory: AssistantConversationRepository.defaultDirectory())
-        self.requestReply = requestReply ?? { settings, turns in
-            let key = try AtlasKeychain.assistantKey(for: settings)
-            try Task.checkCancellation()
-            return try await AtlasAssistantClient.send(settings: settings, key: key, context: "", turns: turns)
-        }
+        self.requestReply = requestReply
         if !CommandLine.arguments.contains("--ui-smoke"),
            let data = UserDefaults.standard.data(forKey: "railway.gpt.settings"),
            let saved = try? JSONDecoder().decode(AssistantSettings.self, from: data) { settings = saved }
@@ -397,13 +397,24 @@ final class AssistantStore: ObservableObject {
         error = "已停止本次请求；问题、引用和历史已保留，可编辑后重新发送。"
         persistCurrent()
     }
-    func send() {
-        let rawQuestion = question
+    func send() {submit(nil)}
+    func retryLast() {
+        guard !busy,let last=turns.last,last.role=="user",
+              last.state == .failed || last.state == .cancelled else{return}
+        submit(last)
+    }
+    private func accept(_ piece:String, request:UUID) {
+        guard requestID==request,busy else{return}
+        if !receivedHeaders {receivedHeaders=true}
+        if !piece.isEmpty {partialAnswer+=piece}
+    }
+    private func submit(_ retry:AssistantTurn?) {
+        let rawQuestion = retry?.text ?? question
         let question = rawQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canSend else { return }
-        let mode = contextMode
-        var reference = sendingReference
-        if mode == .summary, let compact = reference {
+        guard !busy, retry != nil || canSend else { return }
+        let mode = retry?.contextMode ?? contextMode
+        var reference = retry == nil ? sendingReference:retry?.reference
+        if retry==nil,mode == .summary, let compact = reference {
             // A compact attachment is its own material version; never alias its full snapshot UUID.
             reference = turns.reversed().compactMap(\.reference).first {
                 $0.matches(title: compact.title, scope: compact.scope, featureIDs: compact.featureIDs, text: compact.text)
@@ -433,14 +444,24 @@ final class AssistantStore: ObservableObject {
         let pending = turns
         let id = UUID()
         requestID = id; pendingTurnID = userID
+        generationStarted=Date();receivedHeaders=false;partialAnswer="";partialID=userID
         busy = true; error = nil
         work = Task {
             defer { if requestID == id { busy = false; work = nil; pendingTurnID = nil } }
             do {
                 try Task.checkCancellation()
                 guard requestID == id else { return }
-                let reply = try await requestReply(settings, pending)
+                let reply:AssistantReply
+                if let requestReply {reply=try await requestReply(settings,pending)}
+                else {
+                    let key=try AtlasKeychain.assistantKey(for:settings)
+                    try Task.checkCancellation()
+                    reply=try await AtlasAssistantClient.send(settings:settings,key:key,context:"",turns:pending) { [weak self] piece in
+                        await self?.accept(piece,request:id)
+                    }
+                }
                 guard !Task.isCancelled, requestID == id else { return }
+                partialAnswer="";partialID=nil
                 restoring = true
                 if let index = turns.firstIndex(where: { $0.id == userID }) { turns[index].state = .complete }
                 turns.append(AssistantTurn(role: "assistant", text: reply.text, citations: reply.citations,

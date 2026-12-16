@@ -139,8 +139,12 @@ enum AssistantSubmissionValidation {
             try await awaitIdle()
             try check(assistant.question == nextDraft && assistant.turns.last?.state == .failed && assistant.error != nil,
                       "failed request retains question and reference")
-            assistant.send()
+            let savedReference=assistant.turns.last?.reference
+            assistant.setContextMode(.none)
+            assistant.retryLast()
             try await awaitPending()
+            try check(fixture.calls.last?.last?.reference==savedReference && savedReference != nil,
+                      "one-click retry sends the failed turn's original material after a scope change")
             try check(assistant.turns.last?.id == retryID && assistant.turns.last?.state == .pending,
                       "retry reuses the failed question without duplicating history")
             try await settle()
@@ -153,6 +157,7 @@ enum AssistantSubmissionValidation {
                       "Stop retains the draft; a late reply cannot change cancelled history")
 
             editor.unmarkText()
+            assistant.setContextMode(.full)
             assistant.send()
             try await awaitPending()
             fixture.finish(.success(try ReplyFixture.reply()))
