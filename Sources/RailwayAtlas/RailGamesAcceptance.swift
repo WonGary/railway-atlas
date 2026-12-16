@@ -173,10 +173,10 @@ enum RailGamesAcceptance {
         windows.contains { $0.isKeyWindow && $0.rootViewController?.presentedViewController == nil }
     }
     private static func openShortcut(_ game: ExperienceTab) async throws {
-        let _: Bool = try await wait(game.title) {
+        let _: Bool = try await wait(game.title + "快捷按钮") {
             for root in roots {
                 if let button = descendants(root).compactMap({ $0 as? UIButton }).first(where: {
-                    $0.accessibilityIdentifier == "rail-game-entry-" + game.rawValue && $0.window != nil && !$0.isHidden && $0.isEnabled
+                    ($0.accessibilityIdentifier == "rail-game-entry-" + game.rawValue || $0.currentTitle == game.title) && $0.window != nil && !$0.isHidden && $0.isEnabled
                 }) {
                     button.sendActions(for: .touchUpInside)
                     return true
