@@ -311,6 +311,11 @@ struct MapScreen: View {
             if !drawnStatus.isEmpty {
                 statusCard(height: drawnStatus.height, viewport: geometry.size)
                     .frame(width: drawnStatus.width, height: drawnStatus.height)
+                    #if os(macOS)
+                    .atlasPanelDecoration(Color(nsColor:.windowBackgroundColor).opacity(0.88),
+                        in: RoundedRectangle(cornerRadius:15 * uiScale,style:.continuous),
+                        border:Color.primary.opacity(0.12))
+                    #endif
                     .atlasMapControl(.status, radius: 15 * uiScale)
                     #if os(macOS)
                     .modifier(PanelLayoutProbe(id: "line-status-card"))
