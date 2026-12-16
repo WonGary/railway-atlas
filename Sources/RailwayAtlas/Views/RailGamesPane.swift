@@ -73,14 +73,23 @@ struct RailGameShortcuts: View {
     @Environment(\.atlasUIScale) private var scale
     @ScaledMetric(relativeTo: .caption) private var captionSize: CGFloat = 13
 
-    var body: some View {
-        let size = max(11, captionSize * scale)
-        let column = GridItem(.adaptive(minimum: max(56, size * 4 + 12)), spacing: 5)
-        LazyVGrid(columns: [column], spacing: 0) {
-            ForEach(ExperienceTab.games) { game in
+    private func row(_ games:[ExperienceTab],size:CGFloat) -> some View {
+        HStack(spacing:5) {
+            ForEach(games) { game in
                 RailShortcutButton(game:game,size:size) {open(game)}
-                    .frame(maxWidth:.infinity).frame(height:max(44,size+16))
+                    .frame(minWidth:max(56,size*4+12),maxWidth:.infinity)
+                    .frame(height:max(44,size+16))
                     .background {Capsule().fill(.secondary.opacity(0.13)).padding(.vertical,6)}
+            }
+        }
+    }
+    var body: some View {
+        let size = max(11,captionSize*scale)
+        ViewThatFits(in:.horizontal) {
+            row(ExperienceTab.games,size:size)
+            VStack(spacing:0) {
+                row([.blind,.detective],size:size)
+                row([.puzzle,.daily],size:size)
             }
         }
     }
