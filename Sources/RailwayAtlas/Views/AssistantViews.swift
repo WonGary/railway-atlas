@@ -355,11 +355,6 @@ struct StationProportionPreview: View {
     }
 }
 
-private struct AssistantControlsHeight: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
-}
-
 struct AtlasAssistantView: View {
     var embedded = false
     private var uiScale: Double { map.uiScale }
@@ -373,7 +368,10 @@ struct AtlasAssistantView: View {
     @State private var previewExpanded = false
     @State private var historyPresented = false
     @State private var settingsPresented = false
-    @State private var controlsHeight: CGFloat = 200
+    #if os(macOS)
+    @State private var readingOnly = false
+    @State private var mapOptions = false
+    #endif
     #if os(iOS)
     @State private var optionsPresented = false
     @State private var focusedReply: AssistantTurn?
@@ -384,7 +382,11 @@ struct AtlasAssistantView: View {
             if embedded {
                 content
             } else {
+                #if os(macOS)
+                content.frame(minWidth: 400, maxWidth: .infinity, minHeight: 320, maxHeight: .infinity)
+                #else
                 content.modifier(AtlasSheetLayout(scale: map.uiScale, width: 650, height: assistant.height))
+                #endif
             }
         }
         .onAppear { if assistant.context.isEmpty { assistant.prepare(map: map) } }
@@ -467,84 +469,86 @@ struct AtlasAssistantView: View {
             }.presentationDetents([.medium, .large])
         }
         #else
-        GeometryReader { geometry in
-          VStack(alignment: .leading, spacing: (embedded ? 8 : 12) * uiScale) {
-            ScrollView {
-                controls
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .background(GeometryReader { proxy in
-                        Color.clear.preference(key: AssistantControlsHeight.self, value: proxy.size.height)
-                    })
-            }
-            .frame(height: min(controlsHeight, max(60, geometry.size.height * (embedded ? 0.28 : 0.35))))
-            .onPreferenceChange(AssistantControlsHeight.self) {
-                if $0 > 0 && controlsHeight != $0 { controlsHeight = $0 }
-            }
-            conversation
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if let error = assistant.error {
-                ScrollView { Text(error).atlasFont(.caption).foregroundStyle(.orange).textSelection(.enabled) }
-                    .frame(maxHeight: 92 * uiScale)
-            }
-            if let error = assistant.persistenceError {
-                VStack(alignment: .leading, spacing: 2) {
-                    ScrollView { Text(error).atlasFont(.caption2).foregroundStyle(.orange).textSelection(.enabled) }
-                        .frame(maxHeight: 36 * uiScale)
-                    Button("重试保存") { assistant.persistCurrent() }.atlasFont(.caption)
-                }
-            }
-            VStack(alignment: .leading, spacing: 6 * uiScale) {
-                HStack {
-                    Text("附带地图信息").atlasFont(.caption).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                    if assistant.contextMode != .none {
-                        Text("\(assistant.sendingContext.count) 字符").atlasFont(.caption2).foregroundStyle(.secondary)
+        VStack(spacing: 8) {
+            HStack(spacing: embedded ? 4 : 8) {
+                if !readingOnly {
+                    modelMenu.frame(minWidth: 0, maxWidth: embedded ? .infinity : 260).clipped()
+                    Button { mapOptions.toggle() } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName:assistant.settings.webToolsEnabled ? "globe" : "map")
+                            if !embedded {
+                                Text(assistant.contextMode == .none ? "不附地图" : assistant.contextTitle+" · "+assistant.contextMode.title)
+                                    .lineLimit(1).truncationMode(.middle)
+                            }
+                        }
                     }
-                }
-                contextModePicker
-                if assistant.contextMode == .none {
-                    Text("不附地图材料，仍保留聊天正文").atlasFont(.caption2).foregroundStyle(.secondary)
-                }
-                // Keep the active field editor alive while a reply is pending.
-                // Disabling it during a SwiftUI update aborts Chinese IME editing
-                // and can re-enter AttributeGraph layout on macOS 26.
-                TextField("输入问题", text: $assistant.question, axis: .vertical)
-                    .atlasFont(.body)
-                    .lineLimit(embedded ? 4 : 6, reservesSpace: true)
-                    .textFieldStyle(.plain)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(8 * uiScale)
-                    .frame(minHeight: (embedded ? 76 : 108) * uiScale, alignment: .topLeading)
-                    .atlasPanelDecoration(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8 * uiScale),
-                                          border: .secondary.opacity(0.3))
-                    .accessibilityIdentifier("gpt-question")
-                    .help("回答期间可以继续编辑下一条草稿；完成后再发送。")
-                HStack(spacing: 6 * uiScale) {
+                    .accessibilityIdentifier("assistant-map-options")
+                    .accessibilityLabel("地图材料与联网选项")
+                    .help("询问范围、附带材料和联网选项")
+                    .popover(isPresented:$mapOptions,arrowEdge:.bottom) {
+                        VStack(alignment:.leading,spacing:12) {
+                            HStack {
+                                Text("地图材料与联网").font(.headline)
+                                Spacer()
+                                Button("完成"){mapOptions=false}
+                            }
+                            contextModePicker
+                            ScrollView {
+                                VStack(alignment:.leading,spacing:10){mapAndNetworkOptions}
+                                    .frame(maxWidth:.infinity,alignment:.leading)
+                            }.frame(height:previewExpanded ? 360 : 230)
+                        }.padding(16).frame(width:360)
+                    }
+                    Spacer(minLength:0)
                     conversationMenu
-                    Spacer(minLength: 0)
-                    if assistant.busy {
-                        ProgressView().atlasControlSize(.small)
-                        Button("停止") { assistant.cancel() }
-                            .accessibilityIdentifier("gpt-stop")
-                    } else {
-                        Button("发送") { assistant.send() }.buttonStyle(.borderedProminent)
-                            .disabled(!assistant.canSend)
-                            .accessibilityIdentifier("gpt-send")
+                    if !embedded {
+                        Button {settingsPresented=true} label:{Image(systemName:"gearshape")}
+                            .help("问答设置").accessibilityLabel("问答设置")
+                        AssistantPlacementMenu()
                     }
+                } else {
+                    Text(assistant.current.title).font(.headline).lineLimit(1)
+                    Spacer()
                 }
-            }.fixedSize(horizontal: false, vertical: true).layoutPriority(2)
-            #if os(macOS)
-            if !embedded {
+                Button {readingOnly.toggle()} label:{
+                    Image(systemName:readingOnly ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right")
+                }.help(readingOnly ? "返回输入":"专注阅读")
+                 .accessibilityLabel(readingOnly ? "返回输入":"专注阅读")
+                 .accessibilityIdentifier("assistant-reading-mode")
+                 .keyboardShortcut("r",modifiers:[.command,.shift])
+            }.controlSize(embedded ? .small:.regular).fixedSize(horizontal:false,vertical:true)
+            Divider()
+            conversation.frame(maxWidth:.infinity,maxHeight:.infinity)
+            if let error=assistant.error ?? assistant.persistenceError {
                 HStack {
-                    Text("面板高度").atlasFont(.caption2)
-                    Slider(value: $assistant.height, in: 480...820, step: 20)
+                    ScrollView {Text(error).font(.caption).foregroundStyle(.orange).textSelection(.enabled)}
+                        .frame(maxHeight:48)
+                    if assistant.persistenceError != nil {Button("重试保存"){assistant.persistCurrent()}}
                 }
             }
-            #endif
-          }
+            if !readingOnly {
+                HStack(alignment:.bottom,spacing:8) {
+                    TextField("输入问题",text:$assistant.question,axis:.vertical)
+                        .atlasFont(.body).lineLimit(1...5).textFieldStyle(.plain)
+                        .padding(10).frame(maxWidth:.infinity,minHeight:38,alignment:.leading)
+                        .atlasPanelDecoration(.quaternary.opacity(0.25),in:RoundedRectangle(cornerRadius:11),
+                                              border:.secondary.opacity(0.24))
+                        .accessibilityIdentifier("gpt-question")
+                        .help("可输入多行，按 ⌘ 回车发送")
+                    if assistant.busy {
+                        Button("停止"){assistant.cancel()}.accessibilityIdentifier("gpt-stop")
+                    } else {
+                        Button("发送"){assistant.send()}.buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.return,modifiers:.command)
+                            .disabled(!assistant.canSend).accessibilityIdentifier("gpt-send")
+                    }
+                }.fixedSize(horizontal:false,vertical:true).layoutPriority(2)
+            } else if assistant.busy {
+                Button("停止生成"){assistant.cancel()}.accessibilityIdentifier("gpt-stop")
+            }
         }
-        .atlasPadding(embedded ? 14 : 20)
+        .padding(.horizontal,embedded ? 10:16).padding(.vertical,10)
+        .tint(.railwayAccent)
         #endif
     }
 
@@ -566,6 +570,12 @@ struct AtlasAssistantView: View {
                 Button("全屏读最近回答", systemImage: "arrow.up.left.and.arrow.down.right") { writing = false; focusedReply = last }
             }
             #endif
+            #if os(macOS)
+            if embedded {
+                Button("问答设置", systemImage:"gearshape"){settingsPresented=true}
+                AssistantPlacementMenu()
+            }
+            #endif
             Button("对话历史", systemImage: "clock.arrow.circlepath") {
                 assistant.flushPendingDraft()
                 historyPresented = true
@@ -580,33 +590,6 @@ struct AtlasAssistantView: View {
                 .frame(width: 44, height: 44)
                 #endif
         }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("会话操作").accessibilityIdentifier("gpt-conversation-menu")
-    }
-
-    private var controls: some View {
-        VStack(alignment: .leading, spacing: 12 * uiScale) {
-            HStack {
-                Label("地图问答", systemImage: "sparkles")
-                    .atlasFont(embedded ? .headline : .title2.bold()).lineLimit(1)
-                Spacer(minLength: 0)
-                Button { settingsPresented = true } label: {
-                    Image(systemName: "gearshape")
-                }.help("问答设置").accessibilityLabel("问答设置")
-                #if os(macOS)
-                AssistantPlacementMenu()
-                #endif
-                if !embedded { Button("关闭") { dismiss() } }
-            }
-            Text(assistant.current.title).atlasFont(.caption).foregroundStyle(.secondary).lineLimit(1)
-                .help("对话自动保存在本机；新引用不会替换之前提问的材料")
-            HStack(spacing: 8 * uiScale) {
-                Label("模型", systemImage: "cpu")
-                    .atlasFont(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                modelMenu
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            mapAndNetworkOptions
-        }
     }
 
     private var modelMenu: some View {

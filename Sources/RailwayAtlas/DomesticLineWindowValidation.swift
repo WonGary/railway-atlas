@@ -10,7 +10,7 @@ import WebKit
 @MainActor enum DomesticLineWindowValidation {
     static func checkSectionCard(_ store: RailwayMapStore, window: NSWindow, directory: URL) async throws {
         let lines = try InspectionDirectory.bundled.get().byTitle
-        let samples = [("临哈线临额段",20,17),("前抚线",6,5),("嘉镜线",5,3),("延庆线",2,1),("水红线",19,16),("韶山线",2,1)]
+        let samples = [("临哈线临额段",20,17),("沪昆线",129,128),("南唐联络线",2,1),("前抚线",6,5),("嘉镜线",5,3),("延庆线",2,1),("水红线",19,16),("韶山线",2,1)]
         var rows: [[String:Any]] = []
         let receipt = directory.appendingPathComponent("section-card.json")
         func save(_ stage: String) throws {
@@ -32,6 +32,19 @@ import WebKit
             let before = "\(count)/\(stations - 1) 个区间"
             try await wait { store.lineFocus?.overviewStatus?.contains(before) == true }
             let paths = store.lineFocus?.paths ?? [], camera = store.cameraRevision
+            if title=="沪昆线" || title=="南唐联络线" {
+                guard !paths.isEmpty,store.lineFocus?.overviewStatus?.hasPrefix("全线已补全")==true else {
+                    throw DataError.invalid("线路仍有接续缺口")
+                }
+                if title=="沪昆线" {
+                    guard store.stationBoardPins.contains(where:{$0.name=="新桥" && RailTrackJourney.metres($0.coordinate,Coordinate(31.061403,121.319146))<20}) else {
+                        throw DataError.invalid("新桥站位未落在沪昆正线上")
+                    }
+                }
+                rows.append(["line":title,"before":before,"paths":paths.count,"complete":true])
+                try save("已核对\(title)")
+                continue
+            }
             let pins = store.stationBoardPins.map(\.id)
             try save("正在点击\(title)")
             let start = ContinuousClock.now

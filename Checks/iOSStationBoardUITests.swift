@@ -305,7 +305,7 @@ final class StationBoardUITests: XCTestCase {
                 let lines = app.buttons["station-board-lines"]
                 let line = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "station-board-line-")).firstMatch
                 tap(lines, in: app)
-                XCTAssertTrue(line.waitForExistence(timeout: 10))
+                XCTAssertTrue(line.waitForExistence(timeout: 10), app.debugDescription)
                 tap(lines, in: app)
                 XCTAssertFalse(line.exists)
             }

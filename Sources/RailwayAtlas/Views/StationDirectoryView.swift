@@ -433,12 +433,13 @@ struct StationTravelDirectory: View {
                         DatePicker("本站日期", selection: $date, displayedComponents: .date)
                             .environment(\.timeZone, Self.zone)
                             .accessibilityIdentifier("station-board-date")
-                        DisclosureGroup("途经线路", isExpanded: $showsLines) {
-                            if showsLines { StationTravelLines(name: name, showLine: showLine) }
-                        }.accessibilityIdentifier("station-board-lines")
-                        DisclosureGroup("本站车次", isExpanded: $showsTrains) {
-                            if showsTrains { trainList }
-                        }.accessibilityIdentifier("station-board-trains")
+                        sectionButton("途经线路", icon:"point.3.connected.trianglepath.dotted", expanded:$showsLines)
+                            .accessibilityIdentifier("station-board-lines")
+                        if showsLines { StationTravelLines(name:name,showLine:showLine) }
+                        Divider()
+                        sectionButton("本站车次", icon:"clock", expanded:$showsTrains)
+                            .accessibilityIdentifier("station-board-trains")
+                        if showsTrains { trainList }
                         Button("查看原站线路和车次") { original = true }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -452,6 +453,16 @@ struct StationTravelDirectory: View {
                 reference = train; search = ""; showsTrains = true; original = false
             })
         }
+    }
+
+    private func sectionButton(_ title:String,icon:String,expanded:Binding<Bool>) -> some View {
+        Button { expanded.wrappedValue.toggle() } label: {
+            HStack {
+                Label(title,systemImage:icon).font(.headline)
+                Spacer()
+                Image(systemName:expanded.wrappedValue ? "chevron.up":"chevron.down").font(.caption)
+            }.frame(minHeight:44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityValue(expanded.wrappedValue ? "已展开":"已收起")
     }
 
     private var trainList: some View {

@@ -251,6 +251,10 @@ enum AssistantPersonalizationValidation {
                 try check(assistant.settings.selectedModel == model.name && assistant.settings.provider == model.provider,
                           "model selection routes \(model.name) to \(model.provider.title)")
             }
+            guard let claude=assistant.settings.models.first(where:{$0.provider == .claude && $0.name=="claude-fable-5-1"}) else{
+                throw DataError.invalid("缺少 Claude 切换测试模型")
+            }
+            assistant.selectModel(claude)
             assistant.busy = true
             assistant.selectModel(AssistantModel.defaults[0])
             try check(assistant.settings.selectedModel == "claude-fable-5-1", "in-flight model selection is ignored")
@@ -277,8 +281,9 @@ enum AssistantPersonalizationValidation {
                     _ = try RetinaUIValidation.capture(view, name: "assistant-" + position.rawValue, directory: directory)
                     if position == .sidebar {
                         let narrow = try await present(AtlasInspectorView(), size: CGSize(width: 200, height: 760))
+                        _ = try RetinaUIValidation.capture(narrow, name: "narrow-measurement", directory: directory)
                         try check(textViews(narrow).contains { $0.bounds.width > 0 && $0.bounds.width <= 200 },
-                                  "200pt sidebar keeps the native answer document within available width")
+                                  "200pt sidebar keeps the native answer document within available width \(textViews(narrow).map{$0.bounds.width})")
                         _ = try RetinaUIValidation.capture(narrow, name: "assistant-sidebar-200", directory: directory)
                         func segments(_ view: NSView) -> [NSSegmentedControl] {
                             (view as? NSSegmentedControl).map { [$0] } ?? view.subviews.flatMap(segments)
@@ -303,6 +308,8 @@ enum AssistantPersonalizationValidation {
                     try check(map.inspectorPane == .feature, "independent window restores feature inspector")
                     let view = try await present(AtlasAssistantView(), size: CGSize(width: 720, height: 820))
                     _ = try RetinaUIValidation.capture(view, name: "assistant-window", directory: directory)
+                    let wide = try await present(AtlasAssistantView(), size: CGSize(width: 1040, height: 800))
+                    _ = try RetinaUIValidation.capture(wide, name: "assistant-wide", directory: directory)
                 }
             }
             let settings = try await present(AtlasSettingsView(initialPage: .gpt), size: CGSize(width: 680, height: 820))
