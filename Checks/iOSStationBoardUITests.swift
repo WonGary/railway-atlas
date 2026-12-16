@@ -295,7 +295,7 @@ final class StationBoardUITests: XCTestCase {
             XCTAssertLessThan(ask.frame.minY, entry.frame.minY)
             if train == "D174" {
                 tap(ask, in: app, scrolling: inspector)
-                XCTAssertTrue(app.buttons["gpt-send"].waitForExistence(timeout: 10))
+                XCTAssertTrue(app.buttons["gpt-send"].waitForExistence(timeout: 10), app.debugDescription)
                 tap(app.buttons["关闭"], in: app)
             }
             tap(entry, in: app, scrolling: inspector)

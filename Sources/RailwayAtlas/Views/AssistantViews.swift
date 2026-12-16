@@ -405,6 +405,9 @@ struct AtlasAssistantView: View {
             }
         }
         #endif
+        #if os(iOS)
+        .accessibilityElement(children: .contain)
+        #endif
         .accessibilityIdentifier("gpt-map-inspector")
     }
 
