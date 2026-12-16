@@ -30,42 +30,50 @@ const MapHit = (() => {
     const focused = !!LineFocus.active && !history;
     const radius = trackRadius(zoom, touch), padding = dotPadding(zoom, touch);
     let winner;
-    function offer(rank, distance, open) {
-      if (!winner || rank < winner.rank || (rank === winner.rank && distance < winner.distance)) {
-        winner = {rank, distance, open};
-      }
+    const facilities = new Map();
+    const better = (a,b) => !b || a.rank < b.rank || (a.rank === b.rank && a.distance < b.distance);
+    function offer(rank, distance, open, facility) {
+      const candidate={rank,distance,open,facility};
+      if (facility && better(candidate,facilities.get(facility.id))) facilities.set(facility.id,candidate);
+      if (better(candidate,winner)) winner=candidate;
     }
     if (!history) StationLabels.pickLabel(containerPoint, focused && !detail, offer);
     for (const entry of layers) {
       const {layer, open} = entry;
       if (history !== !!entry.history) continue;
-      const choose = () => open({latlng: layer.getLatLng?.() || latlng, containerPoint});
+      const choose = choices => open({latlng: layer.getLatLng?.() || latlng, containerPoint,choices});
+      const hit = (rank, distance) => offer(rank,distance,choose,entry.facility);
       if (layer instanceof L.CircleMarker) {
-        const symbol = layer.getRadius();
+        const symbol = entry.focused ? Math.max(layer.getRadius(), layer.options.atlasHitRadius || 0) : layer.getRadius();
         const label = StationLabels.hasSteadyLabel(layer);
         if (!detail && ((focused && !entry.focused) || !(label || ((entry.important || entry.focused) && symbol >= 3)))) continue;
         const distance = point.distanceTo(layer._point);
-        if (distance <= symbol + padding) offer(entry.focused ? 0 : 1, distance, choose);
+        if (distance <= symbol + padding) hit(entry.focused ? 0 : 1, distance);
       } else if (detail && layer instanceof L.Marker) {
         const rect = layer.getElement()?.getBoundingClientRect();
         if (!rect) continue;
         const anchor = map.getContainer().getBoundingClientRect();
         const x = anchor.left + containerPoint.x, y = anchor.top + containerPoint.y;
-        if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) offer(0, 0, choose);
+        if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) hit(0, 0);
       } else if (detail && layer._parts?.length) {
         const bounds = layer._pxBounds;
         if (!bounds || point.x < bounds.min.x-radius || point.x > bounds.max.x+radius ||
             point.y < bounds.min.y-radius || point.y > bounds.max.y+radius) continue;
         if (layer instanceof L.Polygon) {
-          if (insideRings(point, layer._parts)) offer(4, bounds.getSize().x*bounds.getSize().y, choose);
+          if (insideRings(point, layer._parts)) hit(4, bounds.getSize().x*bounds.getSize().y);
+          else if (entry.facility) {
+            const edge=layer.closestLayerPoint(point);
+            if (edge && edge.distance<=radius) hit(4,bounds.getSize().x*bounds.getSize().y+edge.distance);
+          }
         } else {
           const nearest = layer.closestLayerPoint(point);
-          if (nearest && nearest.distance <= radius) offer(3, nearest.distance, choose);
+          if (nearest && nearest.distance <= radius) hit(3, nearest.distance);
         }
       }
     }
     if (!history) for (const provide of providers) provide({latlng, zoom, detail, focused, radius, padding, offer});
-    if (winner) winner.open();
+    if (winner?.facility) winner.open([...facilities.values()].sort((a,b)=>a.rank-b.rank||a.distance-b.distance).map(c=>c.facility));
+    else if (winner) winner.open();
     else if (!history) LineFocus.clear();
   }
 

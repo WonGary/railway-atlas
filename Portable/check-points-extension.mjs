@@ -36,6 +36,9 @@ const app=await read('Web/app.js'),start=app.indexOf('function parseCSV('),end=a
 assert(start>0&&end>start);
 const saved=vm.createContext({state:{journeys:[]},JourneyKeepsakes:{idFor:r=>[r.date,r.train,r.from,r.to,r.departure].join('|')},
   STORAGE:{passport:'test'},confirm:()=>true,TextDecoder,Uint8Array,writeStored:()=>true,renderPassport:()=>{},showToast:()=>{}});
+vm.runInContext(await read('Web/library.js'),saved);
+Object.assign(saved,{Blob,TextEncoder,localStorage:{getItem:()=>JSON.stringify(saved.state.journeys)}});
+vm.runInContext(app.slice(app.indexOf("function storedPassportForEdit("),app.indexOf("function openPassportFare(")),saved);
 vm.runInContext(app.slice(start,end)+';this.parse=parseCSV;this.ingest=importPassportFile;',saved);
 const rows=saved.parse(text);assert.equal(rows.length,3);assert.equal(rows[0]['席位编码'],'017a');
 assert.equal(rows[1]['席位编码'],'0031');assert.equal(rows[1]['票价（元）'],'86.5');assert.equal(rows[2]['座位号'],'');

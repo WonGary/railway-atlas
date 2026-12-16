@@ -7,7 +7,12 @@ const JourneyKeepsakes = (() => {
   let miniMap, routeLayer, footprintVersion = 0, shareVersion = 0, sharedLink = "", openVersion = 0;
   // 最近一次核对出的区间，供“在地图上看”画到主地图上。
   let drawnRoutes = [], drawnKind = "travelled", mainFootprint;
-  const idFor = item => JSON.stringify([item.train, item.date, item.from, item.to, item.departure || ""]);
+  function idFor(item) {
+    const key=[item.train,item.date,item.from,item.to,item.departure||""],t=item.timetable;
+    if(t?.selectedSection&&Array.isArray(t.stops)&&RailLibrary.callRanges(t.stops.map(s=>s.station??s.name),item.from,item.to).length>1)
+      key.push(t.selectedSection);
+    return JSON.stringify(key);
+  }
 
   function recordedSection(route) {
     const first = route?.stops?.[0], last = route?.stops?.at(-1);
@@ -259,6 +264,7 @@ const JourneyKeepsakes = (() => {
     $("rideShareResult").hidden = true;
     $("printRideQR").checked = false;
     $("rideShareLink").removeAttribute("href");
+    if ($("rideSharePreview")) $("rideSharePreview").textContent = "";
     $("cardExportStatus").textContent = "";
   }
   const qrMatrices = new WeakMap(), printedCodes = new WeakMap();
@@ -300,6 +306,18 @@ const JourneyKeepsakes = (() => {
     return `q\n${mark.width*w} 0 0 ${mark.height*h} ${x+mark.x*w} ${y+(1-mark.top-mark.height)*h} cm\n`
       + `BI /W ${side} /H ${side} /BPC 1 /CS /G /I false /F /AHx ID\n${hex}>\nEI\nQ\n`;
   }
+  async function verifiedRideURL(route) {
+    const entry = recordedSection(route);
+    if (!route?.geometryAvailable || !entry) throw Error("请先匹配实际乘车区间。");
+    const verified = await RailPaths.find({train:entry.train,date:entry.date,from:entry.from,to:entry.to,
+      departure:entry.departure,trip:route.trip,boarding:true});
+    const pub = recordedSection(verified);
+    if (!pub || !verified.indexed || !verified.publicTrain || !verified.trip || !verified.geometryAvailable ||
+        verified.stops.length !== route.stops.length || !verified.stops.every((s,i) =>
+          s.name === route.stops[i].name && s.arrival === route.stops[i].arrival && s.departure === route.stops[i].departure))
+      throw Error("这个区间与公开排图不符，不能生成公开链接。");
+    return rideURL({...pub,train:verified.publicTrain},verified.trip);
+  }
   async function share() {
     resetShare();
     const serial = shareVersion, route = cardRoute;
@@ -307,15 +325,20 @@ const JourneyKeepsakes = (() => {
     const entry = recordedSection(route);
     if (!entry) return;
     try {
-      const url = rideURL(entry,route.trip), verified = await RailPaths.find(readRide(new URL(url).hash));
+      const url = await verifiedRideURL(route);
       if (serial !== shareVersion) return;
-      if (!verified.geometryAvailable || verified.stops.length !== route.stops.length ||
-          !verified.stops.every((s,i) => s.name === route.stops[i].name && s.arrival === route.stops[i].arrival && s.departure === route.stops[i].departure))
-        throw Error("公开时刻库与这个区间不符，可导出明信片图片。");
-      sharedLink = rideURL(entry, verified.trip);
-      drawQR(sharedLink, $("rideShareQR"));
+      sharedLink = url;
       $("rideShareLink").href = sharedLink;
       $("rideShareResult").hidden = false;
+      const publicRide = readRide(new URL(url).hash);
+      if ($("rideSharePreview")) $("rideSharePreview").textContent = `${publicRide.date} · ${publicRide.train} · ${publicRide.from} ${publicRide.departure} → ${publicRide.to}`;
+      try {
+        drawQR(sharedLink, $("rideShareQR"));
+        $("rideShareQR").hidden = $("saveRideShare").disabled = $("printRideQR").disabled = false;
+      } catch {
+        $("rideShareQR").hidden = $("saveRideShare").disabled = $("printRideQR").disabled = true;
+        $("cardExportStatus").textContent = "二维码没有生成，仍可分享或复制公开链接。";
+      }
     } catch (err) { if (serial === shareVersion) $("cardExportStatus").textContent = err.message; }
   }
   async function openSharedRide() {
@@ -333,11 +356,17 @@ const JourneyKeepsakes = (() => {
       const query = readRide(location.hash);
       if (!query) return;
       const section = await RailPaths.find(query);
-      const full = await RailPaths.find({train:section.train,date:section.serviceDate,trip:section.trip});
+      if (!section.indexed || !section.publicTrain) throw Error("没有可核对的公开班次。");
+      const full = await RailPaths.find({train:section.publicTrain,date:section.serviceDate,trip:section.trip});
       if (openVersion !== id || journeyRequest !== request) return;
       const from = full.stops.findIndex(s => s.name === query.from && s.departure === section.stops[0].departure);
       const to = from + section.stops.length - 1;
       if (from < 0 || full.stops[to]?.name !== query.to) throw Error("分享区间与排图不符。");
+      const checked = recordedSection(section);
+      if (checked) {
+        const canonical = new URL(rideURL({...checked,train:section.publicTrain},section.trip)).hash;
+        if (location.hash !== canonical) history.replaceState(history.state,"",canonical);
+      }
       displayTimetableJourney(full,{from,to});
       revealJourneyMapOnPhone();
     } catch (err) { if (openVersion === id && journeyRequest === request) showToast(err.message); }
@@ -473,8 +502,15 @@ const JourneyKeepsakes = (() => {
     $("createRideShare").onclick=share;
     $("exportCardFormat").onclick=exportFormat;
     $("copyRideShare").onclick=() => sharedLink && copyToClipboard(sharedLink,"已复制路线链接。");
+    if ($("systemRideShare")) $("systemRideShare").onclick=async() => {
+      const url = sharedLink;
+      if (!url) return;
+      if (!navigator.share) return copyToClipboard(url,"已复制公开链接，可以粘贴到社交平台。");
+      try { await navigator.share({title:"铁道漫游 · 公开车次区间",url}); }
+      catch (e) { if (e.name !== "AbortError") showToast("这个平台没有打开分享面板，请点「复制公开链接」。"); }
+    };
     $("saveRideShare").onclick=async() => { if (sharedLink) downloadFile("铁路区间分享码.png",await imageBlob($("rideShareQR"))); };
     window.addEventListener("hashchange",openSharedRide);
   }
-  return {setup,remember,refreshPassport,showOnMainMap,clearMainMap,resetShare,openSharedRide,idFor,rideURL,readRide,pdf,exportFormat,copyPlace,drawQR,printQR,publicLine,stationSequence,mergeRoutes,deepen,heatEnabled};
+  return {setup,remember,refreshPassport,showOnMainMap,clearMainMap,resetShare,openSharedRide,idFor,rideURL,readRide,verifiedRideURL,pdf,exportFormat,copyPlace,drawQR,printQR,publicLine,stationSequence,mergeRoutes,deepen,heatEnabled};
 })();

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>12306 积分助手 · 铁道漫游</title>
+<link rel="stylesheet" href="reader.css"><style>code{user-select:all}main{max-width:44rem;margin:auto}li{margin:.65rem 0}</style></head>
+<body><header class="mast"><span class="brand">铁道漫游</span><nav><a href="../index.html#points">返回铁路护照</a><a href="index.html">使用手册</a></nav></header>
+<main><p class="eyebrow">桌面浏览器扩展 · 1.4.1</p><h1>从 12306 积分记录导入行程</h1>
+<p>可导入日期、车次、发到站、席别和车厢号。<strong>座位号和铺位不能自动填写</strong>，可对照手机 12306 补填，也能留空。</p>
+<div class="actions"><a class="primary" href="https://github.com/WonGary/railway-atlas/releases/download/web-v0.9.0-r2/railway-passport-points-1.4.1.zip">下载扩展 ZIP</a><a href="https://cx.12306.cn/tlcx/memberApp.html" target="_blank" rel="noopener noreferrer">打开 12306 会员中心</a></div>
+<section><h2>1　解压并加载</h2>
+<p>解压到准备长期保留的文件夹。复制下方地址到对应浏览器的地址栏，打开开发者模式，选择「加载已解压的扩展程序」，选含 <code>manifest.json</code> 的目录。</p>
+<ul><li>Edge　<code>edge://extensions/</code></li><li>Chrome / Chromium　<code>chrome://extensions/</code></li><li>其他 Chromium 内核浏览器从菜单进入「扩展管理」。需要支持 Manifest V3 和加载本地扩展。</li></ul></section>
+<section><h2>2　收录并导出</h2><p>自行登录会员中心，打开「积分账户 → 积分查询」。在积分流水标签页点扩展图标，选「铁路护照 · 12306 积分明细」。勾选「随我展开时收录」，逐笔展开，核对本人乘车记录后点「导出护照导入文件」。</p>
+<p>若扩展提示「积分页」，确认当前标签页是 <code>cx.12306.cn/tlcx/jfinformation.html</code>。</p></section>
+<section><h2>3　导入铁路护照</h2><p>点下方按钮，再点「选择护照 CSV」。核对新增条数后确认。手机用户可把电脑导出的 CSV 发到自己的设备上再导入。</p>
+<div class="actions"><a class="primary" href="../index.html#points">返回护照导入 CSV</a></div></section>
+<p class="notice">独立工具，与 12306 无隶属关系。只收录你在官网展开的明细，不代登录。CSV 含私人行程，请妥善保管。</p>
+<p><a href="https://github.com/WonGary/railway-atlas/tree/main/BrowserExtensions/12306-points">扩展源码与票价规则</a></p></main></body></html>

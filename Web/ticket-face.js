@@ -131,7 +131,7 @@
     };
     // 原票读出的上、下票号原样使用：拆成站码、售票方式与窗口、结账月日和票号，按手填处理。
     applyPrintedImpl = async (number, serial) => {
-      const top = /^[A-Z]\d{6}$/.test(String(number || "").trim().toUpperCase()) ? String(number).trim().toUpperCase() : "";
+      const top = /^(?:[A-Z]\d{2})?[A-Z]\d{6}$/.test(String(number || "").trim().toUpperCase()) ? String(number).trim().toUpperCase() : "";
       const code = String(serial || "").toUpperCase().replace(/\s+/g, "");
       if (top) element("postcardTicketNo").value = top;
       if (!/^\d{14}[A-Z0-9]{7}$/.test(code)) { syncNumbers(); redraw(); return; }

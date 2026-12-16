@@ -3,6 +3,7 @@ const DatedCalendar = (() => {
   "use strict";
   const number=/^[A-Z]{0,3}[0-9]{1,6}$/, header=/^[a-zA-Z0-9]{12}$/, time=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
   const normalize=s=>s.normalize("NFKC").trim().toUpperCase();
+  const stationKey=s=>s.trim().replace(/([\p{Script=Han}])[\p{Zs}\t]+(?=[\p{Script=Han}])/gu,"$1");
   const dayMs=86400000, epoch=s=>Date.parse(s+"T00:00:00Z")/dayMs;
   const clock=s=>Number(s.slice(0,2))*60+Number(s.slice(3));
   const bytesHash=async b=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",b)),
@@ -131,7 +132,7 @@ const DatedCalendar = (() => {
         }
       }
     }
-    return (date,codes,from,to,departure)=>{
+    return (date,codes,from,to,departure,whole=false)=>{
       const results=new Map();
       for(const item of new Set(codes.flatMap(code=>byCode.get(code)||[]))){
         const schedule=item.schedule;
@@ -141,60 +142,92 @@ const DatedCalendar = (() => {
         }
         const calls=schedule.calls;
         if(!calls)continue;
-        const pairs=[];
-        for(let a=0;a<calls.length-1;a++)if(calls[a].n===from)
-          for(let b=a+1;b<calls.length;b++)if(calls[b].n===to)pairs.push([a,b]);
-        if(pairs.length!==1)continue;
-        const [a,b]=pairs[0], dep=calls[a].d;
-        if(dep==null||!Number.isFinite(epoch(date))||(departure&&(!time.test(departure)||clock(departure)!==dep%1440)))continue;
-        const offset=Math.floor(dep/1440), origin=new Date((epoch(date)-offset)*dayMs).toISOString().slice(0,10);
-        if(origin<base||origin>=end||active(item.rule,origin,base)!==true)continue;
+        const keys=calls.map(s=>stationKey(s.n));
+        const visits=name=>{
+          const key=stationKey(name), matches=calls.map((_,i)=>i).filter(i=>keys[i]===key);
+          const marked=matches.filter(i=>calls[i].n===name);
+          return key!==name&&marked.length?marked:matches;
+        };
+        const starts=whole?(from?visits(from):[0]):visits(from);
+        const ends=whole?[calls.length-1]:visits(to);
         const bulletin=meta.bulletins.find(b=>b.period===base&&item.codes.some(code=>Object.hasOwn(b.services,code)));
         if(bulletin){
           const rule=bulletin.services[item.codes.find(code=>Object.hasOwn(bulletin.services,code))];
-          if(!bulletin.weekdays.includes(new Date(epoch(origin)*dayMs).getUTCDay()||7)||
-             JSON.stringify(rule.stops)!==JSON.stringify(calls.map(c=>c.n))||rule.start!==calls[0].d||rule.end!==calls.at(-1).a)continue;
+          if(JSON.stringify(rule.stops.map(stationKey))!==JSON.stringify(keys)||rule.start!==calls[0].d||rule.end!==calls.at(-1).a)continue;
         }
-        const part=calls.slice(a,b+1).map((s,i)=>[s.n,i===0?null:s.a-offset*1440,i===b-a?null:s.d-offset*1440]);
-        const key=JSON.stringify([origin,part]), passed=results.get(key);
-        // A secondary number is usable for routing only if every matching record shares it.
-        const common=passed?passed.codes.filter(c=>item.codes.includes(c)):item.codes;
-        results.set(key,{origin,base,calls:part,codes:common});
+        const eligible=[];
+        for(const a of starts){
+          const dep=calls[a].d;
+          if(dep==null||!Number.isFinite(epoch(date))||(departure&&(!time.test(departure)||clock(departure)!==dep%1440)))continue;
+          const offset=Math.floor(dep/1440),origin=new Date((epoch(date)-offset)*dayMs).toISOString().slice(0,10);
+          if(origin<base||origin>=end||active(item.rule,origin,base)!==true)continue;
+          if(bulletin&&!bulletin.weekdays.includes(new Date(epoch(origin)*dayMs).getUTCDay()||7))continue;
+          for(const b of ends)if(b>a)eligible.push({a,b,origin,offset});
+        }
+        if(!whole&&eligible.length!==1)continue;
+        for(const choice of eligible){
+          const {a,b,origin,offset}=whole?{a:0,b:calls.length-1,origin:choice.origin,offset:0}:choice;
+          const part=calls.slice(a,b+1).map((s,i)=>[s.n,i===0?null:s.a-offset*1440,i===b-a?null:s.d-offset*1440]);
+          const key=JSON.stringify([origin,part.map(([n,a,d])=>[stationKey(n),a,d])]),passed=results.get(key);
+          const common=passed?passed.codes.filter(c=>item.codes.includes(c)):item.codes;
+          results.set(key,{origin,base,calls:passed?.calls||part,codes:common,explicit:!!(passed?.explicit||item.rule||bulletin)});
+        }
       }
       return [...results.values()];
     };
   }
-  function lookup(text,names,meta,base,day,train){
-    const selected=new Set(RailLibrary.trainNames(normalize(train))), results=new Map();
-    for(const block of text.trim().split(/\r?\n\r?\n/)){
-      const lines=block.split(/\r?\n/), matches=[];let i=0;
-      for(;i<lines.length;i++){
-        const r=lines[i].split(",");if(!header.test(r[0]))break;
-        if(aliases(r).some(n=>selected.has(n))&&active(r[2]||"",day,base)===true)matches.push(r);
-      }
-      if(!matches.length)continue;
-      const s=stops(lines.slice(i).map(l=>l.split(",")),names);if(!s)continue;
-      for(const row of matches){
-        const codes=aliases(row), bulletin=meta.bulletins.find(b=>b.period===base&&codes.some(n=>Object.hasOwn(b.services,n)));
-        if(bulletin){
-          const rule=bulletin.services[codes.find(n=>Object.hasOwn(bulletin.services,n))];
-          if(!bulletin.weekdays.includes(new Date(epoch(day)*dayMs).getUTCDay()||7)||
-             JSON.stringify(rule.stops)!==JSON.stringify(s.map(v=>v.n))||rule.start!==s[0].d||rule.end!==s.at(-1).a)continue;
-        }
-        const key=JSON.stringify(s), prev=results.get(key), explicit=!!(row[2]||bulletin);
-        if(!prev||(!prev.explicit&&explicit))results.set(key,{tn:codes.join("/"),s,explicit});
-      }
-    }
-    return [...results.values()];
+  const editions=new Map();
+  function edition(meta,i,progress){
+    const base=meta.boundaries[i], name="cr"+base.replaceAll("-","").slice(2)+".min.csv";
+    if(editions.has(base))return editions.get(base);
+    progress?.(`正在查 ${base} 调图（首次约 ${(meta.files[name].bytes/1048576).toFixed(1)} MiB）…`);
+    const pending=Promise.all([memo(meta,name),memo(meta,"station.min.csv")])
+      .then(([csv,names])=>indexEdition(csv,names,meta,base,meta.boundaries[i+1]))
+      .catch(error=>{if(editions.get(base)===pending)editions.delete(base);throw error;});
+    if(editions.size>=2)editions.delete(editions.keys().next().value);
+    editions.set(base,pending);
+    return pending;
   }
   async function read(date,train,progress){
     const meta=await settings(),i=meta.boundaries.findIndex((v,i)=>v<=date&&date<meta.boundaries[i+1]);
     if(i<0)return {covered:false,rows:[]};
-    const base=meta.boundaries[i],name="cr"+base.replaceAll("-","").slice(2)+".min.csv";
-    progress?.(`正在查 ${base} 调图（首次约 ${(meta.files[name].bytes/1048576).toFixed(1)} MiB）…`);
-    const [csv,stationText]=await Promise.all([memo(meta,name),memo(meta,"station.min.csv")]);
-    return {covered:true,base,rows:lookup(csv,stations(stationText),meta,base,date,train),
+    const base=meta.boundaries[i], name="cr"+base.replaceAll("-","").slice(2)+".min.csv";
+    const lookup=await edition(meta,i,progress);
+    const rows=lookup(date,RailLibrary.trainNames(normalize(train)),"","","",true)
+      .map(row=>({tn:row.codes.join("/")||train,s:row.calls.map(([n,a,d])=>({n,a,d})),explicit:row.explicit}));
+    return {covered:true,base,rows,
       source:`https://github.com/${meta.repository}/blob/${meta.commit}/js/${name}`};
+  }
+  async function readStationTrain(date,train,station,progress){
+    const meta=await settings(), bounds=meta.boundaries;
+    const key=stationKey(station), codes=RailLibrary.trainNames(normalize(train)), matches=[];
+    const stationDay=epoch(date);
+    const covered=date>=bounds[0] && date<bounds.at(-1);
+    let sameDayRuns=false;
+    // stops() accepts clocks up to 14 days after departure. Use the edition
+    // for the origin date, including the previous edition at a timetable change.
+    for(let i=bounds.length-2;i>=0;i--){
+      const last=Math.min(stationDay,epoch(bounds[i+1])-1);
+      const first=Math.max(stationDay-14,epoch(bounds[i]));
+      if(first>last)continue;
+      const lookup=await edition(meta,i,progress);
+      for(let day=last;day>=first;day--){
+        const origin=new Date(day*dayMs).toISOString().slice(0,10);
+        const runs=lookup(origin,codes,"","","",true);
+        if(day===stationDay && runs.length)sameDayRuns=true;
+        for(const run of runs){
+          const indices=[];
+          run.calls.forEach(([name,arrival,departure],index)=>{
+            if(stationKey(name)!==key)return;
+            const offset=stationDay-day;
+            if(Math.floor((arrival??departure)/1440)<=offset &&
+               offset<=Math.floor((departure??arrival)/1440))indices.push(index);
+          });
+          if(indices.length)matches.push({origin,calls:run.calls,indices,base:bounds[i]});
+        }
+      }
+    }
+    return {covered,sameDayRuns,matches};
   }
   async function readPassengerBatch(rides,progress){
     const meta=await settings(), results=rides.map(()=>({matches:[],failed:false}));
@@ -214,5 +247,5 @@ const DatedCalendar = (() => {
     }
     return results;
   }
-  return {read,active,indexEdition,readPassengerBatch};
+  return {read,active,stationKey,indexEdition,readPassengerBatch,readStationTrain};
 })();

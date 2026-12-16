@@ -1,5 +1,16 @@
 const StationMapBoard = (() => {
-  let coordinates, points, overlay;
+  let coordinates, points, overlay, indexedCorridor, entryLoad;
+  function loadEntries() {
+    if (!entryLoad) entryLoad=fetch("station-directory/line-entry-pins.json").then(async response=>{
+      if(!response.ok) throw Error(String(response.status));
+      const file=await response.json(), store=positions();
+      if(file.schema!==1 || file.edition!==globalThis.atlasRailDirectory.edition || !Array.isArray(file.rows)) return false;
+      for (const {n,p} of file.rows) if(typeof n==="string" && !store.has(n) && Array.isArray(p) && p.length===2 &&
+        p.every(Number.isFinite) && p[0]>0 && p[0]<65 && p[1]>65 && p[1]<145) store.set(n,p);
+      refresh();return true;
+    }).catch(()=>{entryLoad=null;return false;});
+    return entryLoad;
+  }
   function positions() {
     if (!coordinates) {
       coordinates=new Map();
@@ -9,10 +20,13 @@ const StationMapBoard = (() => {
         if (p && Math.abs(p[0])>1 && Math.abs(p[1])>1) coordinates.set(name,p);
       });
     }
-    for (const node of state.corridor?.nodes || []) {
-      if (node.vertex==null || coordinates.has(node.name)) continue;
-      const p=state.corridor.points[node.vertex];
-      if (p) coordinates.set(node.name,[p[1],p[0]]);
+    if (state.corridor && state.corridor!==indexedCorridor) {
+      for (const node of state.corridor.nodes || []) {
+        if (node.vertex==null || coordinates.has(node.name)) continue;
+        const p=state.corridor.points[node.vertex];
+        if (p) coordinates.set(node.name,[p[1],p[0]]);
+      }
+      indexedCorridor=state.corridor;
     }
     return coordinates;
   }
@@ -28,6 +42,7 @@ const StationMapBoard = (() => {
     points=L.layerGroup().addTo(map); overlay=L.layerGroup().addTo(map);
     map.on("moveend zoomend",refresh);
     refresh();
+    void loadEntries();
   }
   function refresh() {
     if (!points) return;
@@ -43,8 +58,16 @@ const StationMapBoard = (() => {
     if (previous) previous.replaceWith(root);
     else parent.prepend(root);
     StationPanel.mount(root,name,{library:RailLibrary.current,coordinate:n=>positions().get(n),
-      locate:(rows,title,names,fit)=>LineFocus.directory(title,rows,names,fit),
-      endLine:LineFocus.endDirectory,trainAction:openStationTrain});
+      locate:(rows,title,names,fit,date)=>LineFocus.directory(title,rows,names,fit,date),
+      endLine:LineFocus.endDirectory,trainAction:openStationTrain,
+      history:{read:DatedCalendar.readStationTrain,open(train,origin){
+        setWorkspaceView("experiences");setExperiencePage("passport");setWorkspaceOpen(true);
+        $("datedTimetable").open=true;
+        $("datedTimetableDay").value=origin;
+        $("datedTimetableNumber").value=train;
+        $("datedTimetableForm").requestSubmit();
+        $("datedTimetable").scrollIntoView({block:"start"});
+      }}});
     const share=document.createElement("button");
     if(globalThis.CNRailMapBridge)void CNRailMapBridge.reverse(root,name,positions().get(name)).catch(()=>{});
     share.type="button";share.className="text-button";share.textContent="复制本站链接";
@@ -55,6 +78,14 @@ const StationMapBoard = (() => {
   function focus(name) {
     const p=positions().get(name);
     if (p) state.map.setView(p,Math.max(11,state.map.getZoom()),{animate:false});
+    else {
+      const center=state.map.getCenter(), zoom=state.map.getZoom();
+      void loadEntries().then(ok=>{
+        const found=ok && positions().get(name);
+        if(found && state.selectedStation===name && !state.playbackVisible && state.map.getZoom()===zoom && state.map.getCenter().equals(center))
+          state.map.setView(found,Math.max(11,zoom),{animate:false});
+      });
+    }
   }
   function reload() {
     const old=document.querySelector("#infoContent [data-station-directory]");

@@ -1,5 +1,19 @@
 // Shared by the Pages map and the local macOS inspector. Minutes are measured from origin midnight.
 const StationCatalog = (() => {
+  // The native timetable reader also loads this script by itself.
+  const stationKey = typeof RailLibrary === "undefined"
+    ? name => name.trim().replace(/([\p{Script=Han}])[\p{Zs}\t]+(?=[\p{Script=Han}])/gu,"$1")
+    : RailLibrary.stationKey;
+  function stopLabels(names) {
+    const keys = names.map(stationKey), counts = new Map(), seen = new Map();
+    for (const key of keys) counts.set(key, (counts.get(key) || 0) + 1);
+    return keys.map(key => {
+      if (counts.get(key) === 1) return key;
+      const visit = (seen.get(key) || 0) + 1;
+      seen.set(key, visit);
+      return `${key}（第 ${visit} 次）`;
+    });
+  }
   const add = (map, key, value) => {
     if (!map.has(key)) map.set(key, []);
     map.get(key).push(value);
@@ -20,23 +34,24 @@ const StationCatalog = (() => {
     return origins;
   }
   function national(data) {
-    const calls = new Map(), lines = new Map(), stations = new Set(data.names);
+    const names = data.names.map(stationKey);
+    const calls = new Map(), lines = new Map(), stations = new Set(names);
     const calendars = data.calendars.map(dates=>new Set(dates));
     const allDates = data.calendars.flat().sort();
     for (const [title, stops] of data.lines) {
-      for (const name of new Set(stops.map(s=>s[0]))) {
+      for (const name of new Set(stops.map(s=>stationKey(s[0])))) {
         stations.add(name);
         add(lines, name, {title,stops});
       }
     }
     for (const train of data.trains) {
-      train[2].forEach(([id], i) => add(calls, data.names[id], {train,i}));
+      train[2].forEach(([id], i) => add(calls, names[id], {train,i}));
     }
     const unpack = ([number, , stops, id]) => ({number,id,
       stops:stops.map(([code,arr,dep],i)=>[data.names[code], i ? arr : null, i+1<stops.length ? dep : null])});
     function board(name, date) {
       const items = [];
-      for (const {train,i} of calls.get(name) || []) {
+      for (const {train,i} of calls.get(stationKey(name)) || []) {
         const stops=train[2], [,arr,dep]=stops[i];
         const dates=calendars[train[1]];
         if (!dates) continue;
@@ -56,7 +71,7 @@ const StationCatalog = (() => {
     }))]));
     const explicit = new Map();
     for (const row of index.services) {
-      for (const name of new Set(row.routing?.nodes?.map(n=>n.station) || [])) {
+      for (const name of new Set(row.routing?.nodes?.map(n=>stationKey(n.station)) || [])) {
         add(explicit,name,row); stations.add(name);
       }
     }
@@ -66,6 +81,7 @@ const StationCatalog = (() => {
         plan:plan || planFor(row)};
     }
     function board(name,date) {
+      name = stationKey(name);
       const items=[];
       function append(row,origin,arr,dep,extra={}) {
         items.push({number:row.train, from:row.stops[0].station,to:row.stops.at(-1).station,arr,dep,origin,
@@ -90,7 +106,7 @@ const StationCatalog = (() => {
         if (!plan?.stopIndices || !plan?.nodes) continue;
         for (let i=1;i<plan.stopIndices.length;i++) {
           const segment=plan.nodes.slice(plan.stopIndices[i-1]+1,plan.stopIndices[i]);
-          if (!segment.some(node=>node.station===name)) continue;
+          if (!segment.some(node=>stationKey(node.station)===name)) continue;
           const before=row.stops[i-1].departure, after=row.stops[i].arrival;
           for (const origin of onDay(date,before,after,d=>RailLibrary.runsOn(row,d))) {
             append(row,origin,null,null,{pass:true,possible:Math.floor(before/1440)!==Math.floor(after/1440),plan});
@@ -102,7 +118,7 @@ const StationCatalog = (() => {
     return {stations,lines,board,edition:index.edition};
   }
   function resolve(name, catalog) {
-    const base=name.trim().replace(/\s+(?:Railway Station|Railway|Station|Hong Kong.*)$/i,"");
+    const base=stationKey(name).replace(/\s+(?:Railway Station|Railway|Station|Hong Kong.*)$/i,"");
     for (const candidate of [base,base.replace(/站$/,""),base.replace(/线路所$/,"所"),base.replace(/所$/,"线路所")]) {
       if (catalog.stations.has(candidate)) return candidate;
     }
@@ -113,5 +129,17 @@ const StationCatalog = (() => {
     const days = Math.floor(minute/1440);
     return (days ? `+${days}日 ` : "") + `${String(Math.floor(minute/60)%24).padStart(2,"0")}:${String(minute%60).padStart(2,"0")}`;
   }
-  return {national,local,resolve,clock,day};
+  function matchesReference(row, reference) {
+    if (row.number !== reference.number || stationKey(row.from) !== stationKey(reference.from) ||
+        stationKey(row.to) !== stationKey(reference.to)) return false;
+    function matchesTime(text, minute) {
+      if (!text || text === "—") return true;
+      if (text === "始发") return row.index === 0;
+      if (text === "终到") return row.dep == null;
+      const actual = clock(minute);
+      return actual === text || actual.endsWith(" " + text);
+    }
+    return matchesTime(reference.arr, row.arr) && matchesTime(reference.dep, row.dep);
+  }
+  return {national,local,resolve,clock,day,stationKey,stopLabels,matchesReference};
 })();

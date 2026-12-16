@@ -1,0 +1,73 @@
+{
+  "repo": "WonGary/railway-atlas",
+  "preparing": "1.0",
+  "release": {
+    "title": "0.9.0 r23",
+    "tag": "web-v0.9.0-r23",
+    "id": 471126521,
+    "commit": "3bcf4fc01bb810656faf98b2f4a434e278dc0cb4",
+    "published": "2026-12-06T12:44:15Z",
+    "assets": [
+      {
+        "role": "android",
+        "file": "Railway-Atlas-0.9.0-Android.apk",
+        "bytes": 116256107,
+        "sha256": "fcf68dba33e31dd42a3213d3582a4d3958167f15630d2775ec32aeb2ac32fadd"
+      },
+      {
+        "role": "ios",
+        "file": "Railway-Atlas-0.9.0-build20-iOS.ipa",
+        "bytes": 56082531,
+        "sha256": "d19b154a0b829c7440e17821632e9d21aa6e7bff4b5fc759ac67256350bb84a2"
+      },
+      {
+        "role": "archive",
+        "file": "Railway-Atlas-0.9.0-iOS-xcarchive.zip",
+        "bytes": 67720760,
+        "sha256": "4fddc0b0ad331c98b2ca957e519054ca58ee911490b165126691bfa230d372d3"
+      },
+      {
+        "role": "mac",
+        "file": "Railway-Atlas-0.9.0-macOS-Native.zip",
+        "bytes": 67352951,
+        "sha256": "4df21b13139be55deb0fe8c4c542c94319c42b860d3f99970cf9ae150c19e7b3"
+      },
+      {
+        "role": "macweb",
+        "file": "Railway-Atlas-0.9.0-macOS-universal.zip",
+        "bytes": 75441123,
+        "sha256": "0d93bbaac5ffcf19d4824f6b8b7d20eb4ca62a59ad30bfb104ccd00a196729f8"
+      },
+      {
+        "role": "pwa",
+        "file": "Railway-Atlas-0.9.0-Web-PWA.zip",
+        "bytes": 69747689,
+        "sha256": "d6947f500a169ec2e8399f462c4528bea515416997068c2cd7df51dbe47a3071"
+      },
+      {
+        "role": "win-arm",
+        "file": "Railway-Atlas-0.9.0-Windows-arm64.zip",
+        "bytes": 72404143,
+        "sha256": "493b752f90e588a2fef557eef318ec5ef19a10ea160a65be0948235ffc23d294"
+      },
+      {
+        "role": "win-x64",
+        "file": "Railway-Atlas-0.9.0-Windows-x64.zip",
+        "bytes": 72732552,
+        "sha256": "dde17504aefcfc51cafde6a8d857ae72e98350e90b24195fbc9f414094fa9629"
+      },
+      {
+        "role": "points",
+        "file": "railway-passport-points-1.4.1.zip",
+        "bytes": 15964,
+        "sha256": "4ae6f2f44d89468b9ec8c974569e75ed135e53ea12b2f1137b08de092b42c588"
+      },
+      {
+        "role": "sums",
+        "file": "SHA256SUMS.txt",
+        "bytes": 917,
+        "sha256": "d8a03e89d243c79fd615651d8ea3b32381b2b58ffff41392548c111d3cb21013"
+      }
+    ]
+  }
+}

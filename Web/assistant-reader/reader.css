@@ -1,0 +1,16 @@
+.atlas-prose { min-width:0; line-height:1.55; overflow-wrap:anywhere; text-align:start; user-select:text; -webkit-user-select:text; }
+.atlas-prose > :first-child { margin-top:0 }
+.atlas-prose > :last-child { margin-bottom:0 }
+.atlas-prose p, .atlas-prose ul, .atlas-prose ol, .atlas-prose blockquote { margin:.55em 0 }
+.atlas-prose h1,.atlas-prose h2,.atlas-prose h3 { line-height:1.3; margin:1em 0 .4em }
+.atlas-prose h1 {font-size:1.45em} .atlas-prose h2 {font-size:1.28em} .atlas-prose h3 {font-size:1.12em}
+.atlas-prose ul,.atlas-prose ol { padding-inline-start:1.6em }
+.atlas-prose blockquote { border-inline-start:3px solid #89939e; padding-inline-start:.75em }
+.atlas-prose .atlas-table-scroll,.atlas-prose pre { max-width:100%; overflow-x:auto; overscroll-behavior-x:contain }
+.atlas-prose table { width:100%; border-collapse:collapse; font-size:.94em }
+.atlas-prose :is(th,td) { min-width:6em; border:1px solid #8793a377; padding:.36em .52em; vertical-align:top; text-align:start }
+.atlas-prose th { background:#8291a326 }
+.atlas-prose pre { box-sizing:border-box; padding:.64em; background:#8793a31a; border-radius:.4em; }
+.atlas-prose pre,.atlas-prose pre code { white-space:pre; overflow-wrap:normal; word-break:normal; tab-size:4; line-height:1.45; }
+.atlas-prose code { font: .92em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace }
+.atlas-prose a {color:LinkText; text-decoration:underline}

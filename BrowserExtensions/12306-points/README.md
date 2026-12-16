@@ -1,4 +1,8 @@
-# 铁路护照 · 12306 积分助手（桌面 Edge）
+# 铁路护照 · 12306 积分助手（桌面 Edge、Chrome 和 Chromium）
+
+[三步安装说明](https://wongary.github.io/railway-atlas/guide/points.html) · [打开护照导入入口](https://wongary.github.io/railway-atlas/#points)
+
+Chrome 和 Chromium 可在地址栏打开 `chrome://extensions/`，Edge 使用 `edge://extensions/`。其他 Chromium 内核浏览器需支持 Manifest V3、activeTab、scripting 和加载已解压扩展。
 
 [下载扩展 ZIP（1.4.1）](https://github.com/WonGary/railway-atlas/releases/download/web-v0.9.0-r2/railway-passport-points-1.4.1.zip) · [打开 12306 会员中心](https://cx.12306.cn/tlcx/memberApp.html) · [打开铁道漫游](https://wongary.github.io/railway-atlas/)
 

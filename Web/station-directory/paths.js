@@ -131,7 +131,7 @@ const RailPaths = (() => {
     }
     return {covered:true,rows,base:meta.edition,gtfs:true,source:new URL("index.json",base).href};
   }
-  async function indexed({train, date, stops, routing, trip, from, to, boarding = false, departure}) {
+  async function indexed({train, date, stops, routing, trip, from, to, boarding = false, departure, selectedSection, originDate}) {
     const manifest=globalThis.atlasPathManifest, directory=globalThis.atlasRailDirectory;
     const compact=manifest && directory && manifest.edition===directory.edition;
     const meta=compact ? manifest : await read("index.json");
@@ -155,12 +155,14 @@ const RailPaths = (() => {
       const names = row.s.map(([id])=>(compact ? directory : meta).names[id]);
       if (stops && (stops.length !== names.length || !stops.every((s,i)=> {
         const a=s.arrival??null, d=s.departure??null;
-        return (s.station??s.name)===names[i] && (!i || a===row.s[i][1]) && (i+1===names.length || d===row.s[i][2]);
+        return RailLibrary.stationKey(s.station??s.name)===RailLibrary.stationKey(names[i]) && (!i || a===row.s[i][1]) && (i+1===names.length || d===row.s[i][2]);
       }))) continue;
-      const pairs = [];
-      for (let a=0;a<names.length-1;a++) if (from ? names[a]===from : a===0) {
-        for (let b=a+1;b<names.length;b++) if (to ? names[b]===to : b===names.length-1) pairs.push([a,b]);
-      }
+      const pairs = RailLibrary.callRanges(names,from,to,selectedSection).filter(([a])=>{
+        const minute=row.s[a][2];
+        if(!Number.isInteger(minute)||(departure&&parseMinutes(departure)!==minute%1440))return false;
+        const day=boarding?StationCatalog.day(date,-Math.floor(minute/1440)):date;
+        return day&&(!originDate||originDate===day)&&(compact?directory:meta).calendars[row.c].includes(day.replaceAll("-",""));
+      });
       if (pairs.length!==1) continue;
       const [a,b]=pairs[0], minute=row.s[a][2];
       if (departure && parseMinutes(departure)!==minute%1440) continue;
@@ -176,7 +178,14 @@ const RailPaths = (() => {
     const legs=row.p.slice(a,b).map(idx => legAt(group, idx));
     const selectedStops=row.s.slice(a,b+1).map(([,arrival,departure],i)=>({name:sectionNames[i],arrival,departure}));
     const gaps=gapsFor(selectedStops,legs);
-    return {id:`national:${row.id}:${origin}`,trip:row.id,train:train || primary,serviceDate:origin,
+    const asked=String(train || "").toUpperCase().split("/");
+    let publicTrain=primary;
+    for(const [keys,start,end] of row.a) {
+      if(start>origin || end<origin) continue;
+      if(asked.length===1 && keys.includes(asked[0])) {publicTrain=keys.find(n=>n===asked[0]);break;}
+      if(asked.length>1 && asked.length===keys.length && new Set(asked).size===keys.length && keys.every(n=>asked.includes(n))) {publicTrain=keys.join("/");break;}
+    }
+    return {id:`national:${row.id}:${origin}`,trip:row.id,train:train || primary,publicTrain,serviceDate:origin,
       stops:selectedStops,
       referenceLegs:row.p.flatMap((idx,i) => {
         if (i >= a && i < b) return [];
@@ -199,9 +208,11 @@ const RailPaths = (() => {
     } catch (error) { indexedError=error; }
     // A caller selecting an explicit dated public trip must keep its identity.
     if (!national && trip) throw indexedError;
-    const pairs=[];
-    for (let a=0;a<names.length-1;a++) if (from ? names[a]===from : a===0)
-      for (let b=a+1;b<names.length;b++) if (to ? names[b]===to : b===names.length-1) pairs.push([a,b]);
+    const pairs=RailLibrary.callRanges(names,from,to,query.selectedSection).filter(([a])=>{
+      const d=stops[a].departure;
+      return Number.isInteger(d)&&(!departure||parseMinutes(departure)===d%1440)&&
+        (!query.originDate||query.originDate===(boarding?StationCatalog.day(date,-Math.floor(d/1440)):date));
+    });
     if (pairs.length!==1) throw Error("请核对乘车区间和站序。");
     const [a,b]=pairs[0],minute=stops[a].departure;
     if (!Number.isInteger(minute) || (departure && parseMinutes(departure)!==minute%1440))
@@ -210,7 +221,7 @@ const RailPaths = (() => {
     if (!origin || (query.originDate && query.originDate!==origin)) throw Error("乘车日期与所选排图不符。");
     const calls=stops.map((s,i)=>({name:names[i],arrival:s.arrival??null,departure:s.departure??null}));
     let seed=national;
-    if (national && (from || to)) seed=await indexed({...query,from:null,to:null,date:origin,boarding:false,departure:null});
+    if (national && (from || to)) seed=await indexed({...query,from:null,to:null,date:origin,boarding:false,departure:null,selectedSection:null});
     const existing=seed?.legs||[];
     const meta=(sameEdition && hosted.sections?.version===1) ? hosted.sections : await read("../sections/index.json");
     if (meta.version!==1) throw Error("请更新线路分段图集。");

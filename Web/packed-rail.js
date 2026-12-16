@@ -23,7 +23,10 @@ const PackedRail = (() => {
   }
   function cell(file) {
     if (!cells.has(file)) {
-      const pending = loadJSON(root + file).catch(error => { cells.delete(file); throw error; });
+      const url = location.hostname === "appassets.androidplatform.net"
+        ? new URL("data/rail/detail/" + file, "https://wongary.github.io/railway-atlas/").href
+        : root + file;
+      const pending = loadJSON(url).catch(error => { cells.delete(file); throw error; });
       cells.set(file, pending);
       if (cells.size > 32) cells.delete(cells.keys().next().value);
     }
@@ -33,12 +36,12 @@ const PackedRail = (() => {
     if (z < 7) return null;
     manifest ??= loadJSON(root+"index.json").catch(error => { manifest = null; throw error; });
     const index = await manifest, scale = 2**(z-index.zoom);
-    const file = index.cells[`${Math.floor(x/scale)}/${Math.floor(y/scale)}`];
-    if (!file) return null;
+    const key = `${Math.floor(x/scale)}/${Math.floor(y/scale)}`;
+    const file = index.cells[key];
+    const offline = await globalThis.RailOffline?.cell(key).catch(() => null);
+    if (!offline && !file) return null;
     const span = index.extent/scale, left = (x%scale)*span, top = (y%scale)*span;
     const pad = span/64;
-    const key=`${Math.floor(x/scale)}/${Math.floor(y/scale)}`;
-    const offline=await globalThis.RailOffline?.cell(key).catch(()=>null);
     const rows = (offline ?? await cell(file)).filter(r => r[7]>=left-pad && r[5]<=left+span+pad && r[8]>=top-pad && r[6]<=top+span+pad);
     if (!rows.length) return null;
     return {layers:{atlas_rail_detail:{length:rows.length, feature(i) {
