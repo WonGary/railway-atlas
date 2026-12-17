@@ -56,7 +56,7 @@ const StationLabels = (() => {
     const candidates = [];
     function collect(station) {
       const isHover = station === hovered, selected = station.selected?.();
-      if (!isHover && !(showsLabels && zoom >= station.minZoom)) return;
+      if (!isHover && !selected && !(showsLabels && (station.focused || zoom >= station.minZoom))) return;
       const latlng = station.marker?.getLatLng() || station.latlng;
       const {x,y} = map.latLngToContainerPoint(latlng);
       if (x < 0 || y < 0 || x > size.x || y > size.y) return;
@@ -68,9 +68,12 @@ const StationLabels = (() => {
     candidates.sort((a,b) => b.priority - a.priority || Number(!!b.station.marker) - Number(!!a.station.marker) ||
       String(a.station.id).localeCompare(String(b.station.id)));
 
-    const accepted = new Set(), occupied = [], byName = new Map();
+    const accepted = new Set(), occupied = [], byName = new Map(), anchors=[];
+    const overview = zoom<12 && candidates.length>=30;
     const family = getComputedStyle(map.getContainer()).fontFamily;
     for (const {station, latlng, x, y, kind} of candidates) {
+      if (overview && station!==hovered && kind!=="selected" && kind!=="focus" &&
+          anchors.some(p=>Math.hypot(p.x-x,p.y-y)<(zoom<10.5?110:76)*uiScale)) continue;
       const fontSize = (kind === "regular" ? 12.5 : kind === "major" ? 13 : 14) * uiScale;
       measure.font = `${kind === "regular" ? 500 : 600} ${fontSize}px ${family}`;
       const width = Math.ceil(Math.min(140 * uiScale, measure.measureText(station.name).width));
@@ -91,7 +94,7 @@ const StationLabels = (() => {
         box=trial;direction=side;break;
       }
       if(!box)continue;
-      occupied.push(box);
+      occupied.push(box);anchors.push({x,y});
       repeats.push({x, y});
       byName.set(station.name, repeats);
       accepted.add(station);

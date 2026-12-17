@@ -35,7 +35,7 @@ enum RailGamesAcceptance {
         Fixture(game: .blind, train: "Z230", date: "2026-11-25", stops: ["海石湾", "乐都", "平安驿"]),
         Fixture(game: .detective, train: "G879", date: "2026-11-24", stops: []),
         Fixture(game: .puzzle, train: "C101", date: "2026-11-28", stops: ["哈尔滨", "高楞", "依兰", "佳木斯", "鹤立", "鹤岗"]),
-        Fixture(game: .daily, train: "G1609", date: "2026-11-28", stops: ["普宁", "陆丰"])
+        Fixture(game: .daily, train: "G5133", date: "2026-11-28", stops: ["惠州南", "博罗", "广州新塘", "广州"])
     ]
 
     static func run(store: RailwayMapStore, showDiscovery: () -> Void) async {
@@ -173,10 +173,10 @@ enum RailGamesAcceptance {
         windows.contains { $0.isKeyWindow && $0.rootViewController?.presentedViewController == nil }
     }
     private static func openShortcut(_ game: ExperienceTab) async throws {
-        let _: Bool = try await wait(game.title) {
+        let _: Bool = try await wait(game.title + "快捷按钮") {
             for root in roots {
                 if let button = descendants(root).compactMap({ $0 as? UIButton }).first(where: {
-                    $0.accessibilityIdentifier == "rail-game-entry-" + game.rawValue && $0.window != nil && !$0.isHidden && $0.isEnabled
+                    ($0.accessibilityIdentifier == "rail-game-entry-" + game.rawValue || $0.currentTitle == game.title) && $0.window != nil && !$0.isHidden && $0.isEnabled
                 }) {
                     button.sendActions(for: .touchUpInside)
                     return true
@@ -210,9 +210,11 @@ enum RailGamesAcceptance {
       for (const s of order) click(s);
       click('核对站序'); expect('铁路拼图完成卡'); expect(order.join(' → '));
     } else if (id==='rail-daily') {
-      expect('2026-11-28'); expect('G1609'); expect('普宁');
-      const answer=p.querySelector('input'); answer.value='3'; click('提交答案'); expect('再核对');
-      answer.value='2'; click('提交答案'); expect('答对了');
+      expect('2026-11-28'); expect('G5133'); expect('广州');
+      const tickets=p.querySelectorAll('.dispatch-ticket');
+      tickets[1].click(); tickets[3].click(); click('确定行程'); expect('已经开走');
+      tickets[0].click(); click('确定行程'); expect('选对了');
+      click('回放 G5133 · 惠州南 → 广州'); return true;
     }
     click('在主地图沿线旅行');
     return true;

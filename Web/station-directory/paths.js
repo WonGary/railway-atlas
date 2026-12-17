@@ -4,7 +4,7 @@ const RailPaths = (() => {
   const files = new Map();
   const hosted = globalThis.atlasHostedRouting;
   const sameEdition = hosted && hosted.edition === globalThis.atlasPathManifest?.edition
-      && hosted.edition === globalThis.atlasRailDirectory?.edition;
+      && (globalThis.RoamFeed || hosted.edition === globalThis.atlasRailDirectory?.edition);
   const knownNumbers = sameEdition && Array.isArray(hosted.numbers) ? new Set(hosted.numbers) : null;
   const rowIndexes = new WeakMap();
   const shapesByGroup = new WeakMap();

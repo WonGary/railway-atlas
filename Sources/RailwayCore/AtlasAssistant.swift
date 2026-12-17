@@ -101,6 +101,9 @@ public struct ClaudeAssistantSettings: Codable, Sendable {
 }
 
 public struct AssistantSettings: Codable, Sendable {
+    public var streaming = true
+    public var idleSeconds = 600
+    public var totalSeconds = 1800
     public var endpoint = "https://api.openai.com/v1/responses"
     public var model = "gpt-6-astra"
     public var apiProtocol: AssistantProtocol = .responses
@@ -115,6 +118,7 @@ public struct AssistantSettings: Codable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case endpoint, model, apiProtocol, maxOutputTokens, webSearch, provider, claude, compatible, models, presentation
+        case streaming, idleSeconds, totalSeconds
     }
     public init(from decoder: Decoder) throws {
         self.init()
@@ -131,6 +135,9 @@ public struct AssistantSettings: Codable, Sendable {
             compatible = saved
         }
         presentation = try c.decodeIfPresent(AssistantPresentation.self, forKey: .presentation) ?? .sidebar
+        streaming = try c.decodeIfPresent(Bool.self, forKey:.streaming) ?? true
+        idleSeconds = try c.decodeIfPresent(Int.self, forKey:.idleSeconds) ?? 600
+        totalSeconds = try c.decodeIfPresent(Int.self, forKey:.totalSeconds) ?? 1800
     }
 
     public var compatibleProfile: CompatibleAssistantSettings {
@@ -179,6 +186,9 @@ public struct AssistantSettings: Codable, Sendable {
     }
     public func validate() throws {
         guard apiProtocol != .messages else { throw DataError.invalid("GPT 请使用 Responses 或 Chat Completions。") }
+        guard (1...86400).contains(idleSeconds), (1...86400).contains(totalSeconds) else {
+            throw DataError.invalid("等待和总超时需为 1 至 86400 秒。")
+        }
         for provider in AssistantProvider.allCases {
             var candidate = selecting(provider)
             if provider == .custom && candidate.compatibleProfile.endpoint.isEmpty && self.provider != .custom { continue }
@@ -331,9 +341,9 @@ public enum AtlasAssistantClient {
             } else { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
         } else { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 90
+        request.timeoutInterval = Double(settings.idleSeconds)
         let history = AssistantRequestHistory.messages(turns: turns, legacyContext: context)
-        var body: [String: Any] = ["model": settings.selectedModel, "stream": false]
+        var body: [String: Any] = ["model": settings.selectedModel, "stream": settings.streaming]
         var guidance = instructions + (settings.searchEnabled ? """
 
         本次已启用 web_search。涉及最新信息或地图材料以外的铁路信息时，主动搜索相关资料。
@@ -426,19 +436,37 @@ public enum AtlasAssistantClient {
     }
 
     public static func send(settings: AssistantSettings, key: String, context: String,
-                            turns: [AssistantTurn], session injected: URLSession? = nil) async throws -> AssistantReply {
+                            turns: [AssistantTurn], session injected: URLSession? = nil,
+                            progress: (@Sendable (String) async -> Void)? = nil) async throws -> AssistantReply {
+        try settings.validate()
+        return try await withThrowingTaskGroup(of:AssistantReply.self) { group in
+            group.addTask {
+                try await perform(settings:settings,key:key,context:context,turns:turns,session:injected,progress:progress)
+            }
+            group.addTask {
+                try await Task.sleep(for:.seconds(settings.totalSeconds))
+                throw DataError.invalid("整体请求超时（\(settings.totalSeconds) 秒），可重新发送。")
+            }
+            defer {group.cancelAll()}
+            guard let reply=try await group.next() else{throw CancellationError()}
+            return reply
+        }
+    }
+    private static func perform(settings:AssistantSettings,key:String,context:String,turns:[AssistantTurn],
+                                session injected:URLSession?, progress:(@Sendable (String) async -> Void)?) async throws -> AssistantReply {
         let initialRequest = try request(settings: settings, key: key, context: context, turns: turns)
         var request = initialRequest
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil; config.httpCookieStorage = nil; config.urlCredentialStorage = nil
-        config.timeoutIntervalForResource = 180
+        config.timeoutIntervalForRequest = Double(settings.idleSeconds)
+        config.timeoutIntervalForResource = Double(settings.totalSeconds)+1
         let session = injected ?? URLSession(configuration: config, delegate: AssistantNoRedirect(), delegateQueue: nil)
         defer { if injected == nil { session.invalidateAndCancel() } }
         var accumulated: [[String: Any]] = []
         var accumulatedBytes = 0
         for continuation in 0...ClaudeWebTools.maximumContinuations {
             try Task.checkCancellation()
-            let data = try await responseData(request, settings: settings, key: key, session: session)
+            let data = try await responseData(request, settings: settings, key: key, session: session,progress:progress)
             do {
                 if settings.requestProtocol == .messages && settings.webToolsEnabled {
                     var object = try responseObject(data, secrets: [key])
@@ -469,17 +497,50 @@ public enum AtlasAssistantClient {
     }
 
     private static func responseData(_ request: URLRequest, settings: AssistantSettings, key: String,
-                                     session: URLSession) async throws -> Data {
+                                     session: URLSession,progress:(@Sendable (String) async -> Void)?) async throws -> Data {
         let data: Data, response: URLResponse
         do {
-            (data, response) = try await session.data(for: request)
+            let (bytes,head)=try await session.bytes(for:request)
+            response=head
+            defer {bytes.task.cancel()}
+            let ok=(head as? HTTPURLResponse).map{(200..<300).contains($0.statusCode)} ?? false
+            if ok {await progress?("")}
+            var parser=AssistantEventStream()
+            var raw=Data(),line=Data(),pending=""
+            var events=head.mimeType?.lowercased()=="text/event-stream"
+            var size=0,first=true
+            for try await byte in bytes {
+                size+=1
+                guard size<=8*1024*1024 else{throw DataError.invalid("回答过大，请缩小问题。")}
+                if !ok {raw.append(byte);continue}
+                if first && ![9,10,13,32].contains(byte) {
+                    first=false
+                    if byte==123 || byte==91 {events=false}
+                    else if [58,100,101].contains(byte) {events=true}
+                }
+                if !events {raw.append(byte);continue}
+                if byte != 10 {line.append(byte);continue}
+                if line.last==13 {line.removeLast()}
+                pending+=try parser.consume(String(decoding:line,as:UTF8.self))
+                line.removeAll(keepingCapacity:true)
+                if !pending.isEmpty {
+                    await progress?(pending);pending=""
+                }
+                if parser.finished {break}
+            }
+            if events && ok {
+                if !line.isEmpty {pending+=try parser.consume(String(decoding:line,as:UTF8.self))}
+                pending+=try parser.consume("")
+                if !pending.isEmpty {await progress?(pending)}
+                data=try parser.result(settings.requestProtocol)
+            } else {data=raw}
         } catch {
             try Task.checkCancellation()
             if let failure = error as? URLError {
                 if failure.code == .cancelled { throw CancellationError() }
                 let hint: String
                 switch failure.code {
-                case .timedOut: hint = "连接超时，请检查网络、代理或服务状态。"
+                case .timedOut: hint = "等待响应超时，连续 \(settings.idleSeconds) 秒未收到数据。"
                 case .cannotFindHost, .dnsLookupFailed: hint = "无法解析服务地址，请检查域名和 DNS。"
                 case .cannotConnectToHost: hint = "无法连接服务，请检查地址、网络或代理。"
                 case .notConnectedToInternet, .networkConnectionLost: hint = "网络不可用或连接中断，请恢复网络后重试。"
@@ -505,6 +566,7 @@ public enum AtlasAssistantClient {
             case 403: hint = "访问被拒绝：请检查账号权限、模型权限或服务访问限制。"
             case 404: hint = "接口或模型不存在：请核对 API 地址及服务商提供的模型 ID。"
             case 429: hint = "请求受限：请检查额度、余额和请求频率，稍后再试。"
+            case 408, 504, 524: hint = "服务端或中转网关超时，请稍后重试。"
             case 300..<400: hint = "接口返回跳转，未转发凭据；请填写最终 API 地址。"
             case 500...599: hint = "服务端暂时异常，请稍后重试。"
             default: hint = "请求被拒绝：请检查地址、协议、模型和参数。"

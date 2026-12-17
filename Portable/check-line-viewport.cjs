@@ -20,6 +20,12 @@ async function measure(page, label) {
       else if (el.matches(".left-rail")) west = Math.max(west,r.right);
       else east = Math.min(east,r.left);
     }
+    // On a narrow screen these live notices have reserved the band above the map since the station sheet redesign.
+    if (innerWidth<=520) for (const el of document.querySelectorAll("#lineFocusBar,#footprintBar,.map-notices")) {
+      const box=el.getBoundingClientRect();
+      if (box.width && box.height && box.right>west && box.left<east && getComputedStyle(el).visibility!=="hidden" &&
+          box.bottom+4<=south-64) north=Math.max(north,box.bottom+4);
+    }
     const points = coordinates.map(ll => map.latLngToContainerPoint(ll).add([rect.left,rect.top]));
     const width = east-west, height = south-north;
     const xs = points.map(p=>p.x), ys = points.map(p=>p.y);
@@ -62,11 +68,14 @@ withBrowser(async ({browser,url}) => {
       await page.goto(url,{waitUntil:"domcontentloaded"});
       await page.waitForFunction(()=>typeof state!=="undefined" && state.routes.length && state.map);
       await page.evaluate(()=>{AtlasPrefs.change("inspectorLayout","floating");selectStation("郑州",{pan:false});});
-      const railway = page.locator('#infoContent details').filter({has:page.locator('summary',{hasText:/^陇海线 ·/})}).first();
-      await railway.locator("summary").click();
+      const group = page.locator('#infoContent [data-directory-group="lines"]');
+      if (!await group.evaluate(el=>el.open)) await group.locator(":scope > summary").click();
+      const railwaySummary=group.locator("summary").filter({hasText:/^陇海线\s*·/});
+      const railway=railwaySummary.locator("..");
+      await railwaySummary.click();
       await page.waitForFunction(()=>LineFocus.active?.title==="陇海线" && LineFocus.active.parts.length);
       const disclosure = await measure(page,`${width} station line disclosure`);
-      await railway.getByRole("button",{name:/地图查看沿线站点/}).click();
+      await railway.getByRole("button",{name:/地图查看全线/}).click();
       await page.waitForFunction(()=>LineFocus.active?.parts.length);
       assert.equal((await measure(page,`${width} station full-line button`)).span,disclosure.span);
       if (width>900) {

@@ -9,6 +9,8 @@ struct PassportMapView: View {
         let id: UUID
         let journey: RailJourney
         let metres: Double
+        let from, to: String
+        let partial: Bool
         let paths: [[CLLocationCoordinate2D]]
         /// 与 `paths` 对应：自动补全的区段画虚线。
         let dashed: [Bool]
@@ -18,6 +20,12 @@ struct PassportMapView: View {
     }
 
     private let traces: [Trace]
+    private struct Stroke: Identifiable {
+        let id: Int
+        let path: [CLLocationCoordinate2D]
+        let style: RailStroke
+    }
+    private let strokes: [Stroke]
     private let total: Double
     private let inferred: Double
     @State private var focus: UUID?
@@ -25,22 +33,40 @@ struct PassportMapView: View {
     @Environment(\.dismiss) private var dismiss
 
     init(sections: [PassportFootprint.Section], alignment: MapAlignment, focus: UUID? = nil) {
-        let traces = sections.map { section -> Trace in
-            let guessed = Set(section.inferred.map(\.id))
+        self.init(rides: sections.map(PassportFootprint.MapRide.init), alignment: alignment, focus: focus)
+    }
+
+    init(rides: [PassportFootprint.MapRide], alignment: MapAlignment, focus: UUID? = nil) {
+        let fill = FootprintFill(rawValue: UserDefaults.standard.string(forKey: "railway-atlas-footprint-fill") ?? "") ?? .together
+        let heat = UserDefaults.standard.object(forKey: "railway-atlas-footprint-heat") as? Bool ?? true
+        var strokes = [Stroke]()
+        for layer in FootprintTracks(rides, fill: fill).layers(heat: heat) {
+            for leg in layer.parts {
+                for run in alignment.displaySegments(leg) {
+                    let path = run.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+                    strokes.append(Stroke(id: strokes.count, path: path, style: layer.stroke))
+                }
+            }
+        }
+        self.strokes = strokes
+        let traces = rides.map { section -> Trace in
+            let guessed = section.dashed
             var paths = [[CLLocationCoordinate2D]](), dashed = [Bool]()
             for (index, leg) in section.legs.enumerated() {
+                if fill == .hide && guessed.contains(index) { continue }
                 for part in alignment.displaySegments(leg) {
                     paths.append(part.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) })
                     dashed.append(guessed.contains(index))
                 }
             }
             let flat = paths.flatMap { $0 }
-            return Trace(id: section.id, journey: section.journey, metres: section.metres, paths: paths, dashed: dashed,
+            return Trace(id: section.id, journey: section.journey, metres: section.drawMetres, from: section.from, to: section.to,
+                         partial: section.partial, paths: paths, dashed: dashed,
                          start: flat.first, end: flat.last, rect: Self.rect(flat))
         }.sorted { $0.journey.date > $1.journey.date }
         self.traces = traces
-        total = sections.reduce(0) { $0 + $1.metres }
-        inferred = sections.reduce(0) { $0 + $1.inferredMetres }
+        total = rides.reduce(0) { $0 + $1.drawMetres }
+        inferred = rides.reduce(0) { $0 + $1.referenceMetres }
         _focus = State(initialValue: focus)
         let target = traces.first { $0.id == focus }?.rect ?? traces.reduce(MKMapRect.null) { $0.union($1.rect) }
         _position = State(initialValue: target.isNull ? .automatic : .rect(Self.padded(target)))
@@ -66,7 +92,7 @@ struct PassportMapView: View {
             HStack(spacing: AtlasMetrics.m) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("我的实乘地图").font(.headline)
-                    Text("\(traces.count) 段 · 约 \(kilometres(total)) km\(inferred >= 1000 ? "，含自动补全约 \(kilometres(inferred)) km（虚线）" : "")")
+                    Text("\(traces.count) 程 · 已绘约 \(kilometres(total)) km\(inferred >= 1000 ? "，其中参考轨迹约 \(kilometres(inferred)) km（虚线）" : "")")
                         .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                 }
                 Spacer()
@@ -97,12 +123,17 @@ struct PassportMapView: View {
 
     private var map: some View {
         Map(position: $position) {
-            ForEach(traces) { trace in
-                let selected = trace.id == focus
+            ForEach(strokes) { stroke in
+                MapPolyline(coordinates: stroke.path)
+                    .stroke(stroke.style.color.tint.opacity(focus == nil ? 1 : 0.35),
+                            style: StrokeStyle(lineWidth: stroke.style.width, lineCap: .round, lineJoin: .round,
+                                               dash: stroke.style.dash.map { CGFloat($0) }))
+            }
+            if let trace = traces.first(where: { $0.id == focus }) {
                 ForEach(trace.paths.indices, id: \.self) { index in
                     MapPolyline(coordinates: trace.paths[index])
-                        .stroke(selected ? Color.orange : Color.railwayAccent.opacity(focus == nil ? 0.9 : 0.35),
-                                style: StrokeStyle(lineWidth: selected ? 6 : 3.5, lineCap: .round, lineJoin: .round,
+                        .stroke(Color.orange,
+                                style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round,
                                                    dash: trace.dashed[index] ? [8, 6] : []))
                 }
             }
@@ -137,7 +168,7 @@ struct PassportMapView: View {
         var seen = [String: Station]()
         for trace in traces {
             let selected = trace.id == focus
-            for (name, point) in [(trace.journey.from, trace.start), (trace.journey.to, trace.end)] {
+            for (name, point) in [(trace.from, trace.start), (trace.to, trace.end)] {
                 guard let point else { continue }
                 if selected || seen[name] == nil { seen[name] = Station(name: name, coordinate: point, highlighted: selected) }
             }
@@ -151,7 +182,7 @@ struct PassportMapView: View {
                 HStack(alignment: .firstTextBaseline, spacing: AtlasMetrics.s) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(trace.journey.from) → \(trace.journey.to)").fontWeight(trace.id == focus ? .semibold : .regular)
-                        Text("\(trace.journey.date) · \(trace.journey.train)\(trace.dashed.contains(true) ? " · 含自动补全（虚线）" : "")")
+                        Text("\(trace.journey.date) · \(trace.journey.train)\(trace.partial ? " · 未接全" : "")\(trace.dashed.contains(true) ? " · 虚线为参考" : "")")
                             .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                     }
                     Spacer(minLength: AtlasMetrics.s)

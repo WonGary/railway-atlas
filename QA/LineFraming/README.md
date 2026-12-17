@@ -15,3 +15,14 @@ Web 用浏览器鼠标点击实际轨道和按钮。1440 × 900 桌面覆盖左�
 原生测试使用现场窗口的侧栏边缘、MapKit 坐标转换和 Canvas 绘图投影。每个渲染器、每条线路检查六次，含 1240 × 820 的四种布局，以及 960 × 700、界面缩放 160% 的窄窗口。此次运行窗口处于后台，四次点线都将地图屏幕坐标送入实际点击处理函数。前台运行时，脚本会在确认目标窗口位于点击位置后发送鼠标事件。iPhone 模拟器验收待做。
 
 复测命令为 `node Portable/check-line-viewport.cjs` 和 `bash Portable/check-line-framing-native.sh`。前者需要 `playwright-core` 和 Chromium 或 Edge。后者使用工作树里的临时 `.app`，输出 `.build/framing-run.*/receipt/line-framing.txt`。
+
+## 图例和站标
+
+`browser-five.cjs` 从实际解压的 Web 包打开前抚、嘉镜、延庆、水红、韶山五条线。每条线用新的浏览器配置；程序从车站入口按下鼠标开始计时，保留五秒前及十二秒的截图、站点投影和命中控件。宽屏再展开图例并手动拖动。参考文件是 2026-11-24 版随包目录的五条记录，底层地图按项目现有 OSM / ODbL 署名。若以后更新区间资料，需独立查证并更新参考；不能把参考文件里的已知缺段当作通过。
+
+```sh
+node QA/LineFraming/browser-five.cjs /path/to/unpacked/Web QA/LineFraming/references /path/to/new-wide-results 1440 900
+node QA/LineFraming/browser-five.cjs /path/to/unpacked/Web QA/LineFraming/references /path/to/new-narrow-results 390 844
+```
+
+需要 `playwright-core`，可用 `RAILWAY_BROWSER` 指定 Chromium 可执行文件。两个结果目录必须尚不存在。脚本正常退出只表示截图收齐；判定五秒内是否完整，还需逐条核对轨迹、站标和未连接区间。

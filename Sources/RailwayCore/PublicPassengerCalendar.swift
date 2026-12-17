@@ -32,10 +32,12 @@ enum PublicPassengerCalendar {
         return cal.date(from:DateComponents(year:c[0],month:c[1],day:c[2])).map{Int($0.timeIntervalSince1970/86400)}
     }
     private static func interval(_ calls:[Call],_ j:RailJourney)->ArraySlice<Call>? {
-        let a=calls.indices.filter{calls[$0].name==j.from},b=calls.indices.filter{calls[$0].name==j.to}
-        let pairs=a.flatMap{i in b.filter{$0>i}.map{(i,$0)}}
-        guard pairs.count==1,let (i,k)=pairs.first else{return nil}
-        return calls[i...k]
+        let ranges = RailStationCall.ranges(in: calls.map(\.name), from: j.from, to: j.to).filter { r in
+            guard let departure = calls[r.lowerBound].departure else { return false }
+            return j.departure.isEmpty || departure % 1440 == RailCivilDate.minute(j.departure)
+        }
+        guard ranges.count == 1 else { return nil }
+        return calls[ranges[0]]
     }
     enum Query {
         static func open(_ url:URL)throws->OpaquePointer? {
@@ -73,7 +75,8 @@ enum PublicPassengerCalendar {
     /// The (already established) origin day, calls, arrival/departure and every relative
     /// fare mark must agree in both surrounding, nearby snapshot editions. A later
     /// publication after a route change cannot veto a contemporaneous pair, or date a detour.
-    static func bracketedPlan(at url:URL,for ev:HistoricalPassengerRoutes.Evidence,origin:String)throws->(LuluRoutePlan,[String])? {
+    static func bracketedPlan(at url:URL,for ev:HistoricalPassengerRoutes.Evidence,origin:String,
+                              rejectConflicts:Bool=false)throws->(LuluRoutePlan,[String])? {
         let stops=ev.table.stops, numbers=ev.trainNumbers.sorted(), km=ev.kilometres
         guard !ev.corridorDistance, (1...6).contains(numbers.count),numbers.allSatisfy({$0.range(of:#"^[A-Z]{0,3}[0-9]{1,6}$"#,options:.regularExpression) != nil}),
               km.count==stops.count,let ds=day(origin),let db=try Query.open(url) else{return nil}
@@ -89,9 +92,10 @@ enum PublicPassengerCalendar {
             var matching=false
             for f in fares {
                 let all=try JSONDecoder().decode([Call].self,from:Data(f[0].utf8))
-                let positions=all.indices.filter{all[$0].name==stops[0].station}.flatMap{i in all.indices.filter{$0>i && all[$0].name==stops.last!.station}.map{(i,$0)}}
-                guard positions.count==1,let (a,b)=positions.first else{continue}
-                let c=Array(all[a...b]);guard c.map(\.name)==stops.map(\.station),let first=c.first?.departure,let mark=c.first?.km else{continue}
+                let ranges=RailStationCall.ranges(in: all.map(\.name), from: stops[0].station, to: stops.last!.station)
+                let matches=ranges.filter { r in r.count == stops.count && all[r.lowerBound].departure.map { $0 % 1440 } == stops[0].departure }
+                guard matches.count==1,let range=matches.first else{continue}
+                let c=Array(all[range]);guard c.map({ RailStationCall.key($0.name) })==stops.map(\.stationKey),let first=c.first?.departure,let mark=c.first?.km else{continue}
                 let offset=first/1440*1440
                 guard zip(c,stops).enumerated().allSatisfy({i,e in
                     (i==0 || e.0.arrival.map{$0-offset}==e.1.arrival) &&
@@ -105,15 +109,17 @@ enum PublicPassengerCalendar {
             var witness=false
             for v in variants {
                 let all=try JSONDecoder().decode([Via].self,from:Data(v[1].utf8))
-                let pos=stops.map{s in all.indices.filter{all[$0].name==s.station}}
-                guard pos.first?.isEmpty==false,pos.last?.isEmpty==false else{continue}
-                guard pos.allSatisfy({$0.count==1}) else{return nil}
-                let ii=pos.map{$0[0]}
+                let names=all.map { RailStationCall.key($0.name) }
+                guard names.contains(stops[0].stationKey),names.contains(stops.last!.stationKey) else{continue}
+                guard let ii=RailStationCall.alignment(stops.map(\.station), in:names) else{return nil}
                 guard let a=ii.first,let b=ii.last,b>a,zip(ii,ii.dropFirst()).allSatisfy({$0<$1}) else{return nil}
                 let mark=all[a].km
                 guard zip(ii,km).allSatisfy({abs(all[$0.0].km-mark-$0.1)<=1}) else{continue}
                 var cut=Array(all[a...b]);for i in cut.indices {cut[i].km-=mark};cut[cut.count-1].line=""
-                guard agreed==nil || agreed==cut else{return nil}
+                guard agreed==nil || agreed==cut else {
+                    if rejectConflicts {throw DataError.invalid("同期排图的站序、时刻和里程相符，但给出了不同的区间经由。")}
+                    return nil
+                }
                 agreed=cut;callIndices=ii.map{$0-a};witness=true
                 evidence.append(date+"@"+String(v[0].prefix(12)))
             }
@@ -162,7 +168,7 @@ enum PublicPassengerCalendar {
             let calls=try decoder.decode([Call].self,from:Data(row[2].utf8))
             guard (2...250).contains(calls.count),let picked=interval(calls,j) else{continue}
             let section=Array(picked)
-            guard section.map(\.name)==m.calls.map(\.name),zip(section,m.calls).enumerated().allSatisfy({ i,e in
+            guard section.map({ RailStationCall.key($0.name) })==m.calls.map({ RailStationCall.key($0.name) }),zip(section,m.calls).enumerated().allSatisfy({ i,e in
                 (i==0 || e.0.arrival==e.1.arrival) && (i==section.count-1 || e.0.departure==e.1.departure)
             }),let offset=section.first?.km else {continue}
             let km=section.compactMap{$0.km.map{$0-offset}}
@@ -181,12 +187,11 @@ enum PublicPassengerCalendar {
             var known:[Via]?, km:[Int]?, days=Set<String>(), witnesses=Set<String>(), disputed=false
             for r in plans {
                 let nodes=try decoder.decode([Via].self,from:Data(r[2].utf8))
-                let positions=m.calls.map{ c in nodes.indices.filter{nodes[$0].name==c.name} }
+                let names=nodes.map { RailStationCall.key($0.name) }, calls=m.calls.map { RailStationCall.key($0.name) }
                 // A route which includes both endpoints but misses or repeats an
                 // intervening stop is conflicting evidence, not a vote to discard.
-                guard positions.first?.isEmpty==false,positions.last?.isEmpty==false else{continue}
-                guard positions.allSatisfy({$0.count==1}) else{disputed=true;break}
-                let indices=positions.map{$0[0]}
+                guard names.contains(calls[0]),names.contains(calls[calls.count-1]) else{continue}
+                guard let indices=RailStationCall.alignment(calls, in:names) else{disputed=true;break}
                 guard let a=indices.first,let b=indices.last,zip(indices,indices.dropFirst()).allSatisfy({$0<$1}),
                       b>a else{disputed=true;break}
                 var portion=Array(nodes[a...b])

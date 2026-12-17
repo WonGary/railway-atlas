@@ -1,6 +1,20 @@
 # 手机测试版
 
-Android 8 及以上使用 `Railway-Atlas-0.9.0-Android.apk`。在系统文件管理器点开 APK，按提示允许这次安装。以后使用同一签名的新版本可以覆盖升级。地图、城市线路资料和站区细节随包提供，在线底图和地图问答需要网络。
+Android 8 及以上使用发布页标明版本的 `.apk`。在系统文件管理器点开 APK，按提示允许这次安装。地图、城市线路资料和站区细节随包提供，在线底图和地图问答需要网络。
+
+## 1.0 候选包：安装前先核对
+
+维护者在同一候选分支上分别运行 `ios-device.yml`（`archive_only=true`）和 `android-package.yml`。这两个流程只生成测试附件，不上传 TestFlight、不发布正式版。下载 `ios-sideload-ipa` 或 `android-signed-test` 时，一并下载对应的 `ios-payload-receipt` 或 `android-payload-receipt`。打开回执，确认 `status` 为 `passed`，`sourceCommit` 等于本次构建的完整提交号；再核对下载包的 SHA-256。这些检查覆盖包内版本与地图、手册等资源；相机、路线是否完整显示、覆盖安装后护照是否还在，要在设备上另测。
+
+Android 的 `android-signed-test` 每次构建都会换测试证书。手机已装旧版、有铁路护照时，**不要卸载旧版来试装**。先在旧版导出并保存备份；要原地更新，请用旧版的发布证书给 `android-unsigned` 签名，再用下面的命令核对证书与包内容。`EXPECTED_SIGNER` 填从可信旧版取得的 SHA-256（64 位十六进制，不含冒号）；`COMMIT` 填本次构建的完整提交号。
+
+```sh
+python3 Mobile/verify-release-payload.py --kind android --commit "$COMMIT" \
+  --archive "$APK" --aapt "$BUILD_TOOLS/aapt" --apksigner "$BUILD_TOOLS/apksigner" \
+  --expected-android-signer "$EXPECTED_SIGNER" --out signed-payload.json
+```
+
+在同一提交的仓库里可运行 `python3 Mobile/verify-release-payload.py --kind ios --commit "$COMMIT" --archive "$IPA" --out ios-check.json` 离线核对 IPA 的版本与随包资源。这里不会替设备签名，也不会读取个人证书。
 
 ## iPhone 和 iPad
 

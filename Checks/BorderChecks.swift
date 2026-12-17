@@ -72,6 +72,56 @@ enum BorderChecks {
             try check(inclusive.display(p) == p,
                       "inclusive policy respects actual polygon coverage \(p.latitude), \(p.longitude)")
         }
+        // VersaTiles Z13/6766/2791, streets feature 28, three distinct
+        // physical tracks between Manzhouli and Zabaykalsk.
+        let crossingEdges = [
+            [Coordinate(49.630074487020565, 117.33950972557068), Coordinate(49.62816339682741, 117.34331846237183)],
+            [Coordinate(49.62800355679547, 117.3438549041748), Coordinate(49.63013008124935, 117.33959555625916)],
+            [Coordinate(49.62819814459104, 117.34335064888), Coordinate(49.630109233420995, 117.33954191207886)]
+        ]
+        let standard = MapAlignment.appleStandard
+        for edge in crossingEdges {
+            let old = inclusive.displaySegments(edge)
+            guard old.count == 2, let first = old[0].last, let second = old[1].first else {
+                throw DataError.invalid("Manzhouli legacy mask no longer crosses the reference tile")
+            }
+            try check((626...628).contains(MapAlignment.distance(first, second)), "reproduces the old 627 m display gap")
+            let cut = first.longitude < second.longitude ? first : second
+            let pieceA = standard.displaySegments([edge[0], cut])
+            let pieceB = standard.displaySegments([cut, edge[1]])
+            try check(pieceA.count == 1 && pieceB.count == 1 && pieceA[0].last == pieceB[0].first,
+                      "independently clipped track pieces share their displayed border node")
+            let shown = standard.displaySegments(edge)
+            try check(shown.count == 1 && shown == standard.displaySegments(edge.reversed()).map { Array($0.reversed()) },
+                      "one continuous track in either direction")
+            try check(MapAlignment.wgs84.displaySegments(edge) == [edge], "satellite track still uses original vertices")
+        }
+        let domestic = Coordinate(49.5841180688809, 117.44401931762695)
+        let foreign = Coordinate(49.63922583237298, 117.3318600654602)
+        try check(standard.display(domestic) == inclusive.display(domestic)
+                  && MapAlignment.distance(standard.display(foreign), foreign) < 0.1,
+                  "Manzhouli station keeps its domestic projection and Zabaykalsk its WGS84 position within 10 cm")
+        for (_, p) in mainland + outside {
+            try check(standard.display(p) == inclusive.display(p), "Shenzhen, Hong Kong and Macao anchors retain their projection")
+        }
+        let a = Coordinate(49.642, 117.323), b = Coordinate(49.626, 117.348)
+        var last: Coordinate?, maxStep = 0.0, maxRoundTrip = 0.0
+        for i in 0...512 {
+            let t = Double(i) / 512
+            let p = Coordinate(a.latitude + (b.latitude - a.latitude) * t, a.longitude + (b.longitude - a.longitude) * t)
+            let s = standard.display(p)
+            if let last { maxStep = max(maxStep, MapAlignment.distance(s, last)) }
+            maxRoundTrip = max(maxRoundTrip, MapAlignment.distance(p, standard.original(s)))
+            last = s
+        }
+        try check(maxStep < 10 && maxRoundTrip < 0.01, "sweep across the seam is continuous and invertible within 1 cm")
+        let sparse = standard.displaySegments([a, b])
+        try check(sparse.count == 1 && sparse[0].count > 2, "sparse long tracks sample the transition before drawing")
+        let separate = crossingEdges.flatMap { standard.displaySegments($0) }
+        try check(separate.count == 3 && separate[0] != separate[1] && separate[1] != separate[2],
+                  "parallel rails stay separate")
+        try check(standard.displaySegments(europe) == [europe] && standard.settingsValue == inclusive.rawValue,
+                  "distant tracks and persisted coordinate setting stay compatible")
         // A deterministic dense boundary workload. No timing threshold in tests:
         // report measurements for release QA without flaky machine-speed gates.
         let start = Date()

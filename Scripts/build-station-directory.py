@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import re
+import sys
 from collections import defaultdict
 from pathlib import Path
 from zipfile import ZipFile
@@ -14,6 +15,21 @@ def minute(value):
         return None
     hour, minutes, _ = map(int, value.split(":"))
     return hour * 60 + minutes
+
+
+def line_rows(source):
+    # Both chainage and distance from the preceding station end in km. Never
+    # skip a malformed first distance and silently substitute the second.
+    result = []
+    for name, records in source.items():
+        stops = []
+        for row in records:
+            first = next((v.strip() for v in row[2:] if isinstance(v, str) and v.strip().endswith("km")), "")
+            match = re.fullmatch(r"([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)km", first)
+            stops.append([row[1], int(match[1].replace(",", "")) if match else None])
+        if stops:
+            result.append([name, stops])
+    return result
 
 
 def build(archive, line_file, edition):
@@ -42,19 +58,27 @@ def build(archive, line_file, edition):
         trains.append([row["trip_short_name"], calendar_ids[row["service_id"]], stops, row["trip_id"]])
     if calls:
         raise ValueError("Stop times reference unknown trips")
-    lines = []
-    for name, records in json.loads(line_file.read_text()).items():
-        stops = []
-        for row in records:
-            km = next((int(v[:-2]) for v in row[2:] if re.fullmatch(r"[0-9]+km", v.strip())), None)
-            stops.append([row[1], km])
-        if stops:
-            lines.append([name, stops])
+    lines = line_rows(json.loads(line_file.read_text()))
     return dict(edition=edition, names=names, coordinates=coordinates, trains=trains,
                 calendars=list(calendars.values()), lines=lines)
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--refresh-line-marks"]:
+        path = Path(sys.argv[2])
+        prefix = "globalThis.atlasRailDirectory = "
+        text = path.read_text()
+        assert text.startswith(prefix) and text.endswith(";\n")
+        original = json.loads(text[len(prefix):-2])
+        updated = line_rows(json.load(sys.stdin))
+        identity = lambda lines: [(name, [s[0] for s in stops]) for name, stops in lines]
+        if identity(original["lines"]) != identity(updated):
+            raise ValueError("线路或站序不对应；请使用同版来源")
+        changed = [(name, sum(a != b for a,b in zip(old,new))) for (name,old),(_,new) in zip(original["lines"],updated) if old != new]
+        original["lines"] = updated
+        path.write_text(prefix+json.dumps(original,ensure_ascii=False,separators=(",",":"),allow_nan=False)+";\n")
+        print(f"修正 {len(changed)} 条线、{sum(n for _,n in changed)} 个站所里程")
+        sys.exit()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("zip", type=Path)
     parser.add_argument("lines", type=Path)

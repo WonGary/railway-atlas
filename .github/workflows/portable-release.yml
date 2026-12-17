@@ -59,6 +59,7 @@ jobs:
         env:
           ANDROID_SERIAL: emulator-5554
           QT_QPA_PLATFORM: offscreen
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
         shell: bash
         run: |
           set -euo pipefail
@@ -76,7 +77,14 @@ jobs:
             sleep 2
           done
           adb shell wm dismiss-keyguard
-          adb install ./*.apk
+          # The stable candidate must also replace the previous public signature in place.
+          if [[ "${TAG:-}" == web-v1.1.0 ]]; then
+            GH_TOKEN="${{ github.token }}" gh release download web-v1.0.0-rc1-build25 --repo "$GITHUB_REPOSITORY" --dir previous --pattern '*-Android.apk'
+            adb install previous/*.apk
+            adb install -r ./*.apk
+          else
+            adb install ./*.apk
+          fi
           adb shell cmd connectivity airplane-mode enable
           adb shell svc wifi disable
           adb shell svc data disable

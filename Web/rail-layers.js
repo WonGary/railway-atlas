@@ -68,9 +68,12 @@ const RailMapLayers = (() => {
   function style(tags, main = false, station=false, z=map.getZoom()) {
     const p=AtlasPrefs.value, facts=AtlasPrefs.classify(tags);
     const {category,urban}=facts, planned=category==="construction";
-    const color=planned ? (urban ? "#d5dce0" : "#f2c94c") : urban && p.showsMetroColors && tagColor(tags.colour) || AtlasPrefs.categories[category][1];
-    return {color,weight:(main?1.45:2.4)*(urban?p.metroWidthScale:p.railwayWidthScale),
-      opacity:category==="service"?p.depotBrightness:.9,dashArray:planned?"7 6":["disused","abandoned"].includes(category)?"4 5":null,
+    const color=planned ? (urban ? "#899ca9" : "#bb8b3b") : urban && p.showsMetroColors && tagColor(tags.colour) || AtlasPrefs.categories[category][1];
+    const quiet=z<12 ? (urban ? .92 : ["unknown","branch"].includes(category) ? .68 : .83) : 1;
+    const width=(main?1.45:2.4)*quiet*(urban?p.metroWidthScale:p.railwayWidthScale)*(planned && urban ? (z<12 ? .56 : .82) : 1);
+    return {color,weight:width,
+      opacity:category==="service"?p.depotBrightness:planned&&z<12?.76:.92,
+      dashArray:planned?(urban?(z<12?"5 6":"7 5"):"7 4"):category==="disused"?"4 5":category==="abandoned"?"1 5":null,
       visible:AtlasPrefs.visible(facts,z,{overview:main,station}) && (!planned || state.showConstruction) && (urban ? state.showMetro : $("showRail").checked)};
   }
   function focusStyle(tags) {
@@ -240,7 +243,7 @@ const RailMapLayers = (() => {
             for (let i=0;i<part.length;i++) path[i?"lineTo":"moveTo"](dx+part[i][0]*span,dy+part[i][1]*span);
           }
           ctx.strokeStyle=visual.color;ctx.lineWidth=visual.weight;ctx.globalAlpha=visual.opacity;
-          ctx.lineJoin=ctx.lineCap="round";ctx.setLineDash(visual.dashArray ? [7,6] : []);ctx.stroke(path);
+          ctx.lineJoin=ctx.lineCap="round";ctx.setLineDash(visual.dashArray?.split(" ").map(Number) || []);ctx.stroke(path);
           canvas.tracks.push({path,parts,tags,source});
         }
         ctx.restore();
@@ -414,7 +417,7 @@ const RailMapLayers = (() => {
                 if (a*factor>dx+size+8 || b*factor>dy+size+8 || c*factor<dx-8 || d*factor<dy-8) continue;
               }
               ctx.strokeStyle = visual.color; ctx.lineWidth = visual.weight;ctx.globalAlpha=visual.opacity;
-              ctx.setLineDash(visual.dashArray ? [7,6] : []);
+              ctx.setLineDash(visual.dashArray?.split(" ").map(Number) || []);
               for (const path of feature.loadGeometry()) {
                 ctx.beginPath();
                 if (station && path.length) {
@@ -467,7 +470,7 @@ const RailMapLayers = (() => {
                   }
                 }
                 ctx.stroke();
-                if(line && !visual.dashArray && AtlasPrefs.value.railwayPattern && !AtlasPrefs.classify(tags).urban && z>=11){
+                if(line && !visual.dashArray && AtlasPrefs.value.railwayPattern && !AtlasPrefs.classify(tags).urban && z>=12){
                   ctx.save();ctx.strokeStyle="#f4f5f3";ctx.lineWidth=visual.weight*.44;ctx.setLineDash([3,7]);ctx.stroke();ctx.restore();
                 }
               }

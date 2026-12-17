@@ -638,7 +638,7 @@ const LineFocus = (() => {
     for (const s of route.stops || []) if (s.coordinate && !stations.has(s.id)) stations.set(s.id,s);
     const stops=[...stations.values()]
       .map(s=>[s.name,pointToLatLng(s.coordinate),s.id,()=>metroStopColors(detail,s)]).filter(([,p])=>p);
-    const styles=members.flatMap(e=>e.line.getLatLngs().map(()=>()=>({color:e.construction ? "#d5dce0" :
+    const styles=members.flatMap(e=>e.line.getLatLngs().map(()=>()=>({color:e.construction ? AtlasPrefs.value.focusColor :
       AtlasPrefs.value.showsMetroColors && e.route.color, dashArray:e.line.options.dashArray})));
     set(metroRouteLabel(route),parts,stops,{fittedLine:fit,styleForPart:i=>styles[i](),
       selectStop:(_name,id)=>{const s=detail.detail.stations.find(s=>s.id===id);if(s) selectMetroStation(city,s,{pan:false});}});

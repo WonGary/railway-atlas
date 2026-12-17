@@ -13,6 +13,10 @@ struct Checks {
 
     static func run() async throws {
         let arguments = CommandLine.arguments
+        if arguments.dropFirst() == ["--border-regression"] {
+            try BorderChecks.run()
+            return
+        }
         if arguments.count == 3, arguments[1] == "--passport-shide" {
             try await PassportShideChecks.run(paths:URL(fileURLWithPath:arguments[2],isDirectory:true))
             return

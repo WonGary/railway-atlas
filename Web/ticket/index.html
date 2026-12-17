@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; script-src 'sha256-sgRqwAEzES5Ij2N/Vv3J7b3QsH2o2Z06vFcdgld7lm8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; script-src 'sha256-KfGN49cke0I4SikpC3UNHpAvpftuKbxrl3WQ225Aczg='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; object-src 'none'">
   <base href="../">
   <title>铁路纪念票 · 铁道漫游</title>
   <meta name="description" content="用自己的乘车记录制作红纸票、蓝色磁介票和历史报销凭证纪念票，收藏或导出打印。">
@@ -3003,7 +3003,7 @@ const JourneyKeepsakes = (() => {
   const colours = {travelled:"#a34236", simulated:"#226f85", browsed:"#657448"};
   let miniMap, routeLayer, footprintVersion = 0, shareVersion = 0, sharedLink = "", openVersion = 0;
   // 最近一次核对出的区间，供“在地图上看”画到主地图上。
-  let drawnRoutes = [], drawnKind = "travelled", mainFootprint;
+  let drawnRoutes = [], drawnKind = "travelled", mainFootprint, mainDisplay;
   function idFor(item) {
     const key=[item.train,item.date,item.from,item.to,item.departure||""],t=item.timetable;
     if(t?.selectedSection&&Array.isArray(t.stops)&&RailLibrary.callRanges(t.stops.map(s=>s.station??s.name),item.from,item.to).length>1)
@@ -3031,18 +3031,10 @@ const JourneyKeepsakes = (() => {
   function saveRide() {
     const entry = recordedSection(state.route);
     if (!entry) return showToast("请先选择车次和乘车区间。");
-    const form = $("journeyForm");
     setWorkspaceView("experiences");
     setWorkspaceOpen(true);
     setExperiencePage("passport");
-    $("journeyFormGroup").open = true;
-    for (const name of ["date","train","from","to","departure"]) form.elements[name].value = entry[name];
-    if (form.dataset.routeKey !== idFor(entry)) {
-      form.elements.fare.value = ""; form.elements.fare.setCustomValidity("");
-    }
-    form.elements.status.value = "travelled";
-    form.dataset.routeKey = idFor(entry);
-    form.scrollIntoView({block:"nearest"});
+    prepareRideForm(entry, "travelled");
     showToast("请核对日期和区间，点「保存记录」记入乘坐足迹。");
   }
 
@@ -3053,36 +3045,99 @@ const JourneyKeepsakes = (() => {
     return metres;
   }
 
-  // 同径路只画一次：按往返坐标归并，次数用于加深颜色；开关只影响配色。
   const heatKey = "railway-atlas-footprint-heat";
+  const fillKey = "railway-atlas-footprint-fill";
   const heatEnabled = () => readStored(heatKey, true) !== false;
-  function routeKey(legs) {
-    const text = pts => pts.map(([lat,lon]) => `${lat.toFixed(4)},${lon.toFixed(4)}`).join(";");
-    const forward = legs.map(text).join("|");
-    const backward = legs.map(leg => text([...leg].reverse())).reverse().join("|");
-    return forward < backward ? forward : backward;
+  const fillMode = () => readStored(fillKey, "together");
+  function referenceIndices(route) {
+    // referenceLegs in paths.js are *outside* the selected section. Never use them as travelled legs.
+    return (route.geometryKinds || []).flatMap((kind,i) => [2,3,4].includes(kind) ? [i] : []);
   }
-  function mergeRoutes(list) {
-    const groups = new Map();
-    for (const item of list) {
-      const key = routeKey(item.legs), group = groups.get(key);
-      if (group) { group.items.push(item); group.length = Math.max(group.length, item.length || 0); }
-      else groups.set(key, {legs:item.legs, length:item.length || 0, items:[item]});
+  function mergeRoutes(list, mode = fillMode()) {
+    const edges = new Map(), byGroup = new Map();
+    const point = p => Math.round(p[0]*1e5) * 40000000 + Math.round(p[1]*1e5);
+    for (const [index,item] of list.entries()) {
+      const refs = new Set(item.dashed || []), ride = item.id || index;
+      for (const [i,leg] of item.legs.entries()) {
+        const ref = refs.has(i);
+        if (ref && mode === "hide") continue;
+        for (let j=1; j<leg.length; ++j) {
+          const a=point(leg[j-1]), b=point(leg[j]);
+          if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || a === b) continue;
+          const key = (a<b ? a+"/"+b : b+"/"+a) + (mode === "separate" && ref ? "/r" : "");
+          let edge = edges.get(key);
+          if (!edge) {
+            edge = {start:leg[j-1], end:leg[j], rides:new Map(), reference:ref, mixed:false};
+            edges.set(key,edge);
+          }
+          if (edge.reference !== ref) edge.mixed = true;
+          edge.reference &&= ref;
+          edge.rides.set(ride,index);
+        }
+      }
     }
-    return [...groups.values()];
+    for (const edge of edges.values()) {
+      const ids = [...edge.rides.values()];
+      const key = ids.join(",") + "/" + edge.reference + "/" + edge.mixed;
+      let group = byGroup.get(key);
+      if (!group) {
+        group={legs:[],items:ids.map(i=>list[i]), reference:edge.reference, mixed:edge.mixed};
+        byGroup.set(key,group);
+      }
+      const previous = group.legs.at(-1);
+      if (previous && point(previous.at(-1)) === point(edge.start)) previous.push(edge.end);
+      else group.legs.push([edge.start, edge.end]);
+    }
+    return [...byGroup.values()].sort((a,b)=>Number(a.reference)-Number(b.reference) || a.items.length-b.items.length);
   }
-  function deepen(hex, count) {
-    if (!/^#[0-9a-f]{6}$/i.test(hex) || count < 2) return hex;
-    const factor = Math.max(.52, 1 - .13 * (count - 1));
-    return "#" + [1,3,5].map(i => Math.round(parseInt(hex.slice(i,i+2),16) * factor).toString(16).padStart(2,"0")).join("");
+  const ramp = [[55,175,155],[15,126,159],[55,77,170],[140,49,145],[199,57,69]];
+  function deepen(hex,count,maximum = 12) {
+    const t = Math.min(1, Math.log(Math.max(1,count)) / Math.log(Math.max(3,maximum))) * (ramp.length - 1);
+    const i = Math.min(ramp.length-2, Math.floor(t));
+    return "#" + ramp[i].map((v,j)=>Math.round(v+(t-i)*(ramp[i+1][j]-v)).toString(16).padStart(2,"0")).join("");
+  }
+  function lineStyle(group, max, colour, heat, mode=fillMode()) {
+    const n = group.items.length, t = Math.log(n)/Math.log(Math.max(3,max));
+    const separate = mode === "separate" && group.reference;
+    return {color:separate ? "#bd6a22" : heat ? deepen(colour,n,max) : colour,
+      weight:2.8 + (heat ? 2.6*t : 0), opacity:.95, dashArray:group.reference ? "7 5" : group.mixed ? "14 3 2 3" : undefined,
+      lineCap:"round",lineJoin:"round"};
   }
   function groupTip(group) {
-    const items = group.items, first = items[0];
-    if (items.length === 1) return `${first.date} · ${first.train} · ${first.from} → ${first.to} · ${Math.round((first.length || 0) / 1000)} km`;
-    const trains = [...new Set(items.map(item => item.train).filter(Boolean))];
-    return `${items.length} 次 · ${first.from} ⇄ ${first.to}${trains.length ? ` · ${trains.slice(0,6).join("、")}${trains.length > 6 ? " 等" : ""}` : ""}`;
+    const label = document.createElement("span");
+    const trains = [...new Set(group.items.map(item => item.train).filter(Boolean))];
+    label.textContent = [group.items.length+" 次",group.reference?"参考径路":group.mixed?"含参考径路":"",
+      trains.slice(0,6).join("、")+(trains.length>6?" 等":"")].filter(Boolean).join(" · ");
+    return label;
   }
-
+  function paintRoutes(layer, list, colour, bounds, main=false) {
+    const groups = mergeRoutes(list), heat=heatEnabled(), seen=new Set();
+    const max=groups.reduce((n,g)=>Math.max(n,g.items.length),0);
+    const legend=$("footprintLegend"); legend.replaceChildren();
+    if (heat && max) for (const count of [...new Set([1,2,3,Math.round(Math.sqrt(max)),max])].filter(n=>n<=max).sort((a,b)=>a-b)) {
+      const sample=document.createElement("span");
+      sample.style.borderColor=deepen(colour,count,max); sample.textContent=count+" 次"; legend.append(sample);
+    }
+    if (groups.some(g=>g.reference)) legend.append("虚线为参考");
+    if (groups.some(g=>g.mixed)) legend.append("点划线含参考");
+    if (main) for (const group of groups) L.polyline(group.legs,{color:"#fff",opacity:.7,weight:7,interactive:false}).addTo(layer);
+    for (const group of groups) {
+      const line=L.polyline(group.legs, lineStyle(group,max,colour,heat)).addTo(layer);
+      line.bindTooltip(groupTip(group),{sticky:true});
+      if (main) line.on("click",()=>state.map.fitBounds(line.getBounds().pad(.15),{maxZoom:12}));
+      bounds.extend(line.getBounds());
+    }
+    for (const item of list) {
+      const refs=new Set(item.dashed || []);
+      for (const [name,point,index] of [[item.from,item.legs[0]?.[0],0],[item.to,item.legs.at(-1)?.at(-1),item.legs.length-1]]) {
+        if (!point || seen.has(name) || (fillMode()==="hide" && refs.has(index))) continue;
+        seen.add(name);
+        const label = document.createElement("span"); label.textContent=name;
+        L.circleMarker(point,{radius:3.5,color:"#156c70",weight:1.6,fillColor:"#fff",fillOpacity:1}).bindTooltip(label).addTo(layer);
+      }
+    }
+    return groups;
+  }
   function initFootprintMap() {
     if (!miniMap) {
       miniMap = L.map($("footprintMap"), {attributionControl:false, scrollWheelZoom:false})
@@ -3130,7 +3185,7 @@ const JourneyKeepsakes = (() => {
         const length = routeLength(route);
         distance += length;
         if (!longest || length > longest.length) longest = {length, train:entry.train};
-        drawnRoutes.push({legs:route.legs, train:entry.train, date:entry.date, from:entry.from, to:entry.to, length});
+        drawnRoutes.push({id:entry.id, legs:route.legs, dashed:referenceIndices(route), train:entry.train, date:entry.date, from:entry.from, to:entry.to, length});
         for (const stop of route.stops) stations.add(stop.name);
         if (length >= 1e6) stamps.add("千公里旅程");
         if (Math.floor(route.stops[0].departure / 1440) < Math.floor(route.stops.at(-1).arrival / 1440)) stamps.add("跨夜列车");
@@ -3138,20 +3193,7 @@ const JourneyKeepsakes = (() => {
       });
     }
     if (version !== footprintVersion) return;
-    const heat = heatEnabled(), miniSeen = new Set();
-    for (const group of mergeRoutes(drawnRoutes)) {
-      const count = group.items.length, tint = heat ? deepen(colour, count) : colour;
-      const line = L.polyline(group.legs, {color:tint, weight:3 + Math.min(2, count - 1), opacity:.82}).addTo(routeLayer);
-      line.bindTooltip(groupTip(group));
-      bounds.extend(line.getBounds());
-      const first = group.items[0];
-      for (const [name, point] of [[first.from, group.legs[0][0]], [first.to, group.legs.at(-1).at(-1)]]) {
-        if (miniSeen.has(name)) continue;
-        miniSeen.add(name);
-        const label = document.createElement("span"); label.textContent = name;
-        L.circleMarker(point,{radius:4,color:tint,fillOpacity:1}).bindTooltip(label).addTo(routeLayer);
-      }
-    }
+    paintRoutes(routeLayer, drawnRoutes, colour, bounds);
     if (bounds.isValid()) miniMap.fitBounds(bounds.pad(.12), {maxZoom:12,animate:false});
     else miniMap.setView([34,106],3,{animate:false});
     const km = Math.round(distance / 1000);
@@ -3202,25 +3244,11 @@ const JourneyKeepsakes = (() => {
     if (!list?.length || !state.map) return;
     mainFootprint?.remove();
     mainFootprint = L.layerGroup().addTo(state.map);
-    const colour = colours[kind], bounds = L.latLngBounds([]), seen = new Set();
-    const groups = mergeRoutes(list), heat = heatEnabled();
-    for (const group of groups) {
-      const count = group.items.length, tint = heat ? deepen(colour, count) : colour;
-      const halo = L.polyline(group.legs, {color:"#ffffff", weight:7, opacity:.55, interactive:false}).addTo(mainFootprint);
-      const line = L.polyline(group.legs, {color:tint, weight:4 + Math.min(3, count - 1), opacity:.95, lineCap:"round", lineJoin:"round"}).addTo(mainFootprint);
-      line.bindTooltip(groupTip(group), {sticky:true});
-      line.on("click", () => state.map.fitBounds(line.getBounds().pad(.15), {maxZoom:12}));
-      bounds.extend(halo.getBounds());
-      const first = group.items[0];
-      for (const [name, point] of [[first.from, group.legs[0][0]], [first.to, group.legs.at(-1).at(-1)]]) {
-        if (seen.has(name)) continue;
-        seen.add(name);
-        const label = document.createElement("span"); label.textContent = name;
-        L.circleMarker(point, {radius:5, color:tint, weight:2, fillColor:"#ffffff", fillOpacity:1}).bindTooltip(label).addTo(mainFootprint);
-      }
-    }
+    mainDisplay = {list, kind, title};
+    const bounds = L.latLngBounds([]);
+    const groups = paintRoutes(mainFootprint, list, colours[kind], bounds, true);
     const km = Math.round(list.reduce((sum, item) => sum + item.length, 0) / 1000);
-    const count = groups.length < list.length ? `${groups.length} 条径路 · ${list.length} 程` : `${list.length} 段`;
+    const count = list.length+" 程"+(groups.length ? "" : " · 参考线已隐藏");
     $("footprintBarText").textContent = `${title || stampTitles[kind].replace("章", "") + "足迹"} · ${count} · 约 ${km} km`;
     $("footprintBar").hidden = false;
     const phone = matchMedia("(max-width: 900px)").matches;
@@ -3233,6 +3261,7 @@ const JourneyKeepsakes = (() => {
     requestAnimationFrame(() => state.map.fitBounds(bounds, {paddingTopLeft:[left, 112], paddingBottomRight:[28, 120], maxZoom:11}));
   }
   function clearMainMap() {
+    mainDisplay = undefined;
     mainFootprint?.remove(); mainFootprint = undefined;
     $("footprintBar").hidden = true;
   }
@@ -3474,7 +3503,16 @@ const JourneyKeepsakes = (() => {
     $("footprintKind").addEventListener("change",refreshPassport);
     const heat = $("footprintHeat");
     heat.checked = heatEnabled();
-    heat.onchange = () => { writeStored(heatKey, heat.checked); refreshPassport(); if (!$("footprintBar").hidden) showOnMainMap(); };
+    const fill = $("footprintFill");
+    fill.value = fillMode();
+    heat.onchange = fill.onchange = () => {
+      writeStored(heatKey, heat.checked); writeStored(fillKey, fill.value);
+      if (routeLayer) {
+        routeLayer.clearLayers();
+        paintRoutes(routeLayer, drawnRoutes, colours[drawnKind], L.latLngBounds([]));
+      }
+      if (mainDisplay) showOnMainMap(mainDisplay.list, mainDisplay.kind, mainDisplay.title);
+    };
     $("footprintOnMap").onclick=()=>showOnMainMap();
     $("footprintBarClose").onclick=clearMainMap;
     $("footprintBarBack").onclick=()=>{setWorkspaceOpen(true);setWorkspaceView("experiences");setExperiencePage("passport");$("footprintPanel").open=true;};
@@ -3509,7 +3547,11 @@ const JourneyKeepsakes = (() => {
     $("saveRideShare").onclick=async() => { if (sharedLink) downloadFile("铁路区间分享码.png",await imageBlob($("rideShareQR"))); };
     window.addEventListener("hashchange",openSharedRide);
   }
-  return {setup,remember,refreshPassport,showOnMainMap,clearMainMap,resetShare,openSharedRide,idFor,rideURL,readRide,verifiedRideURL,pdf,exportFormat,copyPlace,drawQR,printQR,publicLine,stationSequence,mergeRoutes,deepen,heatEnabled};
+  function activity(kind) {
+    const rows = readStored(activityKey, []);
+    return Array.isArray(rows) ? rows.filter(row => row?.kind === kind && row.from && row.to) : [];
+  }
+  return {activity,setup,remember,refreshPassport,showOnMainMap,clearMainMap,resetShare,openSharedRide,idFor,rideURL,readRide,verifiedRideURL,pdf,exportFormat,copyPlace,drawQR,printQR,publicLine,stationSequence,mergeRoutes,deepen,heatEnabled,referenceIndices,lineStyle};
 })();
 
 ;

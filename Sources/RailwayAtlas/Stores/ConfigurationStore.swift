@@ -76,10 +76,11 @@ final class ConfigurationStore: ObservableObject {
         value.map.basemapStyle = map.basemapStyle.rawValue
         value.map.standardBasemapSource = map.standardBasemapSource.rawValue
         value.map.satelliteBasemapSource = map.satelliteBasemapSource.rawValue
+        value.map.satelliteLabelSource = map.satelliteLabelSource
         value.map.customStandardTileTemplate = map.customStandardTileTemplate
         value.map.customSatelliteTileTemplate = map.customSatelliteTileTemplate
         value.map.basemapDarkness = map.basemapDarkness
-        value.map.alignment = map.alignment.rawValue
+        value.map.alignment = map.alignment.settingsValue
         value.map.automaticAlignment = map.automaticAlignment
         value.map.tileSource = map.tileSource
         value.layers.categories = map.categories.map(\.rawValue).sorted()
@@ -162,11 +163,12 @@ final class ConfigurationStore: ObservableObject {
         map.basemapStyle = BasemapStyle(rawValue: value.map.basemapStyle)!
         map.standardBasemapSource = BasemapSource(rawValue: value.map.standardBasemapSource)!
         map.satelliteBasemapSource = BasemapSource(rawValue: value.map.satelliteBasemapSource)!
+        map.satelliteLabelSource = value.map.satelliteLabelSource
         map.customStandardTileTemplate = value.map.customStandardTileTemplate
         map.customSatelliteTileTemplate = value.map.customSatelliteTileTemplate
         map.basemapDarkness = value.map.basemapDarkness
         map.automaticAlignment = value.map.automaticAlignment
-        map.alignment = value.map.automaticAlignment ? map.activeBasemapSource.defaultAlignment : MapAlignment(rawValue: value.map.alignment)!
+        map.alignment = value.map.automaticAlignment ? map.suggestedAlignment : MapAlignment(rawValue: value.map.alignment)!
         map.categories = Set(value.layers.categories.compactMap(RailCategory.init(rawValue:)))
         map.networks = Set(value.layers.networks.compactMap(RailNetwork.init(rawValue:)))
         map.forcedCategories = Set(value.layers.forcedCategories.compactMap(RailCategory.init(rawValue:)))

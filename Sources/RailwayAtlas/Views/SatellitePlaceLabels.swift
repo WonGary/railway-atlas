@@ -1,0 +1,186 @@
+import ImageIO
+import MapKit
+import RailwayCore
+import WebKit
+
+/// Render one transparent MapLibre symbol layer over the whole viewport. MapKit
+/// anchors the resulting Retina image below the app's tracks and annotations.
+/// No provider's base map is loaded by the label renderer.
+@MainActor
+final class SatellitePlaceLabels: NSObject, WKScriptMessageHandler {
+    private(set) var source: SatelliteLabelSource?
+    private(set) var frame: SatelliteLabelFrame?
+    private(set) var namesCount = 0
+    private(set) var roadNames: [String] = []
+    private(set) var lastError: String?
+    private weak var map: MKMapView?
+    private var alignment = MapAlignment.wgs84
+    private var page: WKWebView?
+    private var ready = false
+    private var serial = 0
+    private var work: Task<Void, Never>?
+    private var retry: Task<Void, Never>?
+    private var requestedRect = MKMapRect.null
+    private var requestedSize = CGSize.zero
+    private var requestedScale: CGFloat = 0
+    private var renderedRect = MKMapRect.null
+
+    // WKUserContentController retains its handler.
+    private final class Receiver: NSObject, WKScriptMessageHandler {
+        weak var target: SatellitePlaceLabels?
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            target?.userContentController(controller, didReceive: message)
+        }
+    }
+
+    func configure(source next: SatelliteLabelSource?, alignment newAlignment: MapAlignment, map: MKMapView) {
+        guard source != next || (next != nil && (alignment != newAlignment || self.map !== map)) else {
+            if next != nil { visibleRegionChanged(map) }
+            return
+        }
+        work?.cancel(); work = nil
+        retry?.cancel(); retry = nil
+        if let frame { self.map?.removeOverlay(frame) }
+        frame = nil
+        requestedRect = .null
+        renderedRect = .null
+        serial += 1
+        namesCount = 0
+        roadNames = []
+        lastError = nil
+        source = next
+        alignment = newAlignment
+        self.map = map
+        guard next != nil else { page = nil; ready = false; return }
+        if page == nil { startPage() }
+        visibleRegionChanged(map)
+    }
+
+    private func startPage() {
+        let path = "Resources/SatelliteLabels"
+        var file = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: path)
+        #if SWIFT_PACKAGE
+        if file == nil { file = Bundle.module.url(forResource: "index", withExtension: "html", subdirectory: path) }
+        #endif
+        guard let file else { lastError = "地名样式资源缺失"; return }
+        let configuration = WKWebViewConfiguration()
+        configuration.preferences.inactiveSchedulingPolicy = .none
+        let receiver = Receiver()
+        receiver.target = self
+        configuration.userContentController.add(receiver, name: "satelliteLabels")
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 512, height: 512), configuration: configuration)
+        web.navigationDelegate = self
+        page = web
+        web.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent())
+    }
+
+    func visibleRegionChanged(_ map: MKMapView) {
+        guard ready, source != nil, work == nil, self.map === map else { return }
+        work = Task { @MainActor [weak self, weak map] in
+            try? await Task.sleep(for: .milliseconds(80))
+            guard !Task.isCancelled, let self, let map else { return }
+            self.work = nil
+            self.render(map)
+        }
+    }
+
+    private func render(_ map: MKMapView) {
+        guard let page, let source else { return }
+        let rect = map.visibleMapRect
+        let size = CGSize(width: map.bounds.width.rounded(), height: map.bounds.height.rounded())
+        #if os(macOS)
+        let scale = map.window?.backingScaleFactor ?? 1
+        #else
+        let scale = map.traitCollection.displayScale
+        #endif
+        guard size.width >= 2, size.height >= 2, !rect.isNull, rect.width > 0, rect.height > 0,
+              !MKMapRectEqualToRect(rect, requestedRect) || size != requestedSize || scale != requestedScale else { return }
+        // Both views are flat, north-up Web Mercator. Over a GCJ imagery viewport
+        // use its WGS84 centre. At street scale the residual change across one
+        // viewport is small; at small scales the entire offset is subpixel.
+        let displayed = MKMapPoint(x: rect.midX, y: rect.midY).coordinate
+        let center = alignment.original(Coordinate(displayed.latitude, displayed.longitude))
+        let zoom = log2(MKMapRect.world.width * size.width / (512 * rect.width))
+        guard zoom.isFinite, center.latitude.isFinite, center.longitude.isFinite else { return }
+        serial += 1
+        let revision = serial
+        requestedRect = rect
+        requestedSize = size
+        requestedScale = scale
+        let request: [String: Any] = ["source": source.rawValue, "width": size.width, "height": size.height,
+            "center": [center.longitude, center.latitude], "zoom": zoom, "scale": min(2, max(1, scale)), "revision": revision]
+        page.callAsyncJavaScript("window.renderLabels(request)", arguments: ["request": request], in: nil, in: .page) {
+            [weak self] result in
+            if case let .failure(error) = result, self?.serial == revision { self?.lastError = error.localizedDescription }
+        }
+        retry?.cancel()
+        retry = Task { @MainActor [weak self, weak map] in
+            try? await Task.sleep(for: .seconds(12))
+            guard !Task.isCancelled, let self, let map, self.serial == revision else { return }
+            self.requestedRect = .null
+            self.visibleRegionChanged(map)
+        }
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.webView === page, message.frameInfo.isMainFrame, let map, source != nil,
+              let data = message.body as? [String: Any] else { return }
+        if data["ready"] as? Bool == true { ready = true; visibleRegionChanged(map); return }
+        if let error = data["error"] as? String { lastError = error; return }
+        guard data["revision"] as? Int == serial, let encoded = data["png"] as? String,
+              encoded.utf8.count < 24_000_000, let bytes = Data(base64Encoded: encoded),
+              let decoder = CGImageSourceCreateWithData(bytes as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(decoder, 0, nil) else { return }
+        namesCount = data["count"] as? Int ?? 0
+        roadNames = data["roads"] as? [String] ?? []
+        if lastError == nil || namesCount > 0 { retry?.cancel(); retry = nil }
+        if namesCount > 0 { lastError = nil }
+        let previous = frame
+        let next = SatelliteLabelFrame(rect: requestedRect, image: image)
+        frame = next
+        renderedRect = requestedRect
+        // The opaque satellite tiles live at the bottom of aboveLabels. The
+        // remaining overlays (shade, railway geometry, and focus) stay above.
+        if let base = map.overlays(in: .aboveLabels).first(where: { $0 is BasemapTileOverlay }) {
+            map.insertOverlay(next, above: base)
+        } else {
+            map.insertOverlay(next, at: 0, level: .aboveLabels)
+        }
+        if let previous { map.removeOverlay(previous) }
+    }
+
+    func hasFrame(for map: MKMapView) -> Bool { frame != nil && MKMapRectEqualToRect(renderedRect, map.visibleMapRect) }
+}
+
+extension SatellitePlaceLabels: WKNavigationDelegate {
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard webView === page, source != nil else { return }
+        ready = false
+        requestedRect = .null
+        webView.reload()
+    }
+}
+
+final class SatelliteLabelFrame: NSObject, MKOverlay {
+    let boundingMapRect: MKMapRect
+    let coordinate: CLLocationCoordinate2D
+    let image: CGImage
+
+    init(rect: MKMapRect, image: CGImage) {
+        boundingMapRect = rect
+        coordinate = MKMapPoint(x: rect.midX, y: rect.midY).coordinate
+        self.image = image
+    }
+}
+
+final class SatelliteLabelRenderer: MKOverlayRenderer {
+    override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
+        guard let frame = overlay as? SatelliteLabelFrame else { return }
+        let dest = rect(for: frame.boundingMapRect)
+        context.saveGState()
+        context.translateBy(x: dest.minX, y: dest.maxY)
+        context.scaleBy(x: 1, y: -1)
+        context.draw(frame.image, in: CGRect(origin: .zero, size: dest.size))
+        context.restoreGState()
+    }
+}

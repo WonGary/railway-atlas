@@ -16,10 +16,13 @@ struct PassportFootprintPanel: View {
     @State private var historyMessage=""
     @State private var mapOpen = false
     @State private var yearOpen = false
+    @State private var reviewBatch: PassportReviewBatch?
+    @State private var reviewChanged = false
     @AppStorage("railway-atlas-footprint-heat") private var footprintHeat = true
+    @AppStorage("railway-atlas-footprint-fill") private var fill = FootprintFill.together
     private struct Input: Equatable {
         let rides: [RailJourney]
-        let catalogueCount, trackCount, retry: Int
+        let catalogueCount, trackCount, retry, selectionRevision: Int
         let lulu, archive: String?
     }
 
@@ -31,8 +34,8 @@ struct PassportFootprintPanel: View {
                 if let snapshot, snapshot.confirmed == rides, !rides.isEmpty {
                     Button("年度回顾", systemImage: "calendar") { yearOpen = true }
                         .accessibilityIdentifier("passport-year-review")
-                    if !snapshot.sections.isEmpty {
-                        Button("在地图上看", systemImage: "map") { showFootprint(snapshot.sections, metres: snapshot.metres) }
+                    if !snapshot.mapRides.isEmpty {
+                        Button("在地图上看", systemImage: "map") { showMapRides(snapshot.selectedRides(focus)) }
                             .accessibilityIdentifier("passport-open-map")
                     }
                 }
@@ -42,39 +45,42 @@ struct PassportFootprintPanel: View {
                     .font(.subheadline).foregroundStyle(.secondary)
             } else if let snapshot, snapshot.confirmed == rides {
                 let auto = snapshot.sections.filter(\.assembled)
-                if !snapshot.sections.isEmpty {
+                if !snapshot.mapRides.isEmpty {
                     Text("累计约 \(km(snapshot.metres)) km").font(.title3.weight(.semibold)).monospacedDigit()
-                    Text(auto.isEmpty ? "完整匹配 \(snapshot.sections.count) / \(rides.count) 条乘车记录。累计里程只含这些完整记录。"
-                         : "\(snapshot.sections.count) / \(rides.count) 条已上图，其中 \(auto.count) 条按历史停站逐段拼成，含自动补全约 \(km(auto.reduce(0) { $0 + $1.inferredMetres })) km。")
+                    let partialCount=snapshot.mapRides.filter(\.partial).count
+                    let completeCount=snapshot.mapRides.count-partialCount
+                    Text("全览连续 \(completeCount) 程 · 部分绘出 \(partialCount) 程 · 暂无轨迹 \(rides.count-snapshot.mapRides.count) 程")
                         .font(.caption).foregroundStyle(.secondary)
-                    if snapshot.sections.count > 1 {
+                    Text("计入里程 \(snapshot.sections.count) 程，含参考轨迹约 \(km(snapshot.inferredMetres)) km。")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if completeCount>snapshot.sections.count {
+                        Text("另有 \(completeCount-snapshot.sections.count) 程已按参考径路接通，仅展示，不计里程。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if snapshot.mapRides.count > 1 {
                         Picker("地图区间", selection: $focus) {
                             Text("全部实乘区间").tag(Optional<UUID>.none)
-                            ForEach(snapshot.sections) { s in
+                            ForEach(snapshot.mapRides) { s in
                                 Text("\(s.journey.date) · \(s.journey.train) · \(s.journey.from) → \(s.journey.to)").tag(Optional(s.id))
                             }
                         }
                     }
-                    let sections = focus.flatMap { id in snapshot.sections.first { $0.id == id }.map { [$0] } } ?? snapshot.sections
+                    let sections = snapshot.selectedRides(focus)
                     if let s = sections.first, sections.count == 1 {
-                        JourneyContextMap(legs: s.legs, from: s.journey.from, to: s.journey.to,
-                                         ink: FootprintInk(scheme).route, paper: FootprintInk(scheme).paper)
-                            .background(FootprintInk(scheme).paper, in: RoundedRectangle(cornerRadius: 8))
+                        PassportOverviewMap(rides:sections, heat:footprintHeat)
                             .frame(height: 200).accessibilityIdentifier("passport-section-map")
-                            .contentShape(Rectangle()).onTapGesture { showFootprint(sections, metres: sections.reduce(0) { $0 + $1.metres }) }
-                        Text("\(s.journey.train) · \(s.journey.from) → \(s.journey.to) · 约 \(km(s.metres)) km")
+                            .contentShape(Rectangle()).onTapGesture { showMapRides(sections) }
+                        Text("\(s.journey.train) · \(s.journey.from) → \(s.journey.to) · 已绘约 \(km(s.drawMetres)) km\(s.partial ? "（区段未接全）":"")")
                             .font(.caption)
-                        if let ev=s.evidence,ev.title.contains("历史") {
+                        if let original=snapshot.sections.first(where:{$0.id==s.id}),let ev=original.evidence,original.assembled || ev.title.contains("历史") {
                             Text(ev.title+" · "+ev.note).font(.caption2).foregroundStyle(.secondary)
                         }
                     } else {
-                        PassportOverviewMap(sections: sections, heat: footprintHeat).frame(height: 225)
-                            .contentShape(Rectangle()).onTapGesture { showFootprint(sections, metres: sections.reduce(0) { $0 + $1.metres }) }
+                        PassportOverviewMap(rides:sections, heat:footprintHeat).frame(height: 225)
+                            .contentShape(Rectangle()).onTapGesture { showMapRides(sections) }
                             .help("点按在主地图查看")
                     }
-                    Toggle("同径路只画一次，按乘车次数加深颜色", isOn: $footprintHeat)
-                        .font(.caption)
-                        .accessibilityIdentifier("passport-footprint-heat")
+                    FootprintControls(heat: $footprintHeat, fill: $fill)
                     Text("\(CardGeography.credit) · 中国铁路 GTFS / © OpenStreetMap contributors").font(.caption2).foregroundStyle(.secondary)
                 } else {
                     Text("实乘里程待匹配").font(.subheadline)
@@ -88,9 +94,12 @@ struct PassportFootprintPanel: View {
                                 let ride = section.journey
                                 Text("\(ride.date) · \(ride.train) · \(ride.from) → \(ride.to)").fontWeight(.medium)
                                 ForEach(section.inferred) { part in
+                                    PassportResolvedPreview(part:part)
                                     PassportMapChoices(rideID: ride.id, from: part.from, to: part.to, kilometres: part.kilometres,
                                                        train: ride.train, autoID: part.manual ? "" : part.choice,
-                                                       riderKey:section.evidence?.title=="本人选定的参考径路" ? PassportMapChoices.riderKey(ride) : nil) { retry += 1 }
+                                                       eligible:section.eligibleChoices[part.id],
+                                                       wholeRide:section.usesWholeRideChoice ? ride : nil,
+                                                       supplied:section.referenceChoices[part.id]) { retry += 1 }
                                     Text(part.source).font(.caption2).foregroundStyle(.secondary)
                                 }
                             }
@@ -99,8 +108,29 @@ struct PassportFootprintPanel: View {
                     .accessibilityIdentifier("passport-auto-completed")
                 }
                 if !snapshot.missing.isEmpty {
-                    Button("导入历史停站资料",systemImage:"tray.and.arrow.down") { importingHistory=true }
-                    Button("按调图期补历史停站",systemImage:"calendar.badge.plus") {
+                    if !snapshot.unresolved.isEmpty {
+                        Button("连续核查 \(snapshot.unresolved.count) 程缺口",systemImage:"list.bullet.rectangle") {
+                            reviewChanged = false
+                            reviewBatch = PassportReviewBatch(snapshot.unresolved)
+                        }.accessibilityIdentifier("passport-review-queue")
+                    }
+                    let complete=snapshot.missing.filter{$0.coverage?.needsReview==false}
+                    if !complete.isEmpty {
+                        DisclosureGroup("已补全的参考径路 · \(complete.count) 程") {
+                            ForEach(complete) { item in
+                                let j=item.journey
+                                DisclosureGroup("\(j.date) · \(j.train) · \(j.from) → \(j.to)") {
+                                    if let c=item.coverage {
+                                        PassportPartialRouteView(coverage:c,rideID:j.id,kilometres:item.timetable?.kilometres ?? [],
+                                            train:j.train,onChange:{retry+=1},wholeRide:item.timetable==nil ? j:nil,mainMap:model.map)
+                                    }
+                                }
+                            }
+                        }.font(.caption)
+                    }
+                    PassportFlow {
+                    Button("导入历史停站",systemImage:"tray.and.arrow.down") { importingHistory=true }
+                    Button("按调图期补站",systemImage:"calendar.badge.plus") {
                         syncingHistory=true
                         Task {
                             defer { syncingHistory=false }
@@ -111,7 +141,7 @@ struct PassportFootprintPanel: View {
                             } catch { historyMessage=error.localizedDescription }
                         }
                     }.disabled(syncingHistory)
-                    Button("按车次补历史快照",systemImage:"clock.arrow.circlepath") {
+                    Button("按车次补快照",systemImage:"clock.arrow.circlepath") {
                         syncingHistory=true
                         Task {
                             defer{syncingHistory=false}
@@ -122,6 +152,7 @@ struct PassportFootprintPanel: View {
                             } catch {historyMessage=error.localizedDescription}
                         }
                     }.disabled(syncingHistory)
+                    }.controlSize(.small)
                     Text(syncingHistory ? "正在查询历史车次快照…" : "查询只发送公共车次号和版本号，不发送票面、乘车日期或上下车站。已缓存的时刻可离线使用。")
                         .font(.caption2).foregroundStyle(.secondary)
                     if !historyMessage.isEmpty {Text(historyMessage).font(.caption)}
@@ -131,9 +162,10 @@ struct PassportFootprintPanel: View {
                         Text("\(dated) 条已查到当期停站，\(references) 条有其他版次供核对，另有 \(snapshot.missing.count-dated-references) 条待补时刻。")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    DisclosureGroup("径路不完整 · \(snapshot.missing.count) 条，未计入里程") {
+                    if !snapshot.unresolved.isEmpty {
+                    DisclosureGroup("仍有缺口 · \(snapshot.unresolved.count) 程") {
                         VStack(alignment: .leading, spacing: 6) {
-                            ForEach(snapshot.missing) { item in
+                            ForEach(snapshot.unresolved) { item in
                                 let title="\(item.journey.date) · \(item.journey.train) · \(item.journey.from) → \(item.journey.to)"
                                 if let ev=item.timetable {
                                     DisclosureGroup(title) {
@@ -141,20 +173,30 @@ struct PassportFootprintPanel: View {
                                             Text(ev.table.stops.map(\.station).joined(separator:" → "))
                                             if let km=ev.kilometres.last {Text("\(ev.corridorDistance ? "经由参考里程" : "区间计价里程")：\(km) 公里。未计入地图轨道里程。")}
                                             else {Text(ev.referenceOnly ? "此版的停站供核对，仍缺乘车日时刻。" : "已查到乘车日站序，来源未提供可核对的区间里程。")}
-                                            if let coverage=item.coverage { PassportPartialRouteView(coverage:coverage,rideID:item.journey.id,kilometres:ev.kilometres,train:item.journey.train) { retry += 1 } }
+                                            if let coverage=item.coverage {
+                                                #if os(macOS)
+                                                PassportPartialRouteView(coverage:coverage,rideID:item.journey.id,kilometres:ev.kilometres,train:item.journey.train,onChange:{ retry += 1 },mainMap:model.map)
+                                                #else
+                                                PassportPartialRouteView(coverage:coverage,rideID:item.journey.id,kilometres:ev.kilometres,train:item.journey.train,onChange:{ retry += 1 })
+                                                #endif
+                                            }
                                             else { PassportMapChoices(rideID:item.journey.id,from:item.journey.from,to:item.journey.to) }
                                             if let issue=item.coverageIssue, issue != item.reason { Text("分段核对：\(issue)") }
-                                            Text("\(ev.table.source.title)\n\(ev.table.source.note)\n\(item.reason)").foregroundStyle(.secondary)
+                                            Text("\(ev.table.source.title)\n\(ev.table.source.note)").foregroundStyle(.secondary)
+                                            if item.coverage==nil {Text(item.reason).foregroundStyle(.secondary)}
                                         }.textSelection(.enabled)
                                     }
-                                } else {
+                                } else if item.coverageIssue == nil {
                                     Text("\(title)\n\(item.coverageIssue ?? item.reason)").textSelection(.enabled)
                                     PassportMapChoices(rideID:item.journey.id,from:item.journey.from,to:item.journey.to,
-                                                       train:item.journey.train,riderKey:PassportMapChoices.riderKey(item.journey)) { retry += 1 }
+                                                       train:item.journey.train,wholeRide:item.journey) { retry += 1 }
+                                } else {
+                                    Text("\(title)\n\(item.coverageIssue ?? item.reason)").textSelection(.enabled)
                                 }
                             }
                             Button("重新检查本机径路") { retry += 1 }
                         }.font(.caption).padding(.top, 5)
+                    }
                     }
                 }
                 stampCollection(snapshot)
@@ -176,28 +218,28 @@ struct PassportFootprintPanel: View {
             }
         }
         .background(Color.railwayAccent.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+        .sheet(item:$reviewBatch,onDismiss:{
+            if reviewChanged { retry += 1; reviewChanged = false }
+        }) { batch in
+            PassportReviewQueue(batch:batch) { reviewChanged = true }
+        }
         .sheet(isPresented: $yearOpen) {
             if let snapshot {
                 PassportYearReview(rides: rides, sections: snapshot.sections,
-                                   alignment: model.map?.alignment ?? .mainlandGCJ, map: model.map)
+                                   alignment: model.map?.alignment ?? .mainlandGCJ, map: model.map, mapped:snapshot.mapRides)
             }
         }
         .sheet(isPresented: $mapOpen) {
             if let snapshot {
-                PassportMapView(sections: snapshot.sections, alignment: model.map?.alignment ?? .mainlandGCJ, focus: focus)
+                PassportMapView(rides:snapshot.mapRides, alignment: model.map?.alignment ?? .mainlandGCJ, focus: focus)
             }
         }
         .task(id: Input(rides: rides, catalogueCount: model.timetables.count, trackCount: model.trackJourneys.count,
-                        retry: retry, lulu: library.lulu?.edition, archive: library.archive?.edition)) {
+                        retry: retry, selectionRevision:model.passportRouteRevision, lulu: library.lulu?.edition, archive: library.archive?.edition)) {
             do {
-                let result = try await PassportFootprint.load(rides, reusing: snapshot, timetableEvidence: {
-                    try await model.historicalPassengerRoutes.evidence(for:$0)
-                }, partialRoute: { try await model.passportPartialRoute($0,evidence:$1) },
-                   riderRoute:{try await model.passportRiderRoute($0)}) {
-                    try await model.passengerRoute($0, allowNetwork: false)
-                }
+                let result = try await model.passportFootprint(rides,reusing:snapshot)
                 try Task.checkCancellation()
-                if !result.sections.contains(where: { $0.id == focus }) { focus = nil }
+                if !result.mapRides.contains(where: { $0.id == focus }) { focus = nil }
                 snapshot = result
             } catch { /* A new selection or a closed passport cancelled this load. */ }
         }
@@ -207,12 +249,13 @@ struct PassportFootprintPanel: View {
         (metres / 1000).formatted(.number.precision(.fractionLength(1)))
     }
 
-    private func showFootprint(_ sections: [PassportFootprint.Section], metres: Double) {
-        guard !sections.isEmpty else { return }
+    private func showMapRides(_ rides:[PassportFootprint.MapRide]) {
+        guard !rides.isEmpty else {return}
         #if os(macOS)
         if let map = model.map {
-            map.showFootprint(sections.flatMap(\.legs),
-                              summary: "\(sections.count) 程 · 约 \(km(metres)) km")
+            let layers = FootprintTracks(rides, fill: fill).layers(heat: footprintHeat)
+            guard !layers.isEmpty else { return }
+            map.showFootprint(layers, summary:"\(rides.count) 程 · 里程按原记录统计 · 自动补线\(fill.title)")
             AtlasWorkspaceMode.show(.map)
         } else {
             mapOpen = true
@@ -244,6 +287,121 @@ struct PassportFootprintPanel: View {
     }
 }
 
+struct FootprintControls: View {
+    @Binding var heat: Bool
+    @Binding var fill: FootprintFill
+    var body: some View {
+        PassportFlow {
+            Toggle("按区段乘次染色", isOn: $heat).fixedSize()
+                .accessibilityIdentifier("passport-footprint-heat")
+            Picker("自动补线", selection: $fill) {
+                ForEach(FootprintFill.allCases, id: \.self) { Text($0.title).tag($0) }
+            }.pickerStyle(.segmented).fixedSize().accessibilityIdentifier("passport-footprint-fill")
+        }.font(.caption)
+    }
+}
+
+enum FootprintFill: String, CaseIterable {
+    case together, separate, hide
+    var title: String {
+        switch self {
+        case .together: "合画"
+        case .separate: "单独着色"
+        case .hide: "隐藏"
+        }
+    }
+}
+
+/// Only display geometry is combined. Keep mileage, route evidence and station labels on the original rides.
+struct FootprintTracks {
+    struct Key: Hashable {
+        let count: Int
+        let reference: Bool
+        let mixed: Bool
+    }
+    struct Group {
+        let key: Key
+        var legs: [[Coordinate]]
+    }
+    private struct Edge: Hashable {
+        let a, b: Int64
+        let alternate: Bool
+    }
+    private struct Passage {
+        let a, b: Coordinate
+        var count: Int
+        var last: UUID
+        var reference: Bool
+        var mixed = false
+    }
+    let groups: [Group]
+    let maximum: Int
+    let fill: FootprintFill
+    private static func vertex(_ c: Coordinate) -> Int64 {
+        Int64((c.latitude * 100000).rounded()) * 40000000 + Int64((c.longitude * 100000).rounded())
+    }
+
+    init(_ rides: [PassportFootprint.MapRide], fill: FootprintFill) {
+        self.fill = fill
+        var edges = [Edge: Int](), values = [Passage](), seen = Set<UUID>()
+        for ride in rides where seen.insert(ride.id).inserted {
+            for (i, leg) in ride.legs.enumerated() {
+                let ref = ride.dashed.contains(i)
+                if ref && fill == .hide { continue }
+                for (a, b) in zip(leg, leg.dropFirst()) where a.isValid && b.isValid {
+                    let u = Self.vertex(a), v = Self.vertex(b)
+                    if u == v { continue }
+                    let key = Edge(a: min(u, v), b: max(u, v), alternate: ref && fill == .separate)
+                    if let n = edges[key] {
+                        if values[n].last != ride.id {
+                            values[n].count += 1
+                            values[n].last = ride.id
+                        }
+                        if ref != values[n].reference { values[n].mixed = true }
+                        if !ref { values[n].reference = false }
+                    } else {
+                        edges[key] = values.count
+                        values.append(.init(a: a, b: b, count: 1, last: ride.id, reference: ref))
+                    }
+                }
+            }
+        }
+        var runs = [Key: [[Coordinate]]]()
+        for value in values {
+            let key = Key(count: value.count, reference: value.reference, mixed: value.mixed)
+            if let n = runs[key]?.indices.last, runs[key]?[n].last == value.a {
+                runs[key]![n].append(value.b)
+            } else {
+                runs[key, default: []].append([value.a, value.b])
+            }
+        }
+        maximum = runs.keys.map(\.count).max() ?? 0
+        groups = runs.map { Group(key: $0.key, legs: $0.value) }.sorted {
+            if $0.key.reference != $1.key.reference { return !$0.key.reference }
+            return $0.key.count < $1.key.count
+        }
+    }
+
+    private static let ramp = [[55,175,155],[15,126,159],[55,77,170],[140,49,145],[199,57,69]]
+    static func colour(_ count: Int, maximum: Int) -> RailColor {
+        let t = min(1, log(Double(max(1, count))) / log(Double(max(3, maximum)))) * Double(ramp.count - 1)
+        let i = min(Int(t), ramp.count - 2)
+        let components = (0..<3).map { j in
+            Int((Double(ramp[i][j]) + (t - Double(i)) * Double(ramp[i+1][j] - ramp[i][j])).rounded())
+        }
+        return RailColor(String(format: "#%02x%02x%02x", components[0], components[1], components[2]))!
+    }
+    func stroke(_ key: Key, heat: Bool) -> RailStroke {
+        let t = heat ? log(Double(key.count)) / log(Double(max(3, maximum))) : 0
+        var color = heat ? Self.colour(key.count, maximum: maximum) : RailColor("#08668a")!
+        if key.reference && fill == .separate { color = RailColor("#bd6a22")! }
+        return .init(color: color, width: 2.8 + t * 2.6, dash: key.reference ? [7, 5] : key.mixed ? [14,3,2,3] : [])
+    }
+    func layers(heat: Bool) -> [InspectionLayer] {
+        groups.map { .init(ink: $0.key.reference ? .second : .first, parts: $0.legs, customStroke: stroke($0.key, heat: heat)) }
+    }
+}
+
 struct FootprintInk {
     let paper, station, city, border, route: Color
     init(_ scheme: ColorScheme) {
@@ -258,39 +416,15 @@ struct FootprintInk {
 
 struct PassportOverviewMap: View {
     @Environment(\.colorScheme) private var scheme
-    let sections: [PassportFootprint.Section]
+    let rides:[PassportFootprint.MapRide]
     var heat = true
-    private struct Group {
-        let legs: [[Coordinate]]
-        var count: Int
-        let from: String, to: String
-    }
-    private static func key(_ legs: [[Coordinate]]) -> String {
-        func text(_ points: [Coordinate]) -> String {
-            points.map { "\(Int(($0.latitude * 10000).rounded()))/\(Int(($0.longitude * 10000).rounded()))" }
-                .joined(separator: ";")
-        }
-        let forward = legs.map(text).joined(separator: "|")
-        let backward = legs.reversed().map { text(Array($0.reversed())) }.joined(separator: "|")
-        return forward < backward ? forward : backward
-    }
-    // 同径路只画一条；往返方向按同一组处理，次数用于加深颜色。
-    private static func merge(_ sections: [PassportFootprint.Section]) -> [Group] {
-        var order = [String](), groups = [String: Group]()
-        for section in sections {
-            let key = key(section.legs)
-            if var group = groups[key] { group.count += 1; groups[key] = group }
-            else {
-                groups[key] = Group(legs: section.legs, count: 1, from: section.journey.from, to: section.journey.to)
-                order.append(key)
-            }
-        }
-        return order.compactMap { groups[$0] }
-    }
+    init(sections:[PassportFootprint.Section],heat:Bool=true){self.init(rides:sections.map(PassportFootprint.MapRide.init),heat:heat)}
+    init(rides:[PassportFootprint.MapRide],heat:Bool=true){self.rides=rides;self.heat=heat}
+    @AppStorage("railway-atlas-footprint-fill") private var fill = FootprintFill.together
     var body: some View {
-        let ink = FootprintInk(scheme), groups = Self.merge(sections)
+        let ink = FootprintInk(scheme), tracks = FootprintTracks(rides, fill: fill)
         Canvas { context, size in
-            let bounds = MapBounds(points: sections.flatMap { $0.legs.flatMap { $0 } })
+            let bounds = MapBounds(points: rides.flatMap { $0.legs.flatMap { $0 } })
             let center = bounds.center, cosine = max(0.1, cos(center.latitude * .pi / 180))
             let scale = min((size.width - 40) / max(0.02, (bounds.east - bounds.west) * cosine),
                             (size.height - 35) / max(0.02, bounds.north - bounds.south))
@@ -318,18 +452,19 @@ struct PassportOverviewMap: View {
                 context.stroke(contours(geography.coastLines + geography.hainan), with: .color(ink.border), lineWidth: 0.9)
             }
             var labels = [(String, CGPoint)]()
-            for group in groups {
-                let track = Path { p in
-                    for leg in group.legs {
-                        guard let start = leg.first else { continue }
+            for group in tracks.groups {
+                let style = tracks.stroke(group.key, heat: heat)
+                for leg in group.legs {
+                    let track = Path { p in
+                        guard let start = leg.first else { return }
                         p.move(to: point(start.latitude, start.longitude))
                         for c in leg.dropFirst() { p.addLine(to: point(c.latitude, c.longitude)) }
                     }
+                    context.stroke(track,with:.color(style.color.tint),style:.init(lineWidth:style.width * 0.78,lineCap:.round,lineJoin:.round,dash:style.dash.map { CGFloat($0) }))
                 }
-                let tint = heat ? ink.route.opacity(min(1, 0.55 + 0.18 * Double(group.count))) : ink.route
-                context.stroke(track, with: .color(tint),
-                               style: .init(lineWidth: 2 + CGFloat(min(2, group.count - 1)), lineCap: .round, lineJoin: .round))
-                for (name, c) in [(group.from, group.legs.first?.first), (group.to, group.legs.last?.last)] {
+            }
+            for ride in rides {
+                for (name, c) in [(ride.from, ride.legs.first?.first), (ride.to, ride.legs.last?.last)] {
                     if let c { labels.append((name, point(c.latitude, c.longitude))) }
                 }
             }
@@ -357,6 +492,19 @@ struct PassportOverviewMap: View {
                 }
             }
         }.background(ink.paper).clipShape(RoundedRectangle(cornerRadius: 8))
-        .accessibilityLabel("实乘足迹地图，共 \(sections.count) 段，可用地图区间逐段查看")
+        .accessibilityLabel("实乘足迹地图，共 \(rides.count) 程，可用地图区间逐程查看")
+        .overlay(alignment: .bottomLeading) {
+            if heat && tracks.maximum > 0 {
+                HStack(spacing: 8) {
+                    ForEach(Set([1,2,3,Int(sqrt(Double(tracks.maximum)).rounded()),tracks.maximum]).filter { $0 <= tracks.maximum }.sorted(), id: \.self) { n in
+                        HStack(spacing: 3) {
+                            Capsule().fill(FootprintTracks.colour(n, maximum: tracks.maximum).tint).frame(width: 14, height: 4)
+                            Text("\(n)次")
+                        }
+                    }
+                    if tracks.groups.contains(where: { $0.key.mixed }) { Text("点划线含参考") }
+                }.font(.caption2).padding(5).background(ink.paper.opacity(0.95), in: RoundedRectangle(cornerRadius: 6)).padding(4)
+            }
+        }
     }
 }

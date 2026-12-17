@@ -1,0 +1,7 @@
+PREFIX way: <https://www.openstreetmap.org/way/>
+PREFIX meta: <https://www.openstreetmap.org/meta/>
+SELECT ?way ?version ?member ?field ?value WHERE {
+  VALUES ?way { way:689880172 way:689880173 way:774708758 way:774708759 way:774708762 way:774708763 way:774708764 way:787010424 way:787010425 way:880100458 way:880100459 way:880100460 way:880100461 way:1061145192 way:1061145193 }
+  ?way way:member ?member; meta:version ?version .
+  ?member ?field ?value .
+} LIMIT 1400

@@ -28,7 +28,7 @@
         <path d="M8 24V15C8 11 11 8 15 8H24M15 24V19C15 15 18 12 22 12H24" stroke="var(--map-bar)" stroke-width="2.3" stroke-linecap="round"/>
         <circle cx="8" cy="22" r="2.8" fill="var(--map-bar)"/><circle cx="23" cy="12" r="2.8" fill="var(--map-bar)"/>
       </svg>
-      <h1>铁道漫游</h1><span title="构建 32" id="versionBadge">1.1.0</span>
+      <h1>铁道漫游</h1><span title="构建 32" title="1.1.0 stable · build 33" id="versionBadge">1.1.0</span>
     </div>
     <button type="button" id="quickStation" aria-label="搜索车站" aria-keyshortcuts="Control+K Meta+K" aria-controls="workspacePanel">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></svg>
@@ -142,8 +142,17 @@
             <button class="experience-tab" data-experience="quiz">猜城市</button>
           </div>
           </nav>
+          <details id="roamSources">
+            <summary><span>公共资料</span><span data-roam-status role="status">正在读取全国站表…</span></summary>
+            <div class="record-actions">
+              <select id="roamPreset" aria-label="公共时刻来源"></select>
+              <input id="roamURL" type="url" aria-label="公开目录地址" autocomplete="off" spellcheck="false" placeholder="HTTPS JSON">
+              <button id="roamApply" class="text-button" type="button" title="应用来源并刷新"><svg class="lucide lucide-refresh-cw" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /> <path d="M8 16H3v5" /> </svg>刷新</button>
+              <button id="roamReset" type="button" class="text-button" title="恢复本站分片">恢复默认</button>
+            </div>
+          </details>
           <section class="experience-page" data-experience-page="passport">
-            <button type="button" class="text-button wide-button" id="openPointsHelp">12306 积分助手 · 导入乘车记录</button>
+            <button type="button" class="text-button" id="openPointsHelp">12306 积分助手 · 导入乘车记录</button>
             <div id="androidTicketScan" class="record-actions" hidden><button id="scanPhoto" class="primary-button" type="button">拍摄纸票</button><button id="scanAlbum" class="text-button" type="button">从照片还原票面</button></div>
             <dialog id="paperScanDialog" class="station-dialog" aria-labelledby="paperScanTitle">
               <form id="paperScanForm" class="dialog-content local-form" autocomplete="off">
@@ -158,7 +167,15 @@
                 </div>
               </form>
             </dialog>
+            <nav id="passportShelves" class="passport-shelves" aria-label="经历">
+              <button type="button" data-shelf="travelled" aria-pressed="true">真实乘车</button>
+              <button type="button" data-shelf="browsed" aria-pressed="false">浏览</button>
+              <button type="button" data-shelf="simulated" aria-pressed="false">模拟</button>
+            </nav>
+            <div id="passportActivityList" class="passport-grid" hidden></div>
+            <div id="passportLedger">
             <div id="passportSummary" class="passport-summary"></div>
+            <div class="passport-tools">
             <details id="yearReview" class="field-group"><summary>年度回顾<span class="group-value" id="yearReviewValue"></span></summary>
               <div class="year-head">
                 <label class="inline-field"><span class="visually-hidden">年份</span><select id="yearReviewYear"></select></label>
@@ -177,12 +194,16 @@
               <div class="footprint-head"><p id="footprintStats" class="panel-note" role="status"></p><button id="footprintOnMap" class="text-button" type="button" disabled>在地图上看</button></div>
               <button id="footprintHistory" class="text-button" type="button" hidden>批量核对历史停站</button>
               <div id="footprintHistoryResult" class="panel-note" aria-live="polite"></div>
-              <label class="toggle-row"><input id="footprintHeat" type="checkbox" checked> 同径路只画一次，按乘车次数加深颜色</label>
+              <div class="record-actions">
+                <label class="toggle-row"><input id="footprintHeat" type="checkbox" checked> 按区段乘次染色</label>
+                <label class="inline-field">自动补线<select id="footprintFill"><option value="together">合画</option><option value="separate">单独着色</option><option value="hide">隐藏</option></select></label>
+                <div id="footprintLegend" aria-live="polite"></div>
+              </div>
               <div id="footprintMap" style="height:260px;min-width:0" aria-label="所选记录的实际区间地图"></div>
               <div id="footprintStamps" class="record-actions"></div>
             </details>
-            <details class="field-group" id="journeyFormGroup"><summary>记一程<span class="group-value">手填一条乘车记录</span></summary>
-              <form id="journeyForm" class="local-form">
+            <details class="field-group" id="journeyFormGroup"><summary>记一程</summary>
+              <form id="journeyForm" class="local-form" autocomplete="off">
                 <label>乘车日期<input name="date" type="date" required></label>
                 <div class="two-fields">
                   <label>车次<input name="train" type="text" placeholder="可留空"></label>
@@ -196,6 +217,21 @@
                   <label>发车时间<input name="departure" type="time"></label>
                   <label>票价（元）<input name="fare" type="text" inputmode="decimal" maxlength="100" placeholder="可留空，如 98.5"></label>
                 </div>
+                <div class="two-fields ticket-numbers">
+                  <label>上票号<input name="printedNumber" maxlength="100" spellcheck="false" placeholder="选填"></label>
+                  <label>下票号<input name="printedSerial" maxlength="100" spellcheck="false" placeholder="选填"></label>
+                </div>
+                <details><summary>座席及票面信息（选填）</summary>
+                  <div class="two-fields">
+                    <label>席别<input name="seatClass" maxlength="100"></label>
+                    <label>车厢<input name="coach" maxlength="100"></label>
+                    <label>座位或铺位<input name="seat" maxlength="100" autocapitalize="off"></label>
+                    <label>票价属性<input name="attribute" maxlength="100" placeholder="如学生票"></label>
+                    <label>票面标记<input name="printedMarks" maxlength="100"></label>
+                    <label>纸票种类<input name="paperKind" maxlength="100"></label>
+                    <label>票面用语<input name="paperUsage" maxlength="100"></label>
+                  </div>
+                </details>
                 <label>备注<textarea name="note" rows="2"></textarea></label>
                 <button class="primary-button" type="submit">保存记录</button>
               </form>
@@ -207,12 +243,11 @@
                 <label class="file-button">导入护照 JSON / 表格<input id="importPassport" type="file" accept=".json,.csv,.tsv,application/json,text/csv,text/tab-separated-values"></label>
               </div>
               <details id="passportPointsHelp">
-                <summary>12306 积分助手 · Edge / Chrome / Chromium</summary>
-                <p class="panel-note">在电脑上解压并加载扩展。打开 12306 积分查询，逐笔展开明细，点「导出护照导入文件」，再回这里选择 CSV。</p>
+                <summary>用 12306 积分助手导入（桌面 Edge）</summary>
+                <p class="panel-note">在电脑 Edge 安装扩展，登录 12306 官网并亲自展开积分明细。点「导出护照导入文件」，再用上面的「导入记录」选 CSV。手机也可以接收并导入这份文件。</p>
                 <p class="panel-note"><strong>座位号、铺位不能自动填写。</strong>可对照手机 12306 手填，也可留空。导入后，座位和票价保存在对应车票里；要补价，点记录旁的「补票价」。</p>
-                <p class="panel-note"><a href="./guide/points.html" target="_blank" rel="noopener">三步安装说明</a> ·
-                  <a href="./guide/railway-passport-points-1.4.1.zip" download>下载扩展 ZIP</a> ·
-                  <a href="https://cx.12306.cn/tlcx/memberApp.html" target="_blank" rel="noopener noreferrer">12306 会员中心</a></p>
+                <p><a href="./guide/railway-passport-points-1.4.1.zip">下载积分助手 1.4.1</a> ·
+                  <a href="./guide/points.html">Edge、Chrome 与 Chromium 安装说明</a></p>
                 <button type="button" id="choosePointsCsv" class="primary-button">选择护照 CSV</button>
                 <p class="panel-note"><a href="https://github.com/WonGary/railway-atlas/releases/download/web-v0.9.0-r2/railway-passport-points-1.4.1.zip" target="_blank" rel="noopener noreferrer">GitHub 备用下载</a></p>
               </details>
@@ -232,6 +267,7 @@
               <label class="file-button">选本地 rdat.json<input id="datedTimetableFile" type="file" accept=".json,application/json"></label>
               <p id="datedTimetableStatus" role="status"></p><div id="datedTimetableResults"></div>
             </details>
+            </div>
             <div id="passportEmpty" class="passport-empty" hidden>
               <p>还没有旅程记录。手填一程，或导入 12306 积分助手、旧备份的文件。</p>
               <div class="record-actions">
@@ -240,7 +276,15 @@
               </div>
             </div>
             <div class="passport-toolbar">
-              <label>视图<select id="passportViewMode"><option value="compact">简洁</option><option value="detailed">详细</option></select></label>
+              <input type="search" id="passportQuery" placeholder="车次、车站、日期、票号" aria-label="搜索行程" autocomplete="off">
+              <label>状态<select id="passportStatusFilter"><option value="">全部记录</option><option value="travelled">已乘坐</option><option value="needsReview">待核对</option><option value="cancelled">未乘坐</option></select></label>
+              <label>乘车人<select id="passportOwnerFilter"><option value="">全部归属</option><option>本人</option><option>非本人</option><option>待核对</option></select></label>
+              <label class="toggle-row"><input id="passportMissingFare" type="checkbox">只看缺票价</label>
+              <div role="group" aria-label="行程视图" class="passport-shelves" id="journeyModes">
+                <button type="button" data-mode="compact" aria-pressed="true">简洁</button>
+                <button type="button" data-mode="detailed" aria-pressed="false">详细</button>
+              </div>
+              <select id="passportViewMode" aria-label="行程视图" hidden><option value="compact">简洁</option><option value="detailed">详细</option></select>
               <button id="passportSelectAll" class="text-button" type="button">全选当前记录</button>
               <button id="passportLedgerOpen" class="text-button" type="button">连续编辑</button>
               <dialog id="passportLedgerDialog" class="station-dialog" aria-label="连续编辑行程"><div class="dialog-content">
@@ -266,8 +310,8 @@
               </div>
             </div>
             <div id="passportCardWork" hidden><span id="passportCardProgress" role="status"></span> <button id="passportCancelCards" class="text-button" type="button">取消</button></div>
-            <label class="toggle-row"><input id="passportMissingFare" type="checkbox">只看缺票价</label>
-            <div id="passportList" class="record-list"></div>
+            <div id="passportList" class="record-list passport-grid"></div>
+            </div>
             <dialog id="passportFareDialog" class="station-dialog" aria-labelledby="passportFareTitle">
               <form id="passportFareForm" class="dialog-content local-form">
                 <h3 id="passportFareTitle">编辑票价</h3>
@@ -641,6 +685,8 @@
               <span><i class="legend-line metro-line"></i>城市轨道（按线路着色）</span>
               <span><i class="legend-line railway-construction"></i>铁路在建或规划</span>
               <span><i class="legend-line construction-line"></i>城轨在建或规划</span>
+              <span><i class="legend-station" aria-hidden="true"></i>枢纽与换乘站</span>
+              <small>放大查看普通车站、站区和细轨。点选线路可高亮。</small>
             </div>
           </details>
           <button class="collapse-button" data-fold type="button" aria-label="收起地图图例">−</button>
@@ -697,6 +743,7 @@
         <label>
           API 地址
           <input id="endpointInput" type="url" autocomplete="off" spellcheck="false">
+          <select id="endpointPreset" aria-label="填入服务地址"></select>
         </label>
         <div class="two-fields">
           <label>
@@ -758,6 +805,7 @@
       <div id="conversation" class="conversation" aria-live="polite">
         <div class="empty-conversation">点选地图要素后，可以询问线路、站点或换乘。也可以选择不附带地图资料。</div>
       </div>
+      <button id="replyFollow" type="button" class="text-button" hidden>↓ 回到最新</button>
       <form id="assistantForm" class="composer">
         <textarea id="questionInput" rows="1" placeholder="输入问题，按 ⌘/Ctrl + Enter 发送"></textarea>
         <div class="composer-footer">
@@ -838,7 +886,8 @@
   <script src="./packed-rail.js"></script>
   <script src="./rail-layers.js"></script>
   <link rel="stylesheet" href="./station-directory/panel.css">
-  <script src="./station-directory/national.js"></script>
+  <script src="./roam-encoding.js"></script>
+  <script src="./roam-feed.js"></script>
   <script src="./data/journey-aliases.js"></script>
   <script src="./station-directory/cnrail.js"></script>
   <script src="./station-directory/catalog.js"></script>
@@ -862,6 +911,7 @@
   <script src="./assistant-reader/render.js"></script>
   <script src="./assistant-stream.js"></script>
   <script src="./app.js"></script>
+  <script src="./games/transfer-coverage.js"></script>
   <script src="./rail-games.js"></script>
   <script src="./route-inspector.js"></script>
   <script>

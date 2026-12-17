@@ -1061,8 +1061,9 @@ struct RailwayPostcardView: View {
                     if style.usesTicketStock {
                         Toggle("完整票面文字码", isOn: $ticket.fullTicketQR)
                     }
-                    Button("生成区间分享码", systemImage:"qrcode") {
+                    Button("准备公开区间", systemImage:"square.and.arrow.up") {
                         let key = routeKey, draft = journey
+                        shareURL = nil; shareCode = nil; shareKey = ""; printShareCode = false
                         Task {
                             do {
                                 let url = try await PostcardRouteShare.url(draft)
@@ -1074,15 +1075,20 @@ struct RailwayPostcardView: View {
                             } catch { if key == routeKey { self.error = error.localizedDescription } }
                         }
                     }.disabled(currentRoute == nil)
-                    if shareKey == routeKey, let shareURL, let shareCode {
-                        Image(decorative:shareCode, scale:1).interpolation(.none).resizable().frame(width:120,height:120)
+                    if shareKey == routeKey, let shareURL {
+                        Text("对方能看到乘车日期、公开车次、上下车站和开点。链接不含票面、座位或备注。")
+                            .font(.caption).foregroundStyle(.secondary)
                         ShareLink("分享公开车次区间", item:shareURL)
-                        if style.usesTicketStock {
-                            Toggle("用区间链接替换票面文字码", isOn: $printShareCode)
-                        }
-                        Button("保存分享码") {
-                            do { format = .png; output = PostcardDocument(try format.encode(shareCode)); exporting = true }
-                            catch { self.error = error.localizedDescription }
+                        Button("复制公开链接") { AssistantClipboard.copy(shareURL.absoluteString) }
+                        if let shareCode {
+                            Image(decorative:shareCode, scale:1).interpolation(.none).resizable().frame(width:120,height:120)
+                            if style.usesTicketStock {
+                                Toggle("用区间链接替换票面文字码", isOn: $printShareCode)
+                            }
+                            Button("保存纯二维码图片") {
+                                do { format = .png; output = PostcardDocument(try format.encode(shareCode)); exporting = true }
+                                catch { self.error = error.localizedDescription }
+                            }
                         }
                     }
                 }

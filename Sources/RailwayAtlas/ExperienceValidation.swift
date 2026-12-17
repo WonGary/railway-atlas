@@ -8,6 +8,10 @@ import SwiftUI
 enum ExperienceValidation {
     static let flag = "--experiences-check"
     static func run(directory: URL) async throws {
+        if let n=CommandLine.arguments.firstIndex(of:"--passport-route-probe"),CommandLine.arguments.indices.contains(n+1) {
+            try await PassportFootprintValidation.publicRoutes(URL(fileURLWithPath:CommandLine.arguments[n+1]),output:directory)
+            return
+        }
         if CommandLine.arguments.contains("--postcard-delivery-check") {
             try await PostcardDeliveryValidation.run(in: directory)
             return

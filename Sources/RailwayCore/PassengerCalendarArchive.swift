@@ -10,6 +10,28 @@ final class PassengerCalendarArchive {
     }
     private struct Result: Decodable {
         let base: String, origin: String, codes: [String], calls: [PublicPassengerCalendar.Call]
+        let explicit: Bool?
+    }
+    func lookup(_ q: DatedTrainQuery) throws -> [DatedTrainHit] {
+        var hits = [DatedTrainHit]()
+        for base in editions(q.day) {
+            try Task.checkCancellation()
+            guard let lookup = try index(base) else { continue }
+            let js = lookup.call(withArguments: [q.day, q.codes, q.station, "", "", true])
+            guard lookup.context.exception == nil, let rows = js?.toArray() else { throw DataError.invalid("本机调图查询失败") }
+            let results = try JSONDecoder().decode([Result].self, from: JSONSerialization.data(withJSONObject: rows))
+            for row in results where !Set(row.codes).isDisjoint(with: q.codes) {
+                let file = name(base), stamp = try directory.appendingPathComponent(file).resourceValues(forKeys: [.contentModificationDateKey])
+                let note = row.explicit == true ? "已核对该车的开行日期规则。" : "该期日历按每日排图。"
+                let source = RailEvidence(title: "历史开行日历 · \(base) 调图", url: "https://github.com/\(manifest.repository)/blob/\(manifest.commit)/js/\(file)",
+                    retrievedOn: String(ISO8601DateFormatter().string(from: stamp.contentModificationDate ?? Date()).prefix(10)), note: note)
+                let table = RailTimetable(id: "edition:\(base):\(q.train):\(row.origin):\(hits.count)", train: q.train, serviceDate: row.origin,
+                    source: source, stops: row.calls.map { .init($0.name, arrival: $0.arrival, departure: $0.departure) })
+                try table.validate()
+                hits.append(.init(table, .calendar))
+            }
+        }
+        return hits
     }
     private let directory: URL, manifest: Manifest, script: String, metadata: String
     private var indices = [String:JSValue]()
@@ -118,7 +140,8 @@ final class PassengerCalendarArchive {
             matches += try JSONDecoder().decode([Result].self,from:JSONSerialization.data(withJSONObject:rows))
         }
         guard matches.count == 1, let hit = matches.first, !Set(hit.codes).isDisjoint(with:codes),
-              hit.calls.count >= 2, hit.calls.first?.name == ride.from, hit.calls.last?.name == ride.to else { return nil }
+              hit.calls.count >= 2, hit.calls.first.map({ RailStationCall.key($0.name) }) == RailStationCall.key(ride.from),
+              hit.calls.last.map({ RailStationCall.key($0.name) }) == RailStationCall.key(ride.to) else { return nil }
         let url = directory.appendingPathComponent(name(hit.base))
         let retrieved = (try? url.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? Date()
         let source = RailEvidence(title:"历史车次日历 · \(hit.base) 调图",

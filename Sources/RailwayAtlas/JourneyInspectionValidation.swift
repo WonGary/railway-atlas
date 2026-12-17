@@ -67,7 +67,7 @@ enum JourneyInspectionValidation {
             try await map.showInspectionLine(physical, report: primary)
             #endif
             record.stage = "线路全线与站所"
-            try await until("全线站序") { map.lineFocus?.inspectionDirectory?.title == physical.title }
+            try await until("全线站序") { map.lineFocus?.inspectionDirectory?.title == physical.title && map.lineFocus?.paths.isEmpty == false }
             record.physicalLine = physical.title; record.stationCount = physical.stops.count
             record.lineCoverage = map.lineFocus?.inspectionSummary ?? ""
             record.lineParts = map.lineFocus?.paths.count ?? 0; record.pinnedStations = map.stationBoardPins.count
@@ -272,7 +272,7 @@ enum JourneyInspectionValidation {
             return false
         } } catch { throw DataError.invalid("\(error.localizedDescription)（\(labels.sorted().prefix(24).joined(separator: "、"))）") }
     }
-    private static func enter(_ id: String, placeholder: String, value: String, _ window: NSWindow) async throws {
+    static func enter(_ id: String, placeholder: String, value: String, _ window: NSWindow) async throws {
         try await until("输入框 \(id)") {
             if clickProbe(id, in: window), let editor = window.firstResponder as? NSTextView {
                 editor.insertText(value, replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
@@ -321,7 +321,7 @@ extension View {
         #if os(macOS)
         if CommandLine.arguments.contains(JourneyInspectionValidation.flag) ||
             (CommandLine.arguments.contains("--ui-smoke") &&
-             (CommandLine.arguments.contains("--station-directory-check") || CommandLine.arguments.contains("--line-focus-check"))) {
+             (CommandLine.arguments.contains("--station-directory-check") || CommandLine.arguments.contains("--line-focus-check") || CommandLine.arguments.contains("--entry-window-check"))) {
             background(InspectionControlMarker(name: name).allowsHitTesting(false))
         } else { self }
         #else

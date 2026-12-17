@@ -56,7 +56,8 @@ extension RailStation {
             tags["railway"] == "halt" ? .halt : .railway
         let category: RailCategory = urban ? .urban : .classify(tags)
         let width = lineWidth ?? RailAppearance(category: category, colors: []).lineWidth(zoom: zoom, settings: settings)
-        let radius = width * settings.stationRadiusMultiplier
+        let hub = [.major, .connection, .interchange].contains(kind)
+        let radius = max(1.1, width * (zoom < 12 && !hub ? 0.78 : 1) * settings.stationRadiusMultiplier)
         return StationAppearance(kind: kind, radius: radius,
                                  filled: [.railway, .major, .connection].contains(kind),
                                  colors: colors.isEmpty ? [RailColor(urban ? "#657D8A" : "#346477")!] : colors)

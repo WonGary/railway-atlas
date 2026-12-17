@@ -18,10 +18,13 @@ actor LuluEditionIndex {
     private struct RoutingArchive:Decodable {let schema:Int,kind:String,edition:String,routing:LuluRouteDatabase}
     private var topologyFiles = [Version]()
     private var topologies = [(String,LuluRouteDatabase)]()
+    private var nearbyFiles = [Version]()
+    private var nearbyTopologies = [(String,LuluRouteDatabase)]()
     private var commonIndices = [(String,LuluRouteDatabase.CorridorLookup)]()
     private struct PairKey:Hashable {let from:String,to:String,km:Int}
     private enum Witness {case absent, ambiguous, match(LuluRoutePlan,[String])}
     private var commonCache=[PairKey:Witness]()
+    private var platformCache=[URL:(Date?,[String:[LuluTimetableSnapshot.Service]])]()
     // Local r6 opt-in only. Older app revisions must not discover a new edition
     // in their shared archive and silently change the user's existing results.
     private var privateEdition:URL?
@@ -37,6 +40,82 @@ actor LuluEditionIndex {
             privateEdition=support.appendingPathComponent("Railway Atlas Development",isDirectory:true)
                 .appendingPathComponent(Self.archiveName,isDirectory:true).appendingPathComponent("lulutong.json")
         }
+    }
+    /// Read only the local publisher archive. Do not rewrite the old conversion or active library.
+    private func platformArchive(_ dir:URL, edition:String)throws -> [String:[LuluTimetableSnapshot.Service]] {
+        struct FileProof:Decodable {let bytes:Int,sha256:String}
+        struct Proof:Decodable {let edition,kind,package,publisherCertSHA256:String;let files:[String:FileProof]}
+        let manifest=dir.appendingPathComponent("provenance.json")
+        func data(_ url:URL, _ cap:Int)throws->Data {
+            let v=try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+            guard v.isRegularFile==true,v.isSymbolicLink != true,let size=v.fileSize,(1...cap).contains(size) else{throw DataError.invalid("站台资料大小或类型无效")}
+            return try Data(contentsOf:url,options:.mappedIfSafe)
+        }
+        let stamp=try manifest.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate
+        if let cached=platformCache[dir],cached.0==stamp{return cached.1}
+        let p=try JSONDecoder().decode(Proof.self,from:data(manifest,300_000))
+        guard p.edition==edition,p.kind=="publisher-signed-apk-embedded-timetable",p.package=="com.lltskb.lltskb",
+              p.publisherCertSHA256=="9259ac9b627473bcadaef5e537d87e0dfd26b3e8e86a4dfa292d13de719706e2" else{throw DataError.invalid("站台归档的版次或来源不符")}
+        func raw(_ name:String)throws->Data {
+            let b=try data(dir.appendingPathComponent("resources").appendingPathComponent(name),8_000_000)
+            guard let proof=p.files["res/"+name],proof.bytes==b.count,
+                  proof.sha256==SHA256.hash(data:b).map({String(format:"%02x",$0)}).joined() else{throw DataError.invalid("站台文件与归档清单不符")}
+            return b
+        }
+        var snapshot=try JSONDecoder().decode(LuluTimetableSnapshot.self,from:data(dir.appendingPathComponent("lulutong.json"),80_000_000))
+        guard snapshot.edition==edition else {throw DataError.invalid("站台与停站版次不同")}
+        try snapshot.attachArchivedPlatforms(table:raw("C2.dat"),trainNames:raw("DO"),stationNames:raw("ry"),editionText:raw("9a.txt"))
+        var idx=[String:[LuluTimetableSnapshot.Service]]()
+        for s in snapshot.services {for alias in LuluRouteDatabase.trainNames(s.train){idx[alias,default:[]].append(s)}}
+        if platformCache.count>=2{platformCache.removeAll()}
+        platformCache[dir]=(stamp,idx);return idx
+    }
+    func stationNotes(for ev:HistoricalPassengerRoutes.Evidence, seams:[PassportRouteCoverage.StationSeam],
+                      current:LuluTimetableSnapshot?) -> [Int:String] {
+        guard !seams.isEmpty,let origin=ev.originDayForMatching,
+              let lower=RailCivilDate.addingDays(-93,to:origin),let upper=RailCivilDate.addingDays(93,to:origin) else{return [:]}
+        let calls=ev.table.stops
+        var notes=[Int:[String:Set<String>]](),issues=Set<String>()
+        func examine(_ services:[LuluTimetableSnapshot.Service],_ day:String){
+            for seam in seams {
+                let values=LuluPlatformMatch.labels(services,aliases:ev.trainNumbers,origin:origin,boardDay:ev.table.serviceDate,calls:calls,at:seam.stopIndex)
+                if !values.isEmpty {notes[seam.stopIndex,default:[:]][day,default:[]].formUnion(values)}
+            }
+        }
+        if let current,lower<=current.edition,current.edition<=upper {examine(current.services,current.edition)}
+        for v in available().filter({lower<=$0.day && $0.day<=upper && $0.file != privateEdition}).prefix(8) {
+            do {
+                let c=try catalog(v.file,edition:v.day)
+                examine(Set(ev.trainNumbers.flatMap{c.indices[$0] ?? []}).map{c.snapshot.services[$0]},v.day)
+            } catch {issues.insert(v.day)}
+        }
+        if let support=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first,
+           folder.standardizedFileURL.path.hasPrefix(support.appendingPathComponent("RailwayAtlas").path+"/") ||
+            CommandLine.arguments.contains("--passport-route-probe") {
+            let root=support.appendingPathComponent("Railway Atlas Development")
+            let dirs=(try? FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:[.isDirectoryKey,.isSymbolicLinkKey])) ?? []
+            for dir in dirs.sorted(by:{$0.lastPathComponent<$1.lastPathComponent}) where dir.lastPathComponent.hasPrefix("路路通归档-") {
+                let parts=dir.lastPathComponent.split(separator:"-")
+                guard parts.count==3,parts[1].count==8,parts[1].allSatisfy(\.isNumber) else{continue}
+                let s=String(parts[1]),day="\(s.prefix(4))-\(s.dropFirst(4).prefix(2))-\(s.suffix(2))"
+                guard lower<=day,day<=upper,(try? dir.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink) != true else{continue}
+                do {
+                    let idx=try platformArchive(dir,edition:day)
+                    examine(ev.trainNumbers.sorted().flatMap{idx[$0] ?? []},day)
+                } catch {issues.insert(day)}
+            }
+        }
+        func stamp(_ m:Int)->String {let d=RailCivilDate.addingDays(m/1440,to:ev.table.serviceDate) ?? ev.table.serviceDate
+            return "\(d) "+String(format:"%02d:%02d",m%1440/60,m%60)}
+        return Dictionary(uniqueKeysWithValues:seams.map{ seam in
+            let i=seam.stopIndex, times=[calls[i].arrival.map{stamp($0)+" 到"},calls[i].departure.map{stamp($0)+" 开"}].compactMap{$0}.joined(separator:"，")
+            let rows=notes[i] ?? [:], labels=Set(rows.values.flatMap{$0})
+            var lines=rows.keys.sorted().map{"路路通 \($0) 版：站台／股道参考「\((rows[$0] ?? []).sorted().joined(separator:"、"))」"}
+            if lines.isEmpty {lines=["本机查到的版次中没有匹配的站台／股道记录。"]}
+            if labels.count>1 {lines.append("有不同参考值，未选定。")}
+            if !issues.isEmpty {lines.append("未能读取版次："+issues.sorted().joined(separator:"、"))}
+            return (i,([times]+lines).joined(separator:"\n"))
+        })
     }
     private func readVersion(_ file:URL) throws -> Data {
         let data=try Data(contentsOf:file,options:.mappedIfSafe)
@@ -67,8 +146,8 @@ actor LuluEditionIndex {
         return result.sorted { $0.day != $1.day ? $0.day > $1.day : $0.file.path < $1.file.path }
     }
 
-    private func loadTopologies() throws {
-        let all=available()
+    private func topologySelection(window:ClosedRange<String>? = nil) throws -> [Version] {
+        let all=available().filter{window?.contains($0.day) ?? true}
         let days=Set(all.map(\.day)).sorted(by:>).prefix(8)
         let directory=folder.deletingLastPathComponent().appendingPathComponent("LuluRoutingEditions")
         let files=(try? FileManager.default.contentsOfDirectory(at:directory,includingPropertiesForKeys:[.isRegularFileKey,.fileSizeKey,.contentModificationDateKey],options:[.skipsHiddenFiles])) ?? []
@@ -79,14 +158,18 @@ actor LuluEditionIndex {
                   values.isRegularFile==true,values.isSymbolicLink != true,let size=values.fileSize,(1...16_000_000).contains(size) else{return nil}
             return Version(file:file,day:day,bytes:size,modified:values.contentModificationDate)
         }.sorted{$0.day>$1.day}
-        let selected=all.filter {days.contains($0.day)}+Array(extra.prefix(8))
+        let selected:[Version]
+        if let window {selected = all + extra.filter{window.contains($0.day)}}
+        else {selected=all.filter {days.contains($0.day)}+Array(extra.prefix(8))}
         guard selected.count<=32 else {throw DataError.invalid("本地经由库的同版修订过多")}
-        if selected != topologyFiles {
+        return selected
+    }
+    private func readTopologies(_ selected:[Version]) throws -> [(String,LuluRouteDatabase)] {
             var loaded=[(String,LuluRouteDatabase)]()
             for v in selected {
                 try Task.checkCancellation()
                 let bytes=try readVersion(v.file)
-                if v.file.deletingLastPathComponent().path==directory.path {
+                if v.file.deletingLastPathComponent().lastPathComponent=="LuluRoutingEditions" {
                     let item=try JSONDecoder().decode(RoutingArchive.self,from:bytes)
                     guard item.kind=="routing-only",item.schema==1,item.edition==v.day else{throw DataError.invalid("路路通经由快照类型或版本不符")}
                     try item.routing.validate();loaded.append((v.day,item.routing));continue
@@ -95,7 +178,12 @@ actor LuluEditionIndex {
                 guard item.edition==v.day else{throw DataError.invalid("路路通快照目录与包内版本不符")}
                 if let t=item.routing { try t.validate(); loaded.append((v.day,t)) }
             }
-            topologies=loaded;topologyFiles=selected;commonIndices=[];commonCache.removeAll()
+            return loaded
+    }
+    private func loadTopologies() throws {
+        let selected=try topologySelection()
+        if selected != topologyFiles {
+            topologies=try readTopologies(selected);topologyFiles=selected;commonIndices=[];commonCache.removeAll()
         }
     }
     func datedPlan(_ proof:DatedServiceKey,current:LuluRouteDatabase?,edition:String)throws -> (LuluRoutePlan,[String])? {
@@ -115,17 +203,38 @@ actor LuluEditionIndex {
     /// Distinct editions must agree on the directed alignment. A conflicting witness vetoes the fallback.
     func corroboratedPlan(for evidence: HistoricalPassengerRoutes.Evidence, current: LuluRouteDatabase?,
                           currentEdition: String) throws -> (LuluRoutePlan,[String])? {
-        try loadTopologies()
+        try matchingPlan(for:evidence,current:current,currentEdition:currentEdition,window:nil)
+    }
+
+    /// Used only to constrain an *unverified* overview. A topology close to the train's
+    /// origin day may rule out a corridor; a later timetable cannot veto an earlier ride.
+    /// Keep the dated-key and bracketing checks upstream. Even one nearby topology can
+    /// constrain the drawing, but never turns it into a verified historical path.
+    func referenceConstraint(for evidence:HistoricalPassengerRoutes.Evidence,current:LuluRouteDatabase?,
+                             currentEdition:String,origin:String) throws -> (LuluRoutePlan,[String])? {
+        guard let low=RailCivilDate.addingDays(-45,to:origin),let high=RailCivilDate.addingDays(45,to:origin)
+        else {throw DataError.invalid("无法确定参考径路的日期")}
+        return try matchingPlan(for:evidence,current:current,currentEdition:currentEdition,window:low...high)
+    }
+
+    private func matchingPlan(for evidence:HistoricalPassengerRoutes.Evidence,current:LuluRouteDatabase?,
+                              currentEdition:String,window:ClosedRange<String>?) throws -> (LuluRoutePlan,[String])? {
         var first:LuluRoutePlan?, witnesses=Set<String>()
-        let allTopologies=topologies + (current.map{[(currentEdition,$0)]} ?? [])
-        for (day,topology) in allTopologies {
+        let archived:[(String,LuluRouteDatabase)]
+        if let window {
+            let selected=try topologySelection(window:window)
+            if selected != nearbyFiles {nearbyTopologies=try readTopologies(selected);nearbyFiles=selected}
+            archived=nearbyTopologies
+        } else {try loadTopologies();archived=topologies}
+        let allTopologies=archived + (current.map{[(currentEdition,$0)]} ?? [])
+        for (day,topology) in allTopologies where window?.contains(day) ?? true {
             try Task.checkCancellation()
             guard let plan=try topology.historicalSection(train:evidence.routingTrain,stations:evidence.table.stops.map(\.station),
                                                           kilometres:evidence.kilometres,edition:day) else {continue}
             if let first,!first.sameAlignment(as:plan) {throw DataError.invalid("路路通不同版本给出了不同的区间经由，无法确定轨迹")}
             if first==nil {first=plan};witnesses.insert(day)
         }
-        guard let first,witnesses.count>=2 else {return nil}
+        guard let first,witnesses.count >= (window == nil ? 2 : 1) else {return nil}
         return (first,witnesses.sorted())
     }
 
@@ -242,16 +351,13 @@ actor LuluEditionIndex {
                 let c = try catalog(file, edition: day)
                 for i in Set(aliases.flatMap { c.indices[$0] ?? [] }).sorted() {
                     let svc = c.snapshot.services[i]
-                    let pairs = svc.stops.indices.filter { svc.stops[$0].station == ride.from }.flatMap { a in
-                        svc.stops.indices.filter { $0 > a && svc.stops[$0].station == ride.to }.map { (a, $0) }
+                    let query = try DatedTrainQuery(train:ride.train,day:ride.date,boardingAt:ride.from)
+                    for origin in query.originDays(for:svc.stops) where svc.validFrom <= origin && origin <= svc.validThrough {
+                        let t = try c.snapshot.timetable(svc, on: origin)
+                        guard t.passengerRange(for:ride) != nil else {continue}
+                        if !options.contains(where: { $0.serviceDate == t.serviceDate && $0.stops == t.stops && $0.routing?.nodes == t.routing?.nodes &&
+                            $0.routing?.edges == t.routing?.edges && $0.routingIssue == t.routingIssue }) { options.append(t) }
                     }
-                    guard pairs.count == 1, let (a, _) = pairs.first, let d = svc.stops[a].departure,
-                          let origin = RailCivilDate.addingDays(-(d / 1440), to: ride.date),
-                          svc.validFrom <= origin, origin <= svc.validThrough,
-                          ride.departure.isEmpty || RailCivilDate.minute(ride.departure) == d % 1440 else { continue }
-                    let t = try c.snapshot.timetable(svc, on: origin)
-                    if !options.contains(where: { $0.stops == t.stops && $0.routing?.nodes == t.routing?.nodes &&
-                        $0.routing?.edges == t.routing?.edges && $0.routingIssue == t.routingIssue }) { options.append(t) }
                 }
             }
             if !options.isEmpty { return options }

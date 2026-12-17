@@ -1,0 +1,16 @@
+const fs=require("node:fs"), vm=require("node:vm"), assert=require("node:assert/strict");
+const context={readStored:(_,fallback)=>fallback};
+const api=vm.runInNewContext(fs.readFileSync(require.resolve("../Web/journey-keepsakes.js"),"utf8")+"\nJourneyKeepsakes",context);
+const A=[30,120],B=[31,121],C=[32,122],D=[33,123];
+const samples=[{id:"a",legs:[[A,B,C]]},{id:"b",legs:[[C,B,C],[C,D]],dashed:[1]}];
+const count=(legs)=>Array.from(legs,g=>g.items.length).sort();
+assert.deepEqual(count(api.mergeRoutes(samples)),[1,1,2]);
+assert.deepEqual(count(api.mergeRoutes(samples,"hide")),[1,2]);
+assert.deepEqual(count(api.mergeRoutes(samples.slice(1),"hide")),[1]);
+const mixed=samples.concat({id:"c",legs:[[D,C]]});
+assert.deepEqual(count(api.mergeRoutes(mixed,"together")),[1,2,2]);
+assert.deepEqual(count(api.mergeRoutes(mixed,"separate")),[1,1,1,2]);
+assert.ok(api.mergeRoutes(mixed).some(g=>g.mixed));
+assert.equal(new Set(Array.from({length:24},(_,i)=>api.deepen("#abcdef",i+1,24))).size,24);
+assert.deepEqual(Array.from(api.referenceIndices({geometryKinds:[1,2,3,4,1], referenceLegs:[[A,B]]})),[1,2,3]);
+console.log("shared, reversed, repeated and reference legs, 24 heat colours passed");

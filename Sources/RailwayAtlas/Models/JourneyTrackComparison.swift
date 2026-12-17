@@ -15,6 +15,8 @@ enum InspectionInk: String, Sendable {
 struct InspectionLayer: Sendable {
     let ink: InspectionInk
     let parts: [[Coordinate]]
+    var customStroke: RailStroke?
+    var stroke: RailStroke { customStroke ?? ink.stroke }
 }
 
 struct JourneyTrackComparison: Sendable {

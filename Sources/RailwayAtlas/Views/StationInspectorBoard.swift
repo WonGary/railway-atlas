@@ -2,12 +2,20 @@ import Foundation
 import RailwayCore
 
 enum NationalDirectoryPins {
+    private struct EntryFile: Decodable {
+        struct Row: Decodable { let n:String, p:[Double], k:String, r:String }
+        let schema:Int, edition:String, rows:[Row]
+    }
+    private struct Edition: Decodable { let edition:String }
     static let all: [RailStation] = {
         let bundled = Bundle.main.url(
             forResource: "map-points",
             withExtension: "json",
             subdirectory: "station-directory"
         )
+        #if ATLAS_STANDALONE_MAC
+        let candidates = [bundled].compactMap { $0 }
+        #else
         let checkout = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -17,13 +25,26 @@ enum NationalDirectoryPins {
             bundled,
             checkout.appendingPathComponent("Web/station-directory/map-points.json")
         ].compactMap { $0 }
+        #endif
 
         for file in candidates {
             guard let data = try? Data(contentsOf: file),
                   let pins = try? JSONDecoder().decode([RailStation].self, from: data) else {
                 continue
             }
-            return pins
+            let root=file.deletingLastPathComponent()
+            guard let summary=try? JSONDecoder().decode(Edition.self,from:Data(contentsOf:root.appendingPathComponent("overviews/index.json"))),
+                  let extra=try? JSONDecoder().decode(EntryFile.self,from:Data(contentsOf:root.appendingPathComponent("line-entry-pins.json"))),
+                  extra.schema==1,extra.edition==summary.edition else { return pins }
+            var seen=Set(pins.map(\.name))
+            let entries:[RailStation]=extra.rows.compactMap { row in
+                guard row.p.count==2,!row.n.isEmpty,seen.insert(row.n).inserted else { return nil }
+                let p=Coordinate(row.p[0],row.p[1]);guard p.isValid else {return nil}
+                let source=row.r.hasPrefix("Q") ? "Wikidata: \(row.r)" : "OpenStreetMap: \(row.r)"
+                return RailStation(id:"line-entry:"+row.n,name:row.n,coordinate:p,
+                                   tags:["railway":row.k,"source":source,"atlas:stationRef":row.r,"atlas:directoryEntry":"yes"])
+            }
+            return pins+entries
         }
         return []
     }()
@@ -80,7 +101,7 @@ struct StationInspectorBoard: View {
         if event.mode == "line" {
             if let title = event.line, let names = event.names {
                 focusedLine = title
-                map.focusDirectoryLine(title, names: Array(names.prefix(1000)), fit: event.fit == true)
+                map.focusDirectoryLine(title, names: Array(names.prefix(1000)), fit: event.fit == true, serviceDay:event.date)
             }
             return
         }
@@ -97,19 +118,20 @@ struct StationInspectorBoard: View {
         Task { @MainActor in
             do {
                 try timetable.validate()
-                let section = try timetable.passengerSection(indices: from...to)
                 await model.load()
-                var draft = section.draftJourney
-                draft.timetable = timetable
+                let draft = try PassportActivity.segment(timetable, indices: from...to)
                 if event.mode=="postcard" {
                     model.postcardDraft=draft; model.tab = .postcard
                     AtlasWorkspaceMode.show(.experiences)
                 } else if event.mode=="journey" {
+                    let section = try timetable.passengerSection(indices: from...to)
                     let route: RailTrackJourney
                     if let trip = event.trip, event.routing == nil {
                         let result = try await NationalJourneyPaths.shared.relaySection(train: number,
                             origin: date, trip: trip, indices: from...to)
-                        guard result.0.stops == section.stops else { throw DataError.invalid("站表与径路库的停站不一致") }
+                        guard result.0.stops.elementsEqual(section.stops, by: { $0.sameCall(as: $1) }) else {
+                            throw DataError.invalid("站表与径路库的停站不一致")
+                        }
                         route = result.1
                     } else {
                         route = try await model.passengerRoute(draft)
@@ -150,6 +172,9 @@ struct StationInspectorWeb: NSViewRepresentable {
             selection = parent.name
             report = parent.report
             action = parent.action
+            #if ATLAS_STANDALONE_MAC
+            page = Bundle.main.url(forResource: "native", withExtension: "html", subdirectory: "station-directory")
+            #else
             // The release installer and Xcode copy the same web assets. In a SwiftPM
             // development checkout the original directory can be used directly.
             let checkout = URL(fileURLWithPath: #filePath)
@@ -159,6 +184,7 @@ struct StationInspectorWeb: NSViewRepresentable {
                 ?? [checkout.appendingPathComponent("Web/station-directory/native.html")].first {
                     FileManager.default.fileExists(atPath: $0.path)
                 }
+            #endif
         }
         func userContentController(_ controller: WKUserContentController, didReceive msg: WKScriptMessage) {
             guard msg.frameInfo.isMainFrame, msg.frameInfo.request.url?.standardizedFileURL==page?.standardizedFileURL,

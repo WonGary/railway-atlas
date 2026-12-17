@@ -8,7 +8,7 @@ public enum RailJourneyMatcher {
         return simplified.split(whereSeparator: { $0.isWhitespace }).first.map(String.init) ?? simplified
     }
     private static func stationKey(_ name: String) -> String {
-        var value = normalized(name).replacingOccurrences(of: "线路所", with: "所")
+        var value = normalized(RailStationCall.key(name)).replacingOccurrences(of: "线路所", with: "所")
         if value.hasSuffix("站") { value.removeLast() }
         return value
     }

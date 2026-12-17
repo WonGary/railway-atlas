@@ -116,9 +116,9 @@ enum ViewportValidation {
         }
         let urbanStrokes = urban[0].appearance.strokes(zoom: store.displayZoom, settings: store.renderSettings)
         let railwayStrokes = railway[0].appearance.strokes(zoom: store.displayZoom, settings: store.renderSettings)
-        guard urbanStrokes.map(\.color.hex) == ["#B7BEC5", "#F5F7F7"],
+        guard urbanStrokes.map(\.color.hex) == ["#899CA9"],
               railwayStrokes.first?.color.hex == "#BB8B3B" else {
-            throw DataError.invalid("Prepared map styles did not keep grey-white urban dashes separate from yellow railway dashes")
+            throw DataError.invalid("Prepared map styles did not keep slate urban dashes separate from ochre railway dashes")
         }
 
         let qaWindow = NSWindow(contentRect: NSRect(x: 160, y: 160, width: 720, height: 520),
@@ -145,9 +145,9 @@ enum ViewportValidation {
                           Int((color.blueComponent * 255).rounded()))
         }
         let rendererColors = renderers.compactMap { hex($0.strokeColor) }
-        guard rendererColors.contains("#B7BEC5"), rendererColors.contains("#F5F7F7"),
+        guard rendererColors.contains("#899CA9"),
               rendererColors.contains("#BB8B3B") else {
-            throw DataError.invalid("MapKit renderer still did not receive grey-white urban and yellow railway construction colours")
+            throw DataError.invalid("MapKit renderer still did not receive slate urban and ochre railway construction colours")
         }
         var report = [
             "PASS source classifications: construction/subway and proposed/light_rail are urban lifecycle; construction/rail remains railway construction.",
@@ -170,11 +170,14 @@ enum ViewportValidation {
             }
             let current = map.overlays.compactMap { $0 as? MKMultiPolyline }
                 .compactMap { map.renderer(for: $0) as? MKMultiPolylineRenderer }
-            guard current.compactMap({ hex($0.strokeColor) }).sorted() == ["#B7BEC5", "#BB8B3B", "#F5F7F7"],
-                  current.allSatisfy({ $0.lineDashPattern?.map(\.doubleValue) == [7, 4] }) else {
-                throw DataError.invalid("Native grey-white/yellow dashed distinction lost at \(label)")
+            guard current.compactMap({ hex($0.strokeColor) }).sorted() == ["#899CA9", "#BB8B3B"],
+                  current.allSatisfy({ renderer in
+                      let pattern = renderer.lineDashPattern?.map(\.doubleValue)
+                      return hex(renderer.strokeColor) == "#899CA9" ? pattern == urbanStrokes[0].dash : pattern == [7, 4]
+                  }) else {
+                throw DataError.invalid("Native slate/ochre dashed distinction lost at \(label)")
             }
-            report.append("PASS \(label): both urban dashes remain grey-white and railway dash remains yellow.")
+            report.append("PASS \(label): urban dashes remain slate and railway dashes remain ochre.")
         }
         if let host = qaWindow.contentView {
             _ = try RetinaUIValidation.capture(host, name: "urban-lifecycle-mapkit", directory: directory)

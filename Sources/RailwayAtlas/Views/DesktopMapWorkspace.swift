@@ -279,9 +279,12 @@ struct AtlasInspectorView: View {
                             Text(note).atlasFont(.caption).fixedSize(horizontal: false, vertical: true)
                         }
                         if let line = focus.inspectionDirectory {
-                            InspectionStationSequence(line: line, map: map).id(focus.revision)
+                            InspectionStationSequence(line: line, map: map, showsLoadButton: false).id(focus.revision)
                         }
-                        Button("恢复全图") { map.clearLineFocus() }
+                        HStack {
+                            if focus.directory { LoadDirectorySectionsButton(map: map) }
+                            Button("恢复全图") { map.clearLineFocus() }
+                        }
                     }.atlasPadding(14).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let selection = map.selection {
@@ -316,6 +319,7 @@ struct PanelLayoutProbe: ViewModifier {
     let id: String
     @State private var instanceID = UUID()
     private static let enabled = CommandLine.arguments.contains("--v020-panel-layout-check")
+        || CommandLine.arguments.contains("--domestic-line-window-check")
 
     func body(content: Content) -> some View {
         if Self.enabled {

@@ -238,10 +238,10 @@ async function exerciseBrowser(browser, url, pack, phone) {
     await press(travel(blind));
     await page.waitForFunction(() => state.route?.trip === "650000Z2300K" && state.playbackVisible);
     const ride = await page.evaluate(() => ({
-      train: state.route.train, origin: state.route.serviceDate, full: state.route.geometryAvailable,
+      train: state.route.train, origin: state.route.originDate, boarding: state.route.serviceDate, full: state.route.geometryAvailable,
       stops: state.route.stops.map(s => s.name), legs: state.route.legs.length, playable: !$("playJourney").disabled
     }));
-    assert.deepEqual(ride, {train: "Z230", origin: "2026-11-24", full: true, stops: stations, legs: revealed - 1, playable: true});
+    assert.deepEqual(ride, {train: "Z230", origin: "2026-11-24", boarding:"2026-11-25", full: true, stops: stations, legs: revealed - 1, playable: true});
 
     await openMore();
     const detective = panel("rail-detective");
@@ -285,11 +285,16 @@ async function exerciseBrowser(browser, url, pack, phone) {
 
     const puzzle = await open("rail-puzzle");
     const tiles = puzzle.locator(".quiz-choices");
-    const pieces = await tiles.locator("button").allTextContents(), help = await puzzle.locator(".panel-note").first().innerText();
-    const train = help.match(/拼出 (\S+) 次/)[1], date = help.match(/\d{4}-\d\d-\d\d/)[0];
+    const pieces = await tiles.locator("button").allTextContents(), help = await puzzle.locator(".local-form .panel-note").first().innerText();
+    const train = help.match(/^(\S+) 次/)[1], date = help.match(/\d{4}-\d\d-\d\d/)[0];
     const row = db.rows.find(r => r.train === train && db.runs(r, date) && pieces.every(name => r.stops.some(s => db.names[s[0]] === name)));
     assert.ok(row);
-    const ordered = row.stops.map(stop => db.names[stop[0]]).filter(name => pieces.includes(name));
+    const advertised = await puzzle.locator("h3").first().innerText();
+    const calls = row.stops.map(stop => db.names[stop[0]]);
+    const ordered = calls.map((_,i)=>calls.slice(i,i+pieces.length)).find(slice=>
+      slice.length===pieces.length && slice[0]+" → "+slice.at(-1)===advertised &&
+      pieces.every(name=>slice.includes(name)));
+    assert.ok(ordered, "the shown endpoints and pieces must match a contiguous station sequence");
     assert.notDeepEqual(ordered, pieces);
     for (const name of pieces) await press(byName(tiles, name));
     await press(byName(puzzle, "核对站序"));
@@ -308,9 +313,12 @@ async function exerciseBrowser(browser, url, pack, phone) {
     assert.equal(png.readUInt32BE(16), 720);
 
     let daily = await open("rail-daily");
+    await daily.getByLabel("每日玩法").selectOption("practice");
     async function signature() {
-      return [await daily.locator("h3").textContent(), await daily.locator(".panel-note").first().textContent(),
-        await daily.locator("p").nth(1).textContent(), ...await daily.locator("li").allTextContents()];
+      await daily.locator(".call-sheet").waitFor();
+      const clocks=(await daily.locator(".call-sheet span").allTextContents()).filter(text=>/\d\d:\d\d/.test(text));
+      return [await daily.locator("h3").first().textContent(), await daily.locator(":scope > .local-form > .panel-note").first().textContent(),
+        await daily.locator("h3").nth(1).textContent(), clocks[0], clocks.at(-1)];
     }
     const original = await signature(), times = original.slice(-2).map(readTime);
     const minutes = times[1] - times[0];
@@ -319,18 +327,18 @@ async function exerciseBrowser(browser, url, pack, phone) {
     await press(byName(daily, "提交答案"));
     assert.match(await daily.innerText(), /再核对/);
     await page.reload({waitUntil: "domcontentloaded"});
-    await openMore(); daily = await open("rail-daily");
+    await openMore(); daily = await open("rail-daily");await daily.getByLabel("每日玩法").selectOption("practice");
     assert.deepEqual(await signature(), original);
     assert.match(await daily.innerText(), /已试过 1 次/);
     await daily.getByLabel("你的答案（分钟）").fill(String(minutes));
     await press(byName(daily, "提交答案"));
     assert.match(await daily.innerText(), /答对了.*共作答 2 次/);
     await page.reload({waitUntil: "domcontentloaded"});
-    await openMore(); daily = await open("rail-daily");
+    await openMore(); daily = await open("rail-daily");await daily.getByLabel("每日玩法").selectOption("practice");
     assert.match(await daily.innerText(), /答对了.*共作答 2 次/);
     await page.clock.setFixedTime(new Date("2026-11-28T16:00:00Z"));
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-    assert.match(await daily.locator("h3").innerText(), /2026-11-29/);
+    assert.match(await daily.locator("h3").first().innerText(), /2026-11-29/);
     assert.deepEqual(await daily.getByLabel("你的答案（分钟）").inputValue(), "");
     assert.deepEqual(errors, []);
     console.log(`PASS browser ${phone ? "390x844 touch / Los Angeles" : "1360x900 desktop / Shanghai"}: original city quiz, all four games, PNG, Z230 range, retry, reload and day rollover`);
