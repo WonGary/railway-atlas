@@ -1,72 +1,72 @@
 {
   "repo": "WonGary/railway-atlas",
-  "preparing": "1.0",
+  "preparing": null,
   "release": {
-    "title": "0.9.0 r23",
-    "tag": "web-v0.9.0-r23",
-    "id": 471126521,
-    "commit": "3bcf4fc01bb810656faf98b2f4a434e278dc0cb4",
-    "published": "2026-12-06T12:44:15Z",
+    "title": "1.1.0 stable · build 36",
+    "tag": "web-v1.1.0-build36",
+    "id": 488958556,
+    "commit": "a8df07d47e701c42f4f462d0473075ca87037acd",
+    "published": "2026-12-19T10:45:24Z",
     "assets": [
       {
         "role": "android",
-        "file": "Railway-Atlas-0.9.0-Android.apk",
-        "bytes": 116256107,
-        "sha256": "fcf68dba33e31dd42a3213d3582a4d3958167f15630d2775ec32aeb2ac32fadd"
+        "file": "Railway-Atlas-1.1.0-build36-Android.apk",
+        "bytes": 139596659,
+        "sha256": "7257584a585e34483beedcfbc2ccca049a365a70a92217061291cbf68d91fd59"
       },
       {
         "role": "ios",
-        "file": "Railway-Atlas-0.9.0-build20-iOS.ipa",
-        "bytes": 56082531,
-        "sha256": "d19b154a0b829c7440e17821632e9d21aa6e7bff4b5fc759ac67256350bb84a2"
+        "file": "Railway-Atlas-1.1.0-build36-iOS.ipa",
+        "bytes": 63751661,
+        "sha256": "5f92bb16dc6549213c86193e6f47404733403e18f72fe680abfe2dae0567e594"
       },
       {
         "role": "archive",
-        "file": "Railway-Atlas-0.9.0-iOS-xcarchive.zip",
-        "bytes": 67720760,
-        "sha256": "4fddc0b0ad331c98b2ca957e519054ca58ee911490b165126691bfa230d372d3"
+        "file": "Railway-Atlas-1.1.0-iOS-xcarchive.zip",
+        "bytes": 77310804,
+        "sha256": "5f628b7060584aa87b9b5d0b6c4b2534202cb69423ba2ff1c84091dae6ddcd77"
       },
       {
         "role": "mac",
-        "file": "Railway-Atlas-0.9.0-macOS-Native.zip",
-        "bytes": 67352951,
-        "sha256": "4df21b13139be55deb0fe8c4c542c94319c42b860d3f99970cf9ae150c19e7b3"
+        "file": "Railway-Atlas-1.1.0-macOS-Native.zip",
+        "bytes": 76332154,
+        "sha256": "9843c162fbb96fbdd6e498318ee0a94c7bf2d4ef25dd2d49e0e246e0295dc6d9"
       },
       {
         "role": "macweb",
-        "file": "Railway-Atlas-0.9.0-macOS-universal.zip",
-        "bytes": 75441123,
-        "sha256": "0d93bbaac5ffcf19d4824f6b8b7d20eb4ca62a59ad30bfb104ccd00a196729f8"
+        "file": "Railway-Atlas-1.1.0-macOS-universal.zip",
+        "bytes": 100784370,
+        "sha256": "1b78dc792b93277a906a36889f6047aef436c758878f9f8de0784d375078e28a"
       },
       {
         "role": "pwa",
-        "file": "Railway-Atlas-0.9.0-Web-PWA.zip",
-        "bytes": 69747689,
-        "sha256": "d6947f500a169ec2e8399f462c4528bea515416997068c2cd7df51dbe47a3071"
+        "file": "Railway-Atlas-1.1.0-Web-PWA.zip",
+        "bytes": 95090936,
+        "sha256": "019b9a2a8f043857c5fc81251aeb131c96ec177feda1d39a3eae8ae34f3e4d4e"
       },
       {
         "role": "win-arm",
-        "file": "Railway-Atlas-0.9.0-Windows-arm64.zip",
-        "bytes": 72404143,
-        "sha256": "493b752f90e588a2fef557eef318ec5ef19a10ea160a65be0948235ffc23d294"
+        "file": "Railway-Atlas-1.1.0-Windows-arm64.zip",
+        "bytes": 97747390,
+        "sha256": "8b2038c2dd14788bd6517c010b9afd560f70f681bf10b35ad7e15e14f46995dc"
       },
       {
         "role": "win-x64",
-        "file": "Railway-Atlas-0.9.0-Windows-x64.zip",
-        "bytes": 72732552,
-        "sha256": "dde17504aefcfc51cafde6a8d857ae72e98350e90b24195fbc9f414094fa9629"
+        "file": "Railway-Atlas-1.1.0-Windows-x64.zip",
+        "bytes": 98075799,
+        "sha256": "5332746b93accb5b7a7725e92bf0a75ff47bceda3a3f8748d63cde8e8ecaeaf6"
       },
       {
         "role": "points",
         "file": "railway-passport-points-1.4.1.zip",
-        "bytes": 15964,
-        "sha256": "4ae6f2f44d89468b9ec8c974569e75ed135e53ea12b2f1137b08de092b42c588"
+        "bytes": 16091,
+        "sha256": "c57907b91623220856dacc8eb035e73fd3a10eb5bf3643dca59210f0629ae1cf"
       },
       {
         "role": "sums",
         "file": "SHA256SUMS.txt",
-        "bytes": 917,
-        "sha256": "d8a03e89d243c79fd615651d8ea3b32381b2b58ffff41392548c111d3cb21013"
+        "bytes": 1020,
+        "sha256": "1213a4a88c5e11a070c2b413081fb00649a04b4abbe95bf75752a976ac8d3967"
       }
     ]
   }
