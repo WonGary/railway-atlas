@@ -210,7 +210,7 @@ struct MapScreen: View {
                                 Button(isShowing(.status) ? "隐藏状态卡" : "显示状态卡") {
                                     visibility.set(.status, !isShowing(.status))
                                 }
-                                .accessibilityIdentifier("map-status-menu-toggle")
+
                                 Button("状态卡回到右上角") { store.statusOffset = .zero; visibility.set(.status, true) }
                             }
                             .atlasMapActionID("map-mode")
@@ -404,7 +404,7 @@ struct MapScreen: View {
         // layout pass, when either panel changes between floating and docked.
         obstacles.append(contentsOf: desktopPanels?.floatingFrames ?? [])
         #endif
-        return MapStatusLayout(viewport: size, desired: CGSize(width: 260 * uiScale, height: (statusContentHeight + 57) * uiScale),
+        return MapStatusLayout(viewport: size, desired: CGSize(width: 260 * uiScale, height: (statusContentHeight + 77) * uiScale),
                                scale: uiScale, offset: CGSize(width: store.statusOffset.width + delta.width,
                                                              height: store.statusOffset.height + delta.height),
                                obstacles: obstacles)
@@ -440,13 +440,14 @@ struct MapScreen: View {
                 Text(store.activeName).atlasFont(.subheadline.weight(.semibold)).lineLimit(1)
                 Spacer()
                 Button { visibility.set(.status, false) } label: {
-                    Image(systemName: "xmark").atlasFont(.caption2).frame(width: 18, height: 18).contentShape(Rectangle())
+                    Image(systemName: "xmark").atlasFont(.caption2).frame(width: 20, height: 20).contentShape(Rectangle())
                 }
-                    .frame(minWidth: 36, minHeight: 36)
+                    .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle()).buttonStyle(.plain)
                     .help("隐藏状态卡").accessibilityLabel("隐藏状态卡")
+                    .accessibilityIdentifier("map-status-dismiss")
             }
-            .frame(height: 24 * uiScale)
+            .frame(height: 44 * uiScale)
             .contentShape(Rectangle())
             .gesture(DragGesture().updating($statusDrag) { value, state, _ in state = value.translation }
                 .onEnded { value in
@@ -461,7 +462,7 @@ struct MapScreen: View {
                         Color.clear.preference(key: StatusContentHeight.self, value: proxy.size.height)
                     })
             }
-            .frame(height: max(0, height - 57 * uiScale))
+            .frame(height: max(0, height - 77 * uiScale))
         }.atlasPadding(13)
     }
 

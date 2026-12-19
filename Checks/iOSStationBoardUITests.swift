@@ -62,10 +62,15 @@ final class StationBoardUITests: XCTestCase {
                 ($0["nationalOverview"] == "true" && number($0, "lines") > 1_000))
         }
         tap(app.buttons["map-open-sidebar"], in: app)
+        let sidebarClose=app.buttons["sidebar-close"]
+        XCTAssertTrue(sidebarClose.waitForExistence(timeout: 10),app.debugDescription)
         let search = app.textFields["搜索城市、车站、线路"]
-        tap(search, in: app)
-        if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { tap(search, in: app) }
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(search.waitForExistence(timeout: 10),app.debugDescription)
+        for _ in 0..<3 {
+            search.tap()
+            if app.keyboards.firstMatch.waitForExistence(timeout: 3) { break }
+        }
+        XCTAssertTrue(app.keyboards.firstMatch.exists,app.debugDescription)
         search.typeText("beijing\n")
         tap(app.buttons["sidebar-close"], in: app)
         let city = try await wait("02-beijing") {
@@ -214,9 +219,10 @@ final class StationBoardUITests: XCTestCase {
         tap(app.buttons["map-zoom-in"], in: app)
         tap(app.buttons["map-zoom-out"], in: app)
         tap(app.buttons["map-fit"], in: app)
-        tap(app.buttons["map-mode"], in: app)
-        // The status card behind the menu also has a button with this label.
-        tap(app.buttons["map-status-menu-toggle"], in: app)
+        let mapMode=app.buttons["map-mode"]
+        tap(mapMode, in: app)
+        tap(mapMode, in: app) // Close the native menu before touching the status card.
+        tap(app.buttons["map-status-dismiss"],in:app)
         tap(gear, in: app)
         let master = app.sliders["opacity-surfaceGroupOpacity"]
         XCTAssertTrue(master.waitForExistence(timeout: 10) && master.isHittable)
@@ -240,8 +246,9 @@ final class StationBoardUITests: XCTestCase {
         panMap()
         checkMap()
         capture("map-landscape")
-        tap(app.buttons["map-mode"], in: app)
-        tap(app.collectionViews.buttons["显示状态卡"], in: app)
+        let mapMode=app.buttons["map-mode"]
+        tap(mapMode,in:app);tap(mapMode,in:app)
+        tap(app.buttons["map-status-dismiss"],in:app)
         app.terminate()
         XCUIDevice.shared.orientation = .portrait
         app.launch()
