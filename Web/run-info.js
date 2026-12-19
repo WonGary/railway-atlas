@@ -31,12 +31,23 @@ const RailRunInfo = (() => {
     return null;
   }
 
+  function motion(route,i,seconds) {
+    const start=route.stops[i].departure*60,end=route.stops[i+1].arrival*60;
+    const profile=route.simulateNightWait && route.nightRides?.[i];
+    if (!profile) return {fraction:(seconds-start)/Math.max(1,end-start),running:end-start};
+    const {fraction,running,wait,near}=profile;
+    const until=start+running*fraction;
+    const paused=seconds>=until && seconds<until+wait;
+    return {fraction:paused ? fraction : (seconds-start-(seconds<until?0:wait))/running,running,paused,near};
+  }
   function describe(route, seconds) {
     const p = position(route?.stops, seconds);
     if (!p) return {phase: "时刻未覆盖", detail: ""};
     const {i, phase} = p, stop = route.stops[i], next = route.stops[i + 1];
     const running = phase === "running";
-    const label = running ? `${stop.name} → ${next.name}` :
+    const timing=running ? motion(route,i,seconds) : null;
+    if (timing) p.fraction=timing.fraction;
+    const label = timing?.paused ? "模拟待避 · 区间推算" : running ? `${stop.name} → ${next.name}` :
       `${({arrived:"已抵达", waiting:"待发", dwelling:"停靠"})[phase]} · ${stop.name}`;
     const items = [];
     if (next && available(next.arrival)) items.push(`下一站 ${next.name} ${StationCatalog.clock(next.arrival)}（${minutes(seconds, next.arrival)} 分后）`);
@@ -45,7 +56,7 @@ const RailRunInfo = (() => {
       const totals = distances(route);
       const length = next ? (totals[i + 1] - totals[i]) / 1000 : 0;
       items.push(`已行 ${(totals[i] / 1000 + length * (p.fraction || 0)).toFixed(1)} km`);
-      const speed = running ? length * 60 / (next.arrival - stop.departure) : 0;
+      const speed = running && !timing.paused ? length * 3600 / timing.running : 0;
       items.push(`模拟 ${Math.round(speed)} km/h`);
     }
     const firstDeparture = route.stops[0].departure, end = route.stops.at(-1).arrival;
@@ -58,5 +69,5 @@ const RailRunInfo = (() => {
     }
     return {phase: label, detail: items.join(" · ")};
   }
-  return {position, describe};
+  return {position, describe, motion};
 })();

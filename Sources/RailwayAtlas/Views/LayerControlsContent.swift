@@ -129,7 +129,7 @@ struct LayerControlsContent: View {
             .disabled(store.mapMode != .apple)
             if store.mapMode == .apple && store.basemapStyle == .hybrid {
                 Picker("地名来源", selection: $store.satelliteLabelSource) {
-                    Text(store.displayedBasemapSource == .apple ? "自动（Apple 地名）" : "自动（OpenFreeMap）")
+                    Text("自动（OpenFreeMap）")
                         .tag(SatelliteLabelSource.automatic)
                     Text(SatelliteLabelSource.openFreeMap.title).tag(SatelliteLabelSource.openFreeMap)
                     Text(SatelliteLabelSource.versaTiles.title).tag(SatelliteLabelSource.versaTiles)
@@ -139,11 +139,8 @@ struct LayerControlsContent: View {
                 Toggle("优先显示中文地名", isOn: $store.prefersChineseSatelliteLabels)
                     .atlasFont(.caption)
                     .help("没有中文名的地方仍显示原名。铁路站名可单独设置。")
-                    .disabled(store.vectorLabelSource == nil)
-                if store.vectorLabelSource == nil {
-                    Text("Apple 地名跟随系统语言。切换到 OpenFreeMap 或 VersaTiles 后可选中文地名。")
-                        .atlasFont(.caption2).foregroundStyle(.secondary)
-                }
+                Text("国名和藏南地名使用中文。虚线表示未定界或其他分隔线。")
+                    .atlasFont(.caption2).foregroundStyle(.secondary)
             }
             DisclosureGroup("底图来源") {
             Picker("标准地图来源", selection: $store.standardBasemapSource) {

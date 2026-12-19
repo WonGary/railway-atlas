@@ -49,7 +49,7 @@ final class SatelliteBasemapStack {
                 prefersChinese: Bool = true) {
         let layers = SatelliteLayers(source, style, template, customDatum: customDatum)
         let provider: SatelliteLabelSource? = style != .hybrid ? nil : preferredLabels == .automatic
-            ? (layers.externalImagery ? .openFreeMap : nil) : preferredLabels
+            ? .openFreeMap : preferredLabels
         let datum: MapAlignment? = provider == nil ? nil : layers.labelDatum
             ?? (source == .custom && template == nil ? BasemapSource.apple.defaultAlignment : source.defaultAlignment)
         // Native standard/hybrid road shields must not sit over external imagery.
@@ -99,6 +99,15 @@ final class SatelliteBasemapStack {
 }
 
 final class SatelliteNameTileOverlay: MKTileOverlay {
+    private static let geography: SatelliteGeography? = {
+        var url = Bundle.main.url(forResource:"satellite-context",withExtension:"json")
+            ?? Bundle.main.url(forResource:"satellite-context",withExtension:"json",subdirectory:"Resources")
+        #if SWIFT_PACKAGE
+        if url == nil { url = Bundle.module.url(forResource:"satellite-context",withExtension:"json",subdirectory:"Resources") }
+        #endif
+        guard let url else { return nil }
+        return try? SatelliteGeography(Data(contentsOf:url))
+    }()
     let datum: MapAlignment
     let provider: SatelliteLabelSource
     let prefersChinese: Bool
@@ -117,16 +126,18 @@ final class SatelliteNameTileOverlay: MKTileOverlay {
         let datum = self.datum, source = provider.rawValue, prefersChinese = self.prefersChinese
         Task.detached(priority: .utility) {
             do {
+                guard let geography = SatelliteNameTileOverlay.geography else { throw DataError.invalid("卫星地名资料缺失") }
                 let keys = SatelliteNameTile.parents(for: target, datum: datum)
                 guard !keys.isEmpty else { throw URLError(.badURL) }
                 var decoded: [(RailTile, StreetBasemapTile)] = []
                 for key in keys {
-                    let labels = try await BasemapNetwork.shared.parent(source: source, z: key.z,
-                        x: key.x, y: key.y, namesOnly: true)
-                    decoded.append((key, labels))
+                    if let labels = try? await BasemapNetwork.shared.parent(source: source, z: key.z,
+                        x: key.x, y: key.y, namesOnly: true) {
+                        decoded.append((key, labels))
+                    }
                 }
                 result(try SatelliteNameTile.png(target: target, datum: datum, parents: decoded, scale: scale,
-                                                 prefersChinese: prefersChinese), nil)
+                                                 prefersChinese: prefersChinese, geography: geography), nil)
             } catch { result(nil, error) } // A failed label request must never replace the underlying image.
         }
     }

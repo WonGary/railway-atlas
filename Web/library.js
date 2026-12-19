@@ -200,6 +200,70 @@ const RailLibrary = (() => {
     }
     return matches.length===1 ? matches[0] : null;
   }
+  // An alias alone is insufficient. Require the same origin day, stops and times.
+  function ridePlan(table, db=current) {
+    if (!db || table.routingIssue || !table.stops?.length || table.timeZone && table.timeZone!=="Asia/Shanghai") return null;
+    const rows=new Set(trainNames(table.train).flatMap(n=>db.servicesByTrain.get(n)||[]));
+    let selected;
+    for (const row of rows) {
+      if (!runsOn(row,table.serviceDate) || row.stops.length!==table.stops.length ||
+          !row.stops.every((s,i)=>{
+            const t=table.stops[i];
+            return stationKey(s.station)===stationKey(t.station??t.name) &&
+              (!i || s.arrival===t.arrival) && (i===row.stops.length-1 || s.departure===t.departure);
+          })) continue;
+      const candidate=plan(row,db);
+      if (!candidate || selected && JSON.stringify(selected)!==JSON.stringify(candidate)) return null;
+      selected=candidate;
+    }
+    return selected || null;
+  }
+
+  // Estimate long overnight gaps only when at least three same-direction
+  // daytime services have the same physical station, line and mileage sequence.
+  function nightRides(route,db=current) {
+    const result={}, p=route.routing;
+    if (!db || !p?.nodes?.length || !p.edges || !/^[DG]/.test(route.train) ||
+        p.stopIndices?.length!==route.stops.length || route.timeZone && route.timeZone!=="Asia/Shanghai") return result;
+    const name=s=>stationKey(s.name??s.station);
+    for (let i=0;i+1<route.stops.length;i++) {
+      const a=route.stops[i], b=route.stops[i+1], start=a.departure,end=b.arrival;
+      if (!Number.isInteger(start)||!Number.isInteger(end)||end-start<180||end-start>720||
+          start%1440<1200&&start%1440>=180)continue;
+      const midnight=(Math.floor(start/1440)+(start%1440>=1200?1:0))*1440;
+      if (Math.min(end,midnight+360)-Math.max(start,midnight)<120)continue;
+      const day=StationCatalog.day(route.serviceDate,Math.floor(start/1440));
+      const left=p.stopIndices[i],right=p.stopIndices[i+1];
+      if (!p.nodes[left]||!p.nodes[right]||right<=left+1||name(p.nodes[left])!==name(a)||name(p.nodes[right])!==name(b))continue;
+      const total=p.nodes[right].kilometre-p.nodes[left].kilometre;
+      if (!Number.isFinite(total)||total<80) continue;
+      const samples=new Map();
+      for (const {row,i:m} of db.stations.get(name(a))||[]) {
+        if (row.train[0]!==route.train[0]||!runsOn(row,day)) continue;
+        const n=row.stops.findIndex((s,k)=>k>m&&name(s)===name(b));
+        if(n<0||!row.kilometreMarks||Math.abs(row.kilometreMarks[n]-row.kilometreMarks[m]-total)>1) continue;
+        const d=row.stops[m].departure,t=row.stops[n].arrival;
+        if(!Number.isInteger(d)||!Number.isInteger(t)||d<360||t>1320||t<=d)continue;
+        const other=plan(row,db);
+        if(!other)continue;
+        const l=other.stopIndices[m],r=other.stopIndices[n];
+        if(r-l!==right-left || !other.nodes.slice(l,r+1).every((node,k)=>
+          node.station===p.nodes[left+k].station &&
+          node.kilometre-other.nodes[l].kilometre===p.nodes[left+k].kilometre-p.nodes[left].kilometre &&
+          (k===r-l || other.edges[l+k].lineName===p.edges[left+k]?.lineName)))continue;
+        samples.set(row.train,t-d);
+      }
+      const list=[...samples.values()].sort((a,b)=>a-b),count=list.length;
+      if(count<3)continue;
+      const typical=(list[(count-1)>>1]+list[count>>1])/2, extra=end-start-typical;
+      if(extra<90||extra<typical*.6||total*60/typical>350)continue;
+      const fraction=n=>(n.kilometre-p.nodes[left].kilometre)/total;
+      const anchor=p.nodes.slice(left+1,right).filter(n=>!n.station.endsWith("所")&&fraction(n)>0&&fraction(n)<1)
+        .sort((a,b)=>Math.abs(fraction(a)-.5)-Math.abs(fraction(b)-.5))[0];
+      if(anchor)result[i]={running:typical*60,wait:extra*60,fraction:fraction(anchor),near:anchor.station,count};
+    }
+    return result;
+  }
   async function fromMac() {
     // The URL opens the installed app. Only a short-lived, explicit request can
     // read its public timetable, never the passport or configuration.
@@ -216,5 +280,5 @@ const RailLibrary = (() => {
     }
     throw Error("未连接到本机 App。可以导入官网 APK 或本机的 lulutong.json。");
   }
-  return { index, install, restore, search, runsOn, timetable, boardedTimetable, plan, trainNames, stationKey, callRanges, boardingRange, fromMac, get current() { return current; } };
+  return { index, install, restore, search, ridePlan, nightRides, runsOn, timetable, boardedTimetable, plan, trainNames, stationKey, callRanges, boardingRange, fromMac, get current() { return current; } };
 })();

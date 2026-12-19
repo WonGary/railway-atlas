@@ -83,7 +83,7 @@ public enum SatelliteNameTile {
     }
 
     public static func png(target: RailTile, datum: MapAlignment, parents: [(RailTile, StreetBasemapTile)],
-                           scale: CGFloat, prefersChinese: Bool = true) throws -> Data {
+                           scale: CGFloat, prefersChinese: Bool = true, geography: SatelliteGeography? = nil) throws -> Data {
         let scale = max(1, min(3, scale.rounded())), n = Int(256 * scale)
         let space = CGColorSpaceCreateDeviceRGB()
         guard let ctx = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n*4,
@@ -91,9 +91,11 @@ public enum SatelliteNameTile {
         ctx.clear(CGRect(x: 0, y: 0, width: n, height: n))
         ctx.translateBy(x: 0, y: CGFloat(n)); ctx.scaleBy(x: scale, y: -scale)
         var occupied: [CGRect] = [], names = Set<String>()
-        let symbols = parents.flatMap {
-            $1.satelliteSymbols(in: $0, target: target, datum: datum, prefersChinese: prefersChinese)
-        }.sorted {
+        let anchors = geography?.draw(ctx,target:target,datum:datum) ?? []
+        let ordinary = parents.flatMap {
+            $1.satelliteSymbols(in: $0, target: target, datum: datum, prefersChinese: prefersChinese, geography: geography)
+        }
+        let symbols = (anchors + ordinary).sorted {
             ($0.priority, $0.text, $0.at.x, $0.at.y) < ($1.priority, $1.text, $1.at.x, $1.at.y)
         }
         for s in symbols where occupied.count < 32 && !names.contains(s.text) {
@@ -103,7 +105,7 @@ public enum SatelliteNameTile {
             let w = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
             let transform = CGAffineTransform(translationX: s.at.x, y: s.at.y).rotated(by: s.angle)
             let rect = CGRect(x: -w/2-2, y: -s.size/2-2, width: w+4, height: s.size+4).applying(transform)
-            guard CGRect(x: 0, y: 0, width: 256, height: 256).contains(rect), !occupied.contains(where: { $0.intersects(rect) }) else { continue }
+            guard s.priority < 0 || CGRect(x: 0, y: 0, width: 256, height: 256).contains(rect), !occupied.contains(where: { $0.intersects(rect) }) else { continue }
             names.insert(s.text); occupied.append(rect)
             ctx.saveGState(); ctx.concatenate(transform); ctx.scaleBy(x: 1, y: -1)
             ctx.setLineJoin(.round); ctx.setLineWidth(2.6)

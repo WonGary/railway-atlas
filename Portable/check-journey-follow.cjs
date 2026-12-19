@@ -17,7 +17,7 @@ async function exercise(browser, phone) {
   try {
     const page = await context.newPage();
     const errors = [];
-    page.on("pageerror", err => errors.push(err.message));
+    page.on("pageerror", err => { console.error(err.message); errors.push(err.message); });
     const press = selector => phone ? page.locator(selector).tap() : page.locator(selector).click();
     const follow = page.getByRole("checkbox", {name: "跟随列车"});
     const progress = page.locator("#journeyProgress");
@@ -73,6 +73,23 @@ async function exercise(browser, phone) {
     await page.waitForFunction(center => state.map.distance(center, state.map.getCenter()) > 500 &&
       state.map.latLngToContainerPoint(state.playbackMarker.getLatLng()).distanceTo(state.map.getSize().divideBy(2)) < 24,
       initial.center, {timeout: 15000});
+    const sample = await page.evaluate(() => new Promise(resolve=>{
+      const frames = [], camera = state.map;
+      let last, maxOffset=0, changed=0;
+      function capture(now) {
+        const center=camera.getCenter(), point=state.playbackMarker.getLatLng();
+        if(last && !last.equals(center,0)) changed++;
+        last=center;
+        frames.push(now);
+        maxOffset=Math.max(maxOffset,camera.latLngToContainerPoint(point).distanceTo(camera.getSize().divideBy(2)));
+        const ms=now-frames[0];
+        if(ms<2000) requestAnimationFrame(capture);
+        else resolve({hz:1000*(frames.length-1)/ms, centerHz:1000*changed/ms,maxOffset});
+      }
+      requestAnimationFrame(capture);
+    }));
+    console.log("D174",phone?"phone":"desktop",sample);
+    assert.ok(sample.maxOffset<2 && sample.centerHz >= sample.hz*.95,"follow the train every available frame");
     const moving = await camera(page);
     await press("#playJourney");
     const segment = await page.evaluate(() => {

@@ -40,11 +40,10 @@ enum SettingsValidation {
             for choice in SatelliteLabelSource.allCases {
                 store.satelliteLabelSource = choice
                 applyBasemap(store, renderer, map, .hybrid)
-                let native = source == .apple && choice == .automatic
                 guard renderer.basemapOverlay === original, original?.url(forTilePath: tile) == url,
                       store.displayedBasemapSource == source, store.alignment == source.defaultAlignment,
-                      map.mapType == (native ? .hybrid : .satellite),
-                      renderer.satelliteLabels.source == (native ? nil : choice == .automatic ? .openFreeMap : choice)
+                      map.mapType == .satellite,
+                      renderer.satelliteLabels.source == (choice == .automatic ? .openFreeMap : choice)
                 else { throw DataError.invalid("叠加 \(choice) 改变了 \(source) 影像或坐标") }
             }
             applyBasemap(store, renderer, map, .satellite)

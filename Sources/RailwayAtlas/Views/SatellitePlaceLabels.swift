@@ -68,6 +68,12 @@ final class SatellitePlaceLabels: NSObject, WKScriptMessageHandler {
         guard let file else { lastError = "地名样式资源缺失"; return }
         let configuration = WKWebViewConfiguration()
         configuration.preferences.inactiveSchedulingPolicy = .none
+        let resources = file.deletingLastPathComponent().deletingLastPathComponent()
+        guard let json = try? String(contentsOf: resources.appendingPathComponent("satellite-context.json"), encoding: .utf8) else {
+            lastError = "卫星地名资料缺失"; return
+        }
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: "globalThis.atlasSatelliteContext=" + json, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let receiver = Receiver()
         receiver.target = self
         configuration.userContentController.add(receiver, name: "satelliteLabels")

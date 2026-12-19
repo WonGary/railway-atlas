@@ -2,6 +2,17 @@ import Foundation
 import MapKit
 import RailwayCore
 import SwiftUI
+import QuartzCore
+
+// The link retains its target. Keep the playback owner weak.
+@MainActor
+private final class TrainFrameTarget: NSObject {
+    weak var owner: RailMapPlayback?
+    @objc func tick(_ link: CADisplayLink) {
+        guard let owner else { link.invalidate(); return }
+        owner.advanceTrain(at: link.timestamp)
+    }
+}
 
 struct ExperienceMapLine: Identifiable {
     let id: String
@@ -40,7 +51,7 @@ final class RailMapPlayback: ObservableObject {
     func userPanned() { if mode == .train && follow { follow = false } }
     func resumeFollowing() {
         map?.ridePlace = nil
-        guide.selectCamera(.train); follow = true; updateTrain(forceCamera: true)
+        guide.selectCamera(.train); follow = true; updateTrain(forceCamera: true,time:simulatedSeconds)
     }
     func lockZoom(_ enabled: Bool) {
         guide.setLock(enabled ? map?.region.span : nil)
@@ -53,7 +64,25 @@ final class RailMapPlayback: ObservableObject {
     private var stationMetres: [Double] = []
     private var work: Task<Void, Never>?
     private var previousRegion: MKCoordinateRegion?
-    private var cameraTime = 0.0
+    private var displayLink: CADisplayLink?
+    private var lastFrame = 0.0
+    private var lastText = 0.0
+    private var simulatedSeconds = 0.0
+    private var frameTarget = TrainFrameTarget()
+    // MapKit can move the annotation and camera without rebuilding SwiftUI.
+    var renderFrame: ((Coordinate, Bool) -> Bool)?
+    fileprivate func advanceTrain(at now: Double) {
+        guard playing, mode == .train, let timetable, now > lastFrame else { return }
+        let end = Double(timetable.end * 60)
+        simulatedSeconds = min(end, simulatedSeconds + (now - lastFrame) * speed)
+        lastFrame = now
+        if now - lastText >= 0.1 || simulatedSeconds >= end {
+            seconds = simulatedSeconds
+            lastText = now
+        }
+        updateTrain(time: simulatedSeconds)
+        if simulatedSeconds >= end { pause() }
+    }
     init(map: RailwayMapStore) { self.map = map }
     var historyDates: [String] {
         guard let region, let first = region.dates.first else { return [] }
@@ -62,11 +91,46 @@ final class RailMapPlayback: ObservableObject {
     }
     var date: String { historyDates.indices.contains(historyIndex) ? historyDates[historyIndex] : "" }
     var visibleSegmentCount: Int { region?.segments.filter { $0.visible(on: date) }.count ?? 0 }
+    var nextCall: String {
+        guard let timetable else { return "" }
+        let p = timetable.position(at: seconds)
+        let dwell = p.phase == .dwelling
+        guard let t = dwell ? timetable.stops[p.from].departure : timetable.stops[p.to].arrival,
+              p.phase == .running || dwell else { return "" }
+        return RailTimetable.clock(Double(t*60), includeSeconds:false) + (dwell ? " 发" : " 到")
+    }
+    private var night: [Int:NightRide] = [:]
+    var hasNightEstimate: Bool { !night.isEmpty }
+    @Published var simulateNightWait = true {
+        didSet { if mode == .train { updateTrain(forceCamera:true,time:simulatedSeconds) } }
+    }
+    private var waits: [Int:NightRide] { simulateNightWait ? night : [:] }
+    var simulationNote: String {
+        guard simulateNightWait, let entry=night.sorted(by:{$0.key<$1.key}).first(where:{$0.key >= (timetable?.position(at:seconds).from ?? 0)}) else {
+            return "按排图到发时刻在轨道上插值。未提供时刻的站所只用于确定路线。"
+        }
+        let w=entry.value
+        return "模拟待避 · 参考同向同径路 \(w.samples) 趟日间列车，按区间里程推算停留约 \(Int((w.wait/60).rounded())) 分钟。时间和位置均为推算，未列入实际停站。"
+    }
+    var liveSpeed: String {
+        guard let timetable else {return ""}
+        let p=timetable.position(at:seconds)
+        guard p.phase == .running, stationMetres.indices.contains(p.to),
+              let start=timetable.stops[p.from].departure,let end=timetable.stops[p.to].arrival,
+              waits[p.from]?.paused(seconds) != true else {return "0 km/h"}
+        let duration=waits[p.from]?.running ?? Double((end-start)*60)
+        return String(format:"%.0f km/h", (stationMetres[p.to]-stationMetres[p.from])*3.6/max(1,duration))
+    }
     var trainStatus: String {
         guard let timetable else { return "" }
         let p = timetable.position(at: seconds), a = timetable.stops[p.from].station
         switch p.phase {
-        case .running: return "\(a) → \(timetable.stops[p.to].station)"
+        case .running:
+            if let wait=waits[p.from] {
+                if wait.paused(seconds) { return "模拟待避 · 区间推算" }
+                return "\(a) → \(timetable.stops[p.to].station) · 含推算"
+            }
+            return "\(a) → \(timetable.stops[p.to].station)"
         case .dwelling: return "停靠 · \(a)"
         case .arrived: return "已抵达 · \(a)"
         case .waiting: return "候车 · \(a)"
@@ -75,7 +139,7 @@ final class RailMapPlayback: ObservableObject {
     }
     var runDetails: String {
         guard let timetable, mode == .train else { return "" }
-        let position = timetable.position(at: seconds)
+        let position = timetable.playbackPosition(at: seconds, waits: waits)
         guard position.phase != .unknown, stationMetres.indices.contains(position.from) else { return "" }
         let i = position.from
         var details: [String] = []
@@ -89,7 +153,7 @@ final class RailMapPlayback: ObservableObject {
                 if position.phase == .running, let departure = timetable.stops[i].departure, arrival > departure {
                     let length = stationMetres[i + 1] - stationMetres[i]
                     travelled += length * position.fraction
-                    speed = length * 0.06 / Double(arrival - departure)
+                    speed = waits[i]?.paused(seconds) == true ? 0 : length * 3.6 / (waits[i]?.running ?? Double((arrival-departure)*60))
                 }
             }
             if position.phase == .dwelling, let departure = timetable.stops[i].departure {
@@ -114,11 +178,17 @@ final class RailMapPlayback: ObservableObject {
         map?.clearLineFocus()
         pause()
         rememberCamera()
-        self.timetable = timetable; self.route = route; region = nil; mode = .train
+        var playback = timetable
+        let library = map?.journeyWorkspace.library.lulu
+        if playback.routing == nil, playback.routingIssue == nil, !playback.id.hasPrefix("national:") {
+            playback.routing = library?.playbackPlan(for: playback)
+        }
+        night = library?.nightRides(for: playback) ?? [:]
+        self.timetable = playback; self.route = route; region = nil; mode = .train
         distances = route.cumulativeDistances()
         stationMetres = [0]
         for leg in distances { stationMetres.append((stationMetres.last ?? 0) + (leg.last ?? 0)) }
-        seconds = Double(timetable.start * 60); cameraTime = 0
+        seconds = Double(timetable.start * 60); simulatedSeconds = seconds
         map?.historyMapActive = false
         let reference = (route.referenceLegs ?? []).enumerated().map {
             ExperienceMapLine(id: "\(route.id)/reference/\($0.offset)", coordinates: $0.element, colour: "#788188", reference: true)
@@ -154,6 +224,8 @@ final class RailMapPlayback: ObservableObject {
     func seek(_ value: Double) {
         if let timetable, mode == .train {
             seconds = max(Double(timetable.start * 60), min(Double(timetable.end * 60), value))
+            simulatedSeconds = seconds
+            lastFrame = CACurrentMediaTime()
             updateTrain(forceCamera: true)
         } else if mode == .history {
             historyIndex = max(0, min(historyDates.count - 1, Int(value)))
@@ -161,13 +233,43 @@ final class RailMapPlayback: ObservableObject {
         }
     }
     func toggle() { if playing { pause() } else { play() } }
-    func pause() { playing = false; work?.cancel(); work = nil }
+    func pause() {
+        if playing && mode == .train { seconds = simulatedSeconds }
+        playing = false
+        displayLink?.invalidate(); displayLink = nil
+        work?.cancel(); work = nil
+    }
     func play() {
         guard mode != nil else { return }
         pause()
         if mode == .train, let timetable, seconds >= Double(timetable.end * 60) { seek(Double(timetable.start * 60)) }
         if mode == .history, historyIndex >= historyDates.count - 1 { seek(0) }
         playing = true
+        if mode == .train {
+            simulatedSeconds = seconds
+            lastFrame = CACurrentMediaTime()
+            lastText = lastFrame
+            frameTarget.owner = self
+            #if os(macOS)
+            let link = (NSApp?.keyWindow?.screen ?? NSScreen.main)?.displayLink(target: frameTarget, selector: #selector(TrainFrameTarget.tick(_:)))
+            #else
+            let link: CADisplayLink? = CADisplayLink(target: frameTarget, selector: #selector(TrainFrameTarget.tick(_:)))
+            #endif
+            if let link {
+                link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+                displayLink = link
+                link.add(to: .main, forMode: .common)
+            } else {
+                work = Task { [weak self] in
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+                        guard let self else { return }
+                        self.advanceTrain(at: CACurrentMediaTime())
+                    }
+                }
+            }
+            return
+        }
         work = Task { [weak self] in
             var last = ProcessInfo.processInfo.systemUptime, elapsed = 0.0
             while !Task.isCancelled {
@@ -175,11 +277,7 @@ final class RailMapPlayback: ObservableObject {
                 guard let self, self.playing else { return }
                 let now = ProcessInfo.processInfo.systemUptime, delta = now - last
                 last = now
-                if self.mode == .train, let timetable = self.timetable {
-                    self.seconds = min(Double(timetable.end * 60), self.seconds + delta * self.speed)
-                    self.updateTrain()
-                    if self.seconds >= Double(timetable.end * 60) { self.pause() }
-                } else if self.mode == .history {
+                if self.mode == .history {
                     elapsed += delta
                     if elapsed >= 1.5 / max(1, self.historyRate) {
                         elapsed = 0
@@ -203,7 +301,7 @@ final class RailMapPlayback: ObservableObject {
     func stop() {
         guide.reset()
         map?.ridePlace = nil
-        pause(); mode = nil; distances = []; stationMetres = []
+        pause(); mode = nil; distances = []; stationMetres = []; night = [:]
         map?.experienceLines = []; map?.experienceMarker = nil
         map?.historyMapActive = false; map?.experienceGeometryRevision += 1
         if let previousRegion { map?.region = previousRegion; map?.cameraRevision += 1 }
@@ -217,14 +315,17 @@ final class RailMapPlayback: ObservableObject {
                 ?? (holdsZoom ? guide.lockedSpan : nil) ?? map.region.span)
         map.cameraRevision += 1
     }
-    private func updateTrain(forceCamera: Bool = false) {
-        guard let timetable, let route else { return }
-        let point = route.coordinate(at: timetable.position(at: seconds), distances: distances)
-        map?.experienceMarker = point
-        let now = ProcessInfo.processInfo.systemUptime
-        if follow, let point, forceCamera || now - cameraTime >= 1 {
-            cameraTime = now; focus(point)
+    private func updateTrain(forceCamera: Bool = false, time: Double? = nil) {
+        guard let timetable, let route, let map else { return }
+        let point = route.coordinate(at: timetable.playbackPosition(at: time ?? seconds, waits: waits), distances: distances)
+        if !forceCamera && time != nil && map.experienceMarker == point { return }
+        if !forceCamera, time != nil, let point, map.mapMode == .apple, renderFrame?(point, follow) == true {
+            map.experienceMarker = point
+            return
         }
+        map.experienceMarker = point
+        map.objectWillChange.send()
+        if follow, let point, forceCamera || time != nil { focus(point) }
     }
     private func drawHistory() {
         guard let region, let map else { return }

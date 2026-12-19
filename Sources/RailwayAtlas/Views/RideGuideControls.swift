@@ -14,12 +14,12 @@ struct RideGuideControls: View {
     @State private var kinds = Set(RideGuideStore.kinds.map(\.0))
 
     var body: some View {
-        HStack {
+        HStack(spacing:12) {
             Button(player.follow ? "观光模式" : "回到列车") {
                 if player.follow { player.browse() } else { player.resumeFollowing() }
             }
             Toggle("锁定缩放", isOn: Binding(get: { guide.zoomLocked }, set: { player.lockZoom($0) }))
-                .disabled(!player.follow)
+                .disabled(!player.follow).fixedSize().controlSize(.small)
             Menu("途中") {
                 Button("沿线地点") { panel = .places }
                 Button("同站车次接力") { panel = .relay }

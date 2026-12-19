@@ -50,23 +50,8 @@ struct ContentView: View {
             .frame(minWidth: 960, minHeight: 650)
             #else
             AtlasInterface(scale: store.uiScale) {
-                MapScreen(openExplorer: { showPanel = true }, openSettings: {
-                    // The map gear remains tappable above the half-height sidebar.
-                    if showPanel { showPanelSettings = true }
-                    else { store.showSettings = true }
-                })
+                TabletMapWorkspace(showPanel: $showPanel, showPanelSettings: $showPanelSettings)
             }
-                .sheet(isPresented: $showPanel) {
-                    AtlasInterface(scale: store.uiScale) {
-                        SidebarView(onRequestClose: { showPanel = false }, onSettings: { showPanelSettings = true })
-                    }
-                        .atlasMapSheet(mode: configuration.interfaceSettings.surfaceMode,
-                                       opacity: configuration.interfaceSettings.backgroundOpacity(store.panelBackgroundOpacity))
-                        .presentationDetents([.medium, .large])
-                        .presentationDragIndicator(.visible)
-                        .presentationBackgroundInteraction(.enabled(upThrough: .medium))
-                        .sheet(isPresented: $showPanelSettings) { AtlasSettingsView(initialPage: .interface) }
-                }
                 .onChange(of: store.selection?.id) { _, value in
                     if value != nil { showPanel = !store.isFramingLine }
                 }
@@ -90,17 +75,18 @@ struct ContentView: View {
             else { dismissWindow(id: "railway-assistant") }
         }
         #endif
-        #if !os(macOS)
-        .sheet(isPresented: $store.showAssistant) {
-            AtlasAssistantView()
-                .atlasMapSheet(mode: configuration.interfaceSettings.surfaceMode,
-                               opacity: configuration.interfaceSettings.backgroundOpacity(store.inspectorBackgroundOpacity))
-                .presentationDragIndicator(.visible)
-        }
-        #endif
         .task {
             #if targetEnvironment(simulator)
             let launch = CommandLine.arguments
+            if launch.contains("--ui-smoke"), launch.contains("--compact-ride") {
+                store.mapMode = .offline
+                await store.journeyWorkspace.load()
+                if let train=store.journeyWorkspace.timetables.first,let route=store.journeyWorkspace.trackJourneys.first {
+                    try? store.journeyPlayer.start(train,route:route)
+                    store.journeyPlayer.pause()
+                }
+                return
+            }
             if launch.contains("--ui-smoke"),launch.contains("--hybrid-guide-check") {
                 store.satelliteBasemapSource = .esri
                 store.satelliteLabelSource = .openFreeMap
@@ -241,9 +227,9 @@ struct MobileMapLauncher: View {
                     }
                     .accessibilityLabel("收起探索入口").atlasMapActionID("collapse-map-launcher")
                 }
-                .atlasPadding(.leading, 12).atlasPadding(.vertical, compact ? 0 : 4)
+                .atlasPadding(.leading, 12).atlasPadding(.vertical, compact ? 0 : 2)
                 .atlasMapControl(.launcher, radius: 22 * scale)
-                .frame(maxWidth: compact ? 320 : 480)
+                .frame(maxWidth: compact ? 300 : 350)
             }
         }
         .buttonStyle(.plain)

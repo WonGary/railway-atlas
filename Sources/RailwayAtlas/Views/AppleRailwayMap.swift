@@ -50,6 +50,17 @@ struct AppleRailwayMap: PlatformMapRepresentable {
         let map = MKMapView()
         #endif
         map.delegate = context.coordinator
+        store.journeyPlayer.renderFrame = { [weak map, weak coordinator = context.coordinator] point, follow in
+            guard let map, let coordinator, let train = coordinator.train else { return false }
+            let coordinate = coordinator.store.alignment.display(point).location
+            train.coordinate = coordinate
+            guard follow, !coordinator.cameraUpdatePending, !map.rideHasPanInput, !map.hasLineFramingGesture else { return true }
+            coordinator.movingTrain = true
+            map.setCenter(coordinate, animated: false)
+            coordinator.movingTrain = false
+            coordinator.updateViewport(map, final: false)
+            return true
+        }
         // Keep both renderers north-up so switching modes preserves orientation.
         map.isRotateEnabled = false
         map.isPitchEnabled = false
@@ -216,7 +227,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                             abs($0.center.longitude - target.center.longitude) < 3 * target.span.longitudeDelta
                     } ?? false
                     if !nearby { map.setCenter(target.center, animated: false) }
-                    animated = !firstCamera && nearby
+                    animated = !firstCamera && nearby && coordinator.store.journeyPlayer.mode != .train
                     map.setRegion(target, animated: animated)
                 }
                 coordinator.cameraUpdatePending = false
@@ -577,6 +588,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             }
         }
 
+        var movingTrain = false
         weak var featureTap: MapFeatureTap?
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
             #if !os(iOS)
@@ -592,6 +604,10 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             #if !os(iOS)
             satelliteLabels.visibleRegionChanged(mapView)
             #endif
+            if movingTrain || (store.journeyPlayer.mode == .train && store.journeyPlayer.playing && store.journeyPlayer.follow && !mapView.hasLineFramingGesture) {
+                updateViewport(mapView, final: false)
+                return
+            }
             updateViewport(mapView, final: true)
             scheduleStationLabels(mapView)
         }
@@ -601,7 +617,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             guard viewportUpdate == nil else { return }
             let revision = cameraRevision
             viewportUpdate = Task { @MainActor [weak self, weak mapView] in
-                if !final { try? await Task.sleep(for: .milliseconds(40)) }
+                if !final { try? await Task.sleep(for: .milliseconds(self?.store.journeyPlayer.playing == true ? 130 : 40)) }
                 guard !Task.isCancelled, let self, let mapView else { return }
                 defer { if !Task.isCancelled { self.viewportUpdate = nil } }
                 var sample = mapView.railViewport
@@ -629,7 +645,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                 self.lastViewport = value
                 self.onMapAction?(.cameraChanged(final: final, zooming: zooming))
                 self.store.viewportChanged(value, width: mapView.bounds.width, height: mapView.bounds.height)
-                if final { self.scheduleStationLabels(mapView) }
+                if final || self.store.journeyPlayer.playing { self.scheduleStationLabels(mapView) }
             }
         }
         func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {

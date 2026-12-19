@@ -1132,3 +1132,19 @@ input, select, textarea { font-size:var(--fs-input); padding:7px 9px; }
 .passport-preview > button {justify-self:end}
 .passport-preview .record-actions {display:flex;flex-wrap:wrap}
 .passport-preview .ride-line b {font-size:21px;color:var(--accent-strong)}
+
+/* Keep the map and route visible on phones and tablets. */
+#playbackClock, #playbackTrain {white-space:nowrap;flex:none}
+.playback-main .run-info {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:auto}
+@media (min-width:521px) and (max-width:1366px) {
+  .playback-bar {width:min(464px,calc(100% - 24px));gap:7px;padding:6px 9px}
+  .playback-main {gap:3px}
+  .playback-title {gap:6px}
+  .playback-title .collapse-button {flex:none}
+  .map-readouts {gap:5px}
+}
+@media (max-width:520px) {
+  .playback-bar {max-height:29dvh;overflow:auto}
+  .playback-title {align-items:center}
+  .playback-main .run-info {line-height:1.3}
+}

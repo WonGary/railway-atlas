@@ -55,6 +55,7 @@ struct AtlasGuideReader: View {
             Text("铁路瓦片与底图 · [OpenRailwayMap](https://openrailwaymap.app/) · [VersaTiles](https://versatiles.org/) · [OpenFreeMap](https://openfreemap.org/) · [© OpenMapTiles](https://openmaptiles.org/) · [Apple 地图](https://www.apple.com/maps/) · [高德地图](https://lbs.amap.com/)")
             Text("新加坡车站出口 · [Land Transport Authority](https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view) · [Singapore Open Data Licence](https://data.gov.sg/open-data-licence)")
             Text("车次与径路 · [中国铁路地图](https://cnrail.geogv.com/) · [Jeremy Gao](https://github.com/wensimehrp/chinese-railway-gtfs)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。本机时刻库 · [路路通](http://www.lltskb.com/)")
+            Text("卫星陆界 · 天地图 / [干旱区生态与资源科学数据中心](https://dcxjegi.cn/portal/metadata/899cdd10-14f1-4cfa-8a97-c652f59e7b4e) · CC BY 4.0。其他陆界参考 [UN Map](https://www.arcgis.com/home/item.html?id=ad0c649755114b3cb3be0091696129df)，国名参考 [联合国 M49](https://unstats.un.org/unsd/methodology/m49/overview/?lang=zh)。藏南地名取自民政部六批公告。")
             Text("沿线地理 · [Natural Earth](https://www.naturalearthdata.com/) · 天地图 / 干旱区生态与资源科学数据中心")
             Text("票面排字与 CRTicket Digits · 感谢 [Xulostinty / make_ticket](https://github.com/Xulostinty/make_ticket)。车次数字参考 Liberation Serif。")
             Text("城轨配色 · [RMG Palette](https://github.com/railmapgen/rmg-palette)（[GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html)）· [Wikidata](https://www.wikidata.org/) · [Wikipedia](https://www.wikipedia.org/)")

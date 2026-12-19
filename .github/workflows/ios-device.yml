@@ -157,3 +157,31 @@ jobs:
           name: ios-simulator-receipts
           path: ${{ runner.temp }}/atlas-sim-receipts
           if-no-files-found: ignore
+
+  tablet:
+    if: ${{ !inputs.archive_only && !inputs.games_only }}
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise the compact ride and iPad panels
+        shell: bash
+        run: |
+          set -euo pipefail
+          device=$(xcrun simctl list devices available --json | python3 -c '
+          import sys,json
+          d=json.load(sys.stdin)["devices"]
+          print(next(t["udid"] for k in sorted(d,reverse=True) if ".iOS-" in k for t in d[k] if t["name"].startswith("iPad") and "mini" not in t["name"]))')
+          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
+            -destination "id=$device" -parallel-testing-enabled NO \
+            -derivedDataPath "$RUNNER_TEMP/tablet" -resultBundlePath "$RUNNER_TEMP/tablet.xcresult" \
+            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests/StationBoardUITests/testCompactRideAndTabletInspector test
+      - name: Export panel screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/tablet.xcresult" --output-path "$RUNNER_TEMP/tablet-shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ipad-panel-screenshots
+          path: ${{ runner.temp }}/tablet-shots
+          if-no-files-found: warn

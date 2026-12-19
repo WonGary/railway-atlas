@@ -54,7 +54,7 @@ import RailwayCore
         set(.gaode, .hybrid)
         try expect(stack.names?.datum == .mainlandOnlyGCJ, "Gaode imagery grid")
         set(.apple, .hybrid)
-        try expect(map.preferredConfiguration is MKHybridMapConfiguration && stack.names == nil && stack.base == nil, "native Apple hybrid")
+        try expect(map.preferredConfiguration is MKImageryMapConfiguration && stack.names?.provider == .openFreeMap && stack.base == nil, "Apple imagery uses the same controlled labels")
         set(.apple, .satellite)
         try expect(map.preferredConfiguration is MKImageryMapConfiguration && order() == [ObjectIdentifier(track)], "native Apple satellite")
         set(.custom, .satellite)

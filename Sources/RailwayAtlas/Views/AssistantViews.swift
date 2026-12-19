@@ -87,6 +87,10 @@ struct AtlasSettingsView: View {
                   case .gpt:
                     assistantSettings
                   case .config:
+                    #if os(macOS)
+                    DesktopUpdateControls()
+                    Divider()
+                    #endif
                     HStack(spacing: 6) {
                         Text("配置文件").atlasFont(.headline)
                         HelpBubble(text: "设置会自动写入 config.json。也可以直接编辑 JSON，保存后自动应用；省略的字段采用默认值。升级应用会保留这份文件。")

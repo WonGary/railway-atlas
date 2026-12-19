@@ -93,3 +93,18 @@ https://dcxjegi.cn/portal/metadata/899cdd10-14f1-4cfa-8a97-c652f59e7b4e
 分发数据集许可 CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
 铁道漫游提取、简化并分类边界，区分已定和未定界线，增加省级标注。海岸线参考 Natural Earth 5.1.2（公共领域）。
 GS（2024）0650 号为原图审图号。公开发表地图须按来源说明使用标准地图并另行取得审图号。
+
+卫星与地名 · satellite-labels/context.json
+中国陆界和省界沿用上述天地图资料，已定、未定分开绘制。GS（2024）0650 号仅属来源地图。未绘完整海域界线。
+境外陆界使用联合国地理信息部门 UN Map 2019-01-01 数据的 ArcGIS 分发版。1 为国际边界，2、3、4 等特别界线、停战线、行政线或其他分隔线均以虚线区分，不表示对主权或界线法律地位作出认定。去除与中国陆界重叠的条目。概览数据经过概化，不作高精度勘界依据。
+https://www.arcgis.com/home/item.html?id=ad0c649755114b3cb3be0091696129df
+https://www.arcgis.com/home/item.html?id=aedd7859f01a47ada9019dca344b644f
+国名根据联合国统计司 M49 中文表与常用简称标注，国名位置取面内标注点。
+https://unstats.un.org/unsd/methodology/m49/overview/?lang=zh
+藏南地区公开使用地名 · 民政部第一至第六批公告。112 项中 96 项载有经纬度，其余 16 项只附分布图。原表见以下链接。
+https://www.mca.gov.cn/images3/www/file/201704/1492141901703.pdf
+https://www.mca.gov.cn/n152/n165/c39445/content.html
+https://www.mca.gov.cn/n152/n165/c39115/content.html
+https://www.mca.gov.cn/n152/n165/c1662004999979998568/content.html
+https://www.mca.gov.cn/n152/n165/c1662004999980004825/content.html
+https://www.mca.gov.cn/n152/n165/c1662004999980010074/content.html

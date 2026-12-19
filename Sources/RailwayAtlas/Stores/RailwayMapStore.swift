@@ -469,7 +469,7 @@ final class RailwayMapStore: ObservableObject {
         #endif
     }
     @Published var experienceLines: [ExperienceMapLine] = []
-    @Published var experienceMarker: Coordinate?
+    var experienceMarker: Coordinate? // Display-link updates go directly to MapKit.
     @Published var ridePlace: RidePlace?
     @Published var experienceGeometryRevision = 0
     @Published var historyMapActive = false { didSet { scheduleStationLayouts() } }
@@ -859,7 +859,7 @@ final class RailwayMapStore: ObservableObject {
 
     var vectorLabelSource: SatelliteLabelSource? {
         guard basemapStyle == .hybrid else { return nil }
-        if satelliteLabelSource == .automatic { return displayedBasemapSource == .apple ? nil : .openFreeMap }
+        if satelliteLabelSource == .automatic { return .openFreeMap }
         return satelliteLabelSource
     }
 
@@ -871,9 +871,6 @@ final class RailwayMapStore: ObservableObject {
         if activeBasemapSource == .custom && activeBasemapTemplate == nil { return "请填写瓦片地址，当前显示 Apple 底图。" }
         if let names = vectorLabelSource {
             return "\(displayedBasemapSource.title) 影像，\(names.title)地名。"
-        }
-        if basemapStyle == .hybrid && displayedBasemapSource == .apple {
-            return "影像、道路和地名来自 Apple 地图。"
         }
         if basemapStyle == .satellite { return "\(displayedBasemapSource.title) · 不叠加底图地名。铁路站名可单独开关。" }
         return "\(activeBasemapSource.title) · \(activeBasemapSource.detail)"

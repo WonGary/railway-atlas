@@ -137,7 +137,7 @@ struct MapScreen: View {
                                     #else
                                     store.showAssistant = true
                                     #endif
-                                }
+                                }.atlasMapActionID("ask-map")
                                 #if os(macOS)
                                 desktopPanelButton(.right)
                                 #endif
@@ -326,8 +326,19 @@ struct MapScreen: View {
                 Spacer()
                 if store.journeyPlayer.mode != nil {
                     if isShowing(.playback) {
+                        #if os(iOS)
+                        if store.journeyPlayer.mode == .train {
+                            MobileRideBar(player: store.journeyPlayer, height: geometry.size.height * 0.30) {
+                                visibility.set(.playback, false)
+                            }.padding(.horizontal, 10).padding(.bottom, 6)
+                        } else {
+                            MapExperienceControls(player: store.journeyPlayer, onCollapse: { visibility.set(.playback,false) })
+                                .frame(maxWidth:430).padding(.horizontal,10).padding(.bottom,6)
+                        }
+                        #else
                         MapExperienceControls(player: store.journeyPlayer, onCollapse: { visibility.set(.playback, false) })
-                            .frame(maxWidth: 630).padding(.horizontal, 20).padding(.bottom, 76)
+                            .frame(maxWidth: 490).padding(.horizontal, 12).padding(.bottom, 66)
+                        #endif
                     } else {
                         Button {
                             visibility.set(.playback, true)
@@ -338,7 +349,7 @@ struct MapScreen: View {
                         .buttonStyle(.plain)
                         .atlasMapControl(.playback, radius: 12 * uiScale)
                         .atlasMapActionID("restore-map-player")
-                        .padding(.bottom, 76)
+                        .padding(.bottom, 8)
                     }
                 }
             }

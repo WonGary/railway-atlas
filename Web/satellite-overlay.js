@@ -13,7 +13,11 @@ const AtlasSatelliteOverlay = (() => {
   function load() {
     return runtime ??= Promise.all([
       loadScript("maplibre-gl.js",()=>!!globalThis.maplibregl),
-      loadScript("styles.js",()=>typeof satelliteStyles!=="undefined")
+      loadScript("styles.js",()=>typeof satelliteLabelStyle==="function"),
+      fetch("./satellite-labels/context.json").then(async response=>{
+        if (!response.ok) throw Error("卫星地名资料未载入");
+        globalThis.atlasSatelliteContext=await response.json();
+      })
     ]).catch(e=>{runtime=null;throw e;});
   }
   const Labels=L.Layer.extend({

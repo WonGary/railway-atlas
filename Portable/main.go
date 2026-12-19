@@ -25,6 +25,8 @@ import (
 	"unicode/utf8"
 )
 
+var bundledVersion = "1.1.2-1"
+
 const feedHost = "cnrail.geogv.org"
 
 var feedPath = regexp.MustCompile(`^(search|(?:poi|feature|stationroute)/[0-9a-f]{32}|train/[A-Z0-9]{1,12})$`)
@@ -182,9 +184,13 @@ func main() {
 	}
 	address := listener.Addr().String()
 	page := "http://" + address + "/"
-	files := http.FileServer(http.Dir(root))
+	updater := newUpdates(root)
 	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 45 * time.Second}
 	server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host == address && (r.URL.Path == "/desktop/check" || r.URL.Path == "/desktop/apply") {
+			updater.handle(w, r)
+			return
+		}
 		if r.Host != address || (r.Method != "GET" && r.Method != "HEAD") {
 			http.Error(w, "invalid request", http.StatusForbidden)
 			return
@@ -201,7 +207,10 @@ func main() {
 			}
 			return
 		}
-		files.ServeHTTP(w, r)
+		if r.URL.Path == "/sw.js" || r.URL.Path == "/" {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		http.FileServer(http.Dir(updater.site.Load().root)).ServeHTTP(w, r)
 	})
 	fmt.Printf("铁道漫游　%s\n关闭此窗口或按 Ctrl+C 退出。\n", page)
 	if !*quiet {

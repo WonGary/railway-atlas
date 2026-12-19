@@ -61,7 +61,7 @@ const state = {
   playbackSeconds: 0,
   playbackVisible: false,
   journeyPreviewZoom: null,
-  lastFollowPan: 0,
+  followMoving: false, lastViewportSync: 0, lastPlaybackText: 0,
   mapZooming: false,
   metroVisible: false,
   showMetro: true,
@@ -488,7 +488,7 @@ function fitRoute() {
     showToast("这趟车次没有随包轨道几何。");
     return;
   }
-  if (state.playbackTimer) $("followJourney").checked = false;
+  if (state.playbackTimer != null) $("followJourney").checked = false;
   LineFocus.fitFullLine(bounds);
   state.journeyPreviewZoom = state.map.getZoom();
 }
@@ -535,7 +535,7 @@ function drawSelectedRoute() {
     const first = route.stopCoordinates.find(Boolean);
     if (first) {
       state.playbackMarker = L.circleMarker(first, {
-        radius: 8, color: "#ffffff", weight: 3, fillColor: AtlasPrefs.value.focusColor, fillOpacity: 1
+        renderer: L.svg({padding:0.5}), radius: 8, color: "#ffffff", weight: 3, fillColor: AtlasPrefs.value.focusColor, fillOpacity: 1
       }).addTo(state.routeLayer).bindTooltip(route.train);
     }
   }
@@ -607,6 +607,12 @@ function selectRoute(id, { fit = true, from = 0, to } = {}) {
   fillOptions($("routeFrom"),0,full.stops.length-1,from);
   fillOptions($("routeTo"),from+1,full.stops.length,to);
   $("fullJourney").hidden=!partial;
+  route.nightRides=RailLibrary.nightRides(route);
+  route.simulateNightWait=$("nightRide").checked;
+  const estimates=Object.values(route.nightRides);
+  $("nightRideSettings").hidden=!estimates.length;
+  $("nightRideNote").textContent=estimates.map(w=>
+    '参考同向同径路 '+w.count+' 趟日间列车，按区间里程推算停留约 '+Math.round(w.wait/60)+' 分钟。位置和时长均为推算。').join(" ");
   state.route = route;
   if (state.playbackVisible) JourneyKeepsakes.remember(route, "browsed");
   $("matchTracks").hidden = !route.routing || route.geometryAvailable;
@@ -962,7 +968,9 @@ function coordinateAtJourneyTime(seconds) {
     if (seconds <= segmentEnd) {
       const line = state.routePolylines[index];
       if (!line) return getStopCoordinate(index);
-      return pointAlongTrack(line, (seconds - segmentStart) / Math.max(1, segmentEnd - segmentStart));
+      const fraction = route.simulateNightWait && route.nightRides?.[index] ?
+        RailRunInfo.motion(route,index,seconds).fraction : (seconds - segmentStart) / Math.max(1, segmentEnd - segmentStart);
+      return pointAlongTrack(line, fraction);
     }
     const stopDeparture = to.departure == null ? segmentEnd : to.departure * 60;
     if (seconds <= stopDeparture) return getStopCoordinate(index + 1);
@@ -971,7 +979,8 @@ function coordinateAtJourneyTime(seconds) {
 }
 
 function stopPlayback() {
-  if (state.playbackTimer) clearInterval(state.playbackTimer);
+  if (state.playbackTimer != null) cancelAnimationFrame(state.playbackTimer);
+  finishFollowPan();
   state.playbackTimer = null;
   if ($("playJourney")) {
     $("playJourney").textContent = "▶";
@@ -980,34 +989,58 @@ function stopPlayback() {
   }
 }
 
+function finishFollowPan() {
+  if (!state.followMoving) return;
+  state.followMoving = false;
+  state.map.fire("moveend");
+}
+
 function followJourneyPosition(position, instant) {
   const map = state.map;
   if (!state.playbackVisible || !$("followJourney").checked || state.mapZooming) return;
   const zoom = map.getZoom();
-  // The first ride starts at track level unless the rider already chose a zoom.
   const targetZoom = state.journeyPreviewZoom === zoom ? Math.max(zoom, 12) : zoom;
   state.journeyPreviewZoom = null;
-  const size = map.getSize();
-  const offset = map.latLngToContainerPoint(position).distanceTo(size.divideBy(2));
+  if (instant || zoom !== targetZoom) {
+    finishFollowPan();
+    map.setView(position, targetZoom, {animate:false});
+    return;
+  }
+  // A continuous pan, as in Leaflet dragging. Keep fractional CSS pixels.
+  // Finishing a pan on every frame would reproject all stations and rail tiles.
+  const pane = map.getPane("mapPane");
+  const next = map.getSize().divideBy(2).subtract(map.project(position, zoom).subtract(map.getPixelOrigin()));
+  const old = L.DomUtil.getPosition(pane);
+  if (next.distanceTo(old) < 0.0001) { finishFollowPan(); return; }
+  if (!state.followMoving) {
+    map.fire("movestart");
+    state.followMoving = true;
+  }
+  L.DomUtil.setPosition(pane, next);
+  map.fire("move");
   const now = performance.now();
-  if (!instant && (offset < 2 || (now - state.lastFollowPan < 900 && offset < 24))) return;
-  state.lastFollowPan = now;
-  const animate = !instant && offset < Math.min(size.x, size.y) / 2 && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-  map.setView(position, targetZoom, {animate, duration: 0.20});
+  if (now - state.lastViewportSync > 150 || next.distanceTo(old) > 128) {
+    state.lastViewportSync = now;
+    finishFollowPan();
+  }
 }
 
-function updatePlayback(value = Number($("journeyProgress").value), camera = "preview") {
-  const range = routeTimeRange();
+function updatePlayback(value = Number($("journeyProgress").value), camera = "preview", range = routeTimeRange()) {
   const seconds = Math.max(range.start, Math.min(range.end, value));
   state.playbackSeconds = seconds;
-  $("journeyProgress").value = String(seconds);
-  $("playbackClock").textContent = formatClock(seconds / 60);
-  const info = RailRunInfo.describe(state.route, seconds);
-  $("playbackPhase").textContent = info.phase;
-  if ($("runInfo").textContent !== info.detail) $("runInfo").textContent = info.detail;
+  const now = performance.now();
+  if (camera !== "track" || seconds >= range.end || now - state.lastPlaybackText >= 100) {
+    state.lastPlaybackText = now;
+    $("journeyProgress").value = String(seconds);
+    const clock = formatClock(seconds / 60);
+    if ($("playbackClock").textContent !== clock) $("playbackClock").textContent = clock;
+    const info = RailRunInfo.describe(state.route, seconds);
+    if ($("playbackPhase").textContent !== info.phase) $("playbackPhase").textContent = info.phase;
+    if ($("runInfo").textContent !== info.detail) $("runInfo").textContent = info.detail;
+  }
   const position = coordinateAtJourneyTime(seconds);
   if (position && state.playbackMarker) {
-    state.playbackMarker.setLatLng(position);
+    if (!state.playbackMarker.getLatLng().equals(position, 0)) state.playbackMarker.setLatLng(position);
     if (camera !== "preview") followJourneyPosition(position, camera === "snap" || seconds >= range.end);
   }
   if (seconds >= range.end) stopPlayback();
@@ -1027,13 +1060,16 @@ function startPlayback() {
   $("playJourney").title = "暂停沿线旅行";
   $("playJourney").setAttribute("aria-label", "暂停沿线旅行");
   let lastTick = performance.now();
-  state.playbackTimer = setInterval(() => {
-    const now = performance.now();
-    const elapsed = (now - lastTick) / 1000;
-    lastTick = now;
-    const rate = Number($("playbackSpeed").value);
-    updatePlayback(state.playbackSeconds + elapsed * rate, "track");
-  }, 250);
+  const frame = now => {
+    // Elapsed playback time is independent of the display's refresh rate.
+    if (now > lastTick) {
+      const elapsed = (now - lastTick) / 1000;
+      lastTick = now;
+      updatePlayback(state.playbackSeconds + elapsed * Number($("playbackSpeed").value), "track", range);
+    }
+    if (state.playbackTimer != null) state.playbackTimer = requestAnimationFrame(frame);
+  };
+  state.playbackTimer = requestAnimationFrame(frame);
 }
 
 function renderStationList() {
@@ -1965,11 +2001,16 @@ function setupPanels() {
   });
   $("passportEmptyImport").addEventListener("click", () => { $("passportDataGroup").open = true; $("importPassport").click(); });
   $("closePlayback").addEventListener("click", closeJourney);
-  $("playJourney").addEventListener("click", () => state.playbackTimer ? stopPlayback() : startPlayback());
+  $("playJourney").addEventListener("click", () => state.playbackTimer != null ? stopPlayback() : startPlayback());
   $("journeyProgress").addEventListener("input", event => updatePlayback(Number(event.target.value), "snap"));
+  $("nightRide").addEventListener("change", event=>{
+    if (!state.route) return;
+    state.route.simulateNightWait=event.target.checked;
+    updatePlayback(state.playbackSeconds,"snap");
+  });
   $("followJourney").addEventListener("change", event => {
     if (event.target.checked && state.playbackMarker) followJourneyPosition(state.playbackMarker.getLatLng(), true);
-    else state.map.stop();
+    else { finishFollowPan(); state.map.stop(); }
   });
   $("routeSelect").addEventListener("change", event => {
     const id=event.target.value;
@@ -2214,7 +2255,7 @@ function updateBasemapAppearance() {
   const help = $("basemapHelp");
   help.hidden = mode !== "online";
   help.title = baseID.endsWith("-vector") ? "底图显示街道、水域和地名。线路、站名及站区由铁道漫游绘制。"
-    : imagery ? (hybrid ? "地名和道路名来自 OpenFreeMap。没有中文名的地方仍显示原名。铁路站名单独控制。"
+    : imagery ? (hybrid ? "国名和藏南地名使用中文，其他地名可切换。国界实线与未定界、其他分隔线的虚线分开绘制。铁路站名单独控制。"
       : "纯卫星影像。线路和站名来自铁道漫游。")
     : "这款底图自带标注。选择「简洁街道」可避免和铁路图层重叠。";
   const option = $("baseLayer").selectedOptions[0];
@@ -2263,7 +2304,8 @@ function displayTimetableJourney(route, interval) {
 }
 async function openTimetableJourney(timetable, trip, interval) {
   const serial=++journeyRequest;
-  const base=buildRouteFromTimetable(timetable,state.bundledJourneys);
+  const matched=!timetable.routing && RailLibrary.ridePlan(timetable);
+  const base=buildRouteFromTimetable(matched && !trip ? {...timetable,routing:matched} : timetable,state.bundledJourneys);
   let route=base;
   if (!base.geometryAvailable) {
     try {
@@ -2272,6 +2314,7 @@ async function openTimetableJourney(timetable, trip, interval) {
     } catch (error) { route={...base,indexed:true,gaps:[error.message]}; }
   }
   if (serial!==journeyRequest) return;
+  if (trip && matched && route.trip===trip && route.geometryAvailable) route.routing=matched;
   if (!route.geometryAvailable && base.routing && LocalRailCache.canMatch) {
     try {
       const found=await LocalRailCache.match(base.routing,base.stops.map(s=>s.name));
@@ -3603,8 +3646,8 @@ function initializeMap() {
     showToast("OSM 底图不可用，已切换到 VersaTiles。");
   });
   L.control.scale({imperial:false,position:"bottomleft"}).addTo(state.map);
-  state.map.on("dragstart", () => { if (state.playbackVisible) $("followJourney").checked = false; });
-  state.map.on("zoomstart", () => { state.mapZooming = true; });
+  state.map.on("dragstart", () => { if (state.playbackVisible) { state.followMoving = false; $("followJourney").checked = false; } });
+  state.map.on("zoomstart", () => { state.followMoving = false; state.mapZooming = true; });
   state.map.on("zoomend", () => { state.mapZooming = false; });
   state.map.on("zoomend", updateZoom);
   state.map.on("moveend", refreshMetroDetailVisibility);
@@ -3647,6 +3690,7 @@ async function start() {
     notice.hidden=true;
   }
   AtlasPrefs.restore();
+  if (location.origin==="http://127.0.0.1:18763") setupDesktopUpdates();
   setupPanels();
   setupAssistant();
   if (state.assistantWindow) {
@@ -3744,3 +3788,43 @@ start().catch(error=>{
   });
   document.addEventListener("scroll", close, true);
 })();
+
+function setupDesktopUpdates() {
+  const check=$("checkDesktopUpdate"), apply=$("applyDesktopUpdate"), note=$("desktopUpdateStatus");
+  $("desktopUpdates").hidden=false;
+  let latest="";
+  async function update(install) {
+    check.disabled=apply.disabled=true;
+    note.textContent=install?"正在下载并校验，完成后会刷新本页。":"正在检查签名和版本…";
+    try {
+      const path=install?"apply?version="+encodeURIComponent(latest):"check";
+      const response=await fetch("/desktop/"+path,{method:"POST",headers:{"X-Atlas-Update":"1"},cache:"no-store"});
+      if(!response.ok) throw Error("请先使用 1.1.2 或更新的便携版启动器。");
+      const result=await response.json();
+      note.textContent=result.message;
+      apply.hidden=!result.latest;
+      if(install && result.ok && result.current===latest) {
+        const reg=await navigator.serviceWorker?.getRegistration();
+        if(reg){
+          const old=navigator.serviceWorker.controller;
+          await reg.update();
+          if(old && old===navigator.serviceWorker.controller && (reg.installing||reg.waiting)) {
+            await new Promise((resolve,reject)=>{
+              const timer=setTimeout(()=>reject(Error("更新已保存。请联网后关闭本页再打开。")),90000);
+              navigator.serviceWorker.addEventListener("controllerchange",()=>{clearTimeout(timer);resolve();},{once:true});
+            });
+          }
+        }
+        const fresh=await (await fetch("./index.html",{cache:"reload"})).text();
+        const badge=new DOMParser().parseFromString(fresh,"text/html").getElementById("versionBadge");
+        const [v,b]=latest.split("-");
+        if (badge?.textContent!==v || !badge.title.endsWith("构建 "+b)) throw Error("新版已保存。请保持联网，等离线缓存更新后重新打开。");
+        location.reload();
+      }
+      latest=result.latest;
+    } catch (error) {note.textContent=error.message;apply.hidden=true;}
+    finally {check.disabled=apply.disabled=false;}
+  }
+  check.onclick=()=>update(false);
+  apply.onclick=()=>{if(confirm("下载并更新到 "+latest+"？页面将刷新，请先保存编辑。"))update(true);};
+}

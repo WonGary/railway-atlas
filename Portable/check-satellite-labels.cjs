@@ -58,7 +58,7 @@ async function exercise({browser,url}) {
     await page.waitForFunction(expected=>{
       const gl = state.satelliteLabels?._labelsMap;
       if (!gl?.isStyleLoaded() || !gl.areTilesLoaded()) return false;
-      const labels = gl.queryRenderedFeatures().map(f=>f.layer.layout["text-field"].sections[0].text);
+      const labels = gl.queryRenderedFeatures().filter(f=>f.sourceLayer==="place").map(f=>f.layer.layout["text-field"].sections[0].text);
       return labels.length===expected.length && expected.every(text=>labels.includes(text));
     },expected);
   }

@@ -161,13 +161,15 @@ public struct StreetBasemapTile: Sendable {
     }
 
     func satelliteSymbols(in parent: RailTile, target: RailTile, datum: MapAlignment,
-                          prefersChinese: Bool) -> [SatelliteNameTile.Symbol] {
+                          prefersChinese: Bool, geography: SatelliteGeography? = nil) -> [SatelliteNameTile.Symbol] {
         var result: [SatelliteNameTile.Symbol] = []
         for layer in Self.names {
             let road = layer == "transportation_name" || layer.hasPrefix("street_label")
             let place = layer.contains("place")
             guard target.z >= (place ? 0 : road ? 10 : 7) else { continue }
             for f in layers[layer] ?? [] {
+                if let geography, let path = f.paths.first, !path.isEmpty,
+                   !geography.accepts(path[path.count/2],parent:parent,category:f.kind,zoom:target.z-1) { continue }
                 let smallRoad = ["minor", "service", "track", "path", "residential"].contains(f.kind)
                 if road && smallRoad && target.z < 14 { continue }
                 let text = prefersChinese ? f.label : f.localPlaceName ?? f.label

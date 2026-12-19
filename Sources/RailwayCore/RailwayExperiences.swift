@@ -248,6 +248,12 @@ public struct RailTimetable: Codable, Equatable, Identifiable, Sendable {
         public var stationPosition: Double { Double(from) + Double(to - from) * fraction }
     }
 
+    public func playbackPosition(at seconds: Double, waits: [Int:NightRide]) -> Position {
+        let value = position(at:seconds)
+        guard value.phase == .running, let wait = waits[value.from] else { return value }
+        return .init(phase:.running,from:value.from,to:value.to,fraction:wait.progress(seconds))
+    }
+
     public func position(at seconds: Double) -> Position {
         guard stops.count >= 2, seconds.isFinite else { return .init(phase: .unknown, from: 0, to: 0, fraction: 0) }
         if seconds < Double(start * 60) { return .init(phase: .waiting, from: 0, to: 0, fraction: 0) }

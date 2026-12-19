@@ -3,6 +3,43 @@ import UIKit
 
 final class StationBoardUITests: XCTestCase {
     @MainActor
+    func testCompactRideAndTabletInspector() throws {
+        continueAfterFailure=false
+        let app=XCUIApplication()
+        let isPad=UIDevice.current.userInterfaceIdiom == .pad
+        XCUIDevice.shared.orientation = isPad ? .landscapeLeft : .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launchArguments=["--ui-smoke",NSTemporaryDirectory()+"compact-"+UUID().uuidString,
+                             "--compact-ride","-AppleLanguages","(zh-Hans)"]
+        app.launch()
+        let bar=app.descendants(matching:.any).matching(identifier:"ride-compact").firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout:40),app.debugDescription)
+        XCTAssertLessThanOrEqual(bar.frame.height,app.frame.height*0.30)
+        XCTAssertLessThanOrEqual(bar.frame.width,432)
+        XCTAssertTrue(app.buttons["ride-details"].isHittable)
+        print("COMPACT-RIDE",app.frame,bar.frame)
+        func shot(_ name:String) {
+            let image=XCTAttachment(screenshot:XCUIScreen.main.screenshot())
+            image.name=name;image.lifetime = .keepAlways;add(image)
+        }
+        shot("compact-ride")
+        tap(app.buttons["ride-details"],in:app)
+        tap(app.buttons["完成"].firstMatch,in:app)
+        if isPad {
+            tap(app.buttons["ask-map"],in:app)
+            let menu=app.buttons["tablet-chat-layout"].firstMatch
+            XCTAssertTrue(menu.waitForExistence(timeout:10),app.debugDescription)
+            for label in ["靠左","靠右","浮窗"] {
+                tap(menu,in:app)
+                tap(app.buttons[label].firstMatch,in:app)
+                XCTAssertTrue(app.buttons["tablet-chat-close"].waitForExistence(timeout:8))
+                shot("tablet-"+label)
+            }
+            tap(app.buttons["tablet-chat-close"],in:app)
+        }
+    }
+
+    @MainActor
     func testBeijingViewportFollowsPinchAndPan() async throws {
         try await exerciseBeijingViewport(withBundledOverview: false)
     }

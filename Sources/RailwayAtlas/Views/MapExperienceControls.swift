@@ -7,7 +7,7 @@ struct MapExperienceControls: View {
 
     var body: some View {
         if let mode = player.mode {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Label(mode == .train ? (player.timetable?.train ?? "沿线旅行") : (player.region?.title ?? "线路时光机"),
                           systemImage: mode == .train ? "tram.fill" : "clock.arrow.circlepath").font(.headline)
@@ -53,6 +53,10 @@ struct MapExperienceControls: View {
                         })).font(.caption)
                         Spacer()
                     }
+                    if player.hasNightEstimate {
+                        Toggle("模拟夜间待避", isOn:$player.simulateNightWait).font(.caption)
+                        Text(player.simulationNote).font(.caption).foregroundStyle(.secondary)
+                    }
                     RideGuideControls(player: player, guide: player.guide)
                     Text("\(train.serviceDate) · 24 小时制 · 沿轨道按时刻插值，非实时定位")
                         .font(.caption2).foregroundStyle(.secondary)
@@ -69,7 +73,7 @@ struct MapExperienceControls: View {
                         .font(.caption2).foregroundStyle(.secondary)
                 }
             }
-            .padding(16)
+            .padding(10)
             .atlasMapControl(.playback, radius: 16)
             #if os(macOS)
             .accessibilityIdentifier("main-map-experience-controls")
@@ -82,3 +86,94 @@ struct MapExperienceControls: View {
         }.buttonStyle(.borderedProminent)
     }
 }
+
+#if os(iOS)
+/// Keep the map visible during a ride. Full details are a separate, user-opened sheet.
+struct MobileRideBar: View {
+    @ObservedObject var player: RailMapPlayback
+    let height: CGFloat
+    let collapse: () -> Void
+    @State private var detail = false
+
+    var body: some View {
+        if let train = player.timetable {
+            let short = height < 146 || UIDevice.current.userInterfaceIdiom == .pad
+            VStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    Text(train.train).font(.system(size: 19, weight: .bold, design: .rounded))
+                        .minimumScaleFactor(0.62).lineLimit(1)
+                        .accessibilityIdentifier("map-playback-title")
+                        .accessibilityValue("\(train.serviceDate) \(train.stops.first?.station ?? "") → \(train.stops.last?.station ?? "")")
+                    Text(RailTimetable.clock(player.seconds, includeSeconds: !short))
+                        .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                        .lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1)
+                    if short {
+                        Text(player.trainStatus).font(.system(size:13,weight:.medium))
+                            .lineLimit(1).minimumScaleFactor(0.72)
+                    }
+                    Spacer(minLength: 0)
+                    Button(action: collapse) { Image(systemName:"chevron.down").frame(width:38,height:38) }
+                        .accessibilityLabel("收起播放栏").atlasMapActionID("collapse-map-player")
+                    Button { player.stop() } label: { Image(systemName:"xmark.circle.fill").frame(width:38,height:38) }
+                        .accessibilityLabel("退出地图漫游")
+                }
+                if !short {
+                    HStack(spacing: 6) {
+                        Text(player.trainStatus).font(.system(size: 14,weight:.medium)).minimumScaleFactor(0.75)
+                        Spacer(minLength: 0)
+                        Text(player.nextCall).font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
+                    }.lineLimit(1).frame(height:20)
+                }
+                if !short { scrubber }
+                HStack(spacing: 4) {
+                    Button { player.toggle() } label: {
+                        Image(systemName: player.playing ? "pause.fill" : "play.fill")
+                            .frame(width:40,height:36).background(.tint,in:Capsule()).foregroundStyle(.white)
+                    }.accessibilityLabel(player.playing ? "暂停" : "播放")
+                    Menu {
+                        Picker("倍速",selection:$player.speed) {
+                            ForEach([1.0,10,60,120,300,900],id:\.self) { Text("\(Int($0))×").tag($0) }
+                        }
+                    } label: { Text("\(Int(player.speed))×").frame(minWidth:52,minHeight:40) }
+                    if short { scrubber } else { Text(player.liveSpeed).font(.caption.monospacedDigit()).frame(maxWidth:.infinity) }
+                    Button { if player.follow { player.browse() } else { player.resumeFollowing() } } label: {
+                        Label("跟随",systemImage:player.follow ? "location.fill" : "location")
+                            .fixedSize().padding(.horizontal,8).frame(height:36)
+                            .background(player.follow ? Color.accentColor.opacity(0.16) : .clear,in:Capsule())
+                    }.accessibilityLabel("跟随列车").accessibilityValue(player.follow ? "开启" : "关闭")
+                    Button { detail = true } label: { Label("详情",systemImage:"ellipsis.circle").fixedSize().frame(minHeight:40) }
+                        .accessibilityIdentifier("ride-details")
+                }.font(.system(size:14,weight:.medium))
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal,12).padding(.vertical,short ? 2 : 6)
+            .frame(maxWidth:430)
+            .atlasMapControl(.playback,radius:18)
+            .accessibilityElement(children:.contain)
+            .accessibilityIdentifier("ride-compact")
+            .sheet(isPresented:$detail) {
+                NavigationStack {
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:16) {
+                            Text(player.trainStatus).font(.headline)
+                            Text(player.runDetails).monospacedDigit().accessibilityIdentifier("train-run-details")
+                            if player.hasNightEstimate {
+                                Toggle("模拟夜间待避", isOn:$player.simulateNightWait)
+                            }
+                            Text(player.simulationNote).font(.caption).foregroundStyle(.secondary)
+                            RideGuideControls(player:player,guide:player.guide)
+                            Text("\(train.serviceDate) · 按时刻模拟，非实时定位").font(.caption)
+                        }.padding()
+                    }.navigationTitle(train.train).navigationBarTitleDisplayMode(.inline)
+                        .toolbar { Button("完成") { detail=false } }
+                }.presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
+            }
+        }
+    }
+    private var scrubber: some View {
+        Slider(value:Binding(get:{player.seconds},set:{player.seek($0)}),
+               in:Double((player.timetable?.start ?? 0)*60)...Double(max((player.timetable?.start ?? 0)+1,player.timetable?.end ?? 1)*60))
+            .frame(height:30).accessibilityLabel("乘车进度")
+    }
+}
+#endif

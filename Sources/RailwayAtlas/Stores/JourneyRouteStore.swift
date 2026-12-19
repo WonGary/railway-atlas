@@ -5,17 +5,19 @@ extension ExperienceStore {
     func prepareRoute(_ input: RailTimetable, allowNetwork: Bool = true, retryMissing: Bool = false) async throws -> RailTrackJourney {
         let online = allowNetwork && map?.mapMode != .offline
         try Task.checkCancellation()
-        // Existing full-geometry snapshots remain usable without a download.
-        if input.routing == nil, input.routingIssue == nil, let known = trackJourneys.first(where: {
-            $0.train == input.train && $0.serviceDate == input.serviceDate && $0.stations == input.stops.map(\.station)
-        }) { try known.validate(for: input); return known }
         let timetable = try await routedTimetable(input, allowNetwork: online && retryMissing)
+        // Keep a verified offline fallback when the additional routing has no geometry.
+        let known = input.routing == nil && input.routingIssue == nil ? trackJourneys.first(where: {
+            $0.train == input.train && $0.serviceDate == input.serviceDate && $0.stations == input.stops.map(\.station)
+        }) : nil
+        if timetable.routing == nil,let known {try known.validate(for:input);return known}
         do {
             if let result = try await NationalJourneyPaths.shared.journey(timetable) { return result }
         } catch {
             try Task.checkCancellation()
             if let saved = await routeRepository.savedRoute(timetable) { return saved }
         }
+        if !retryMissing,let known {try known.validate(for:input);return known}
         if !retryMissing {
             if let saved = await routeRepository.savedRoute(timetable) { return saved }
             if let local = try? await routeRepository.route(timetable, allowNetwork:false) { return local }
@@ -32,6 +34,7 @@ extension ExperienceStore {
         if timetable.routing == nil, timetable.routingIssue == nil, !timetable.id.hasPrefix("national:") {
             if library.lulu?.routing == nil, library.lulu != nil, allowNetwork { await library.synchronizeLulu() }
             if let lulu = library.lulu {
+                if let plan=lulu.playbackPlan(for:input) { timetable.routing=plan;return timetable }
                 let variants = lulu.services.filter {
                     $0.train == input.train && $0.validFrom <= input.serviceDate && input.serviceDate <= $0.validThrough
                         && $0.stops == input.stops

@@ -1,5 +1,6 @@
 """Build the web checkpoint alone or package the four portable distributions."""
 import argparse
+import plistlib
 import hashlib
 import os
 from pathlib import Path
@@ -18,9 +19,11 @@ out.mkdir(parents=True, exist_ok=True)
 version = (root / "Mobile/VERSION").read_text().strip()
 
 
+build_id = plistlib.loads((root/"Config/Info.plist").read_bytes())["CFBundleVersion"]
+
 def build(stage, system, arch):
     binary = stage / f"{system}-{arch}"
-    subprocess.run(["go", "build", "-trimpath", "-ldflags=-s -w", "-o", binary, root / "Portable/main.go"],
+    subprocess.run(["go", "build", "-trimpath", f"-ldflags=-s -w -X main.bundledVersion={version}-{build_id}", "-o", binary, root / "Portable/main.go", root / "Portable/update.go"],
                    check=True, env={**os.environ, "GOOS": system, "GOARCH": arch, "CGO_ENABLED": "0"})
     return binary
 
