@@ -37,6 +37,23 @@ for (const [i, [id, url, sourceKey, include]] of inputs.entries()) {
   styles[id] = {version: 8, glyphs: style.glyphs, sources: {
     [sourceKey]: {type, tiles, minzoom, maxzoom, url: tileJSON, attribution}}, layers};
 }
-await writeFile(new URL("../Sources/RailwayAtlas/Resources/SatelliteLabels/styles.js", import.meta.url),
-  "// Derived from OpenFreeMap Liberty and VersaTiles Colorful (CC0). See Liberty-LICENSE.md.\n"
-  + "const satelliteStyles = " + JSON.stringify(styles) + ";\n");
+// Keep the bundled Web and WKWebView renderers on the same label rules.
+function satelliteLabelStyle(source, prefersChinese) {
+  const style = satelliteStyles[source];
+  if (!prefersChinese) return style;
+  // OpenMapTiles uses colons, Shortbread underscores. Skip empty translations too.
+  const keys = ["name:zh-Hans", "name_zh-Hans", "name:zh", "name_zh", "name", "name_en", "name:en"];
+  const field = ["case", ...keys.flatMap(key => [
+    ["!=", ["string", ["get", key], ""], ""], ["get", key]
+  ]), ""];
+  return {...style, layers: style.layers.map(layer => {
+    if (!["place", "place_labels", "boundary_labels"].includes(layer["source-layer"])) return layer;
+    return {...layer, layout: {...layer.layout, "text-field": field}};
+  })};
+}
+
+const script = "// Derived from OpenFreeMap Liberty and VersaTiles Colorful (CC0). See Liberty-LICENSE.md.\n"
+  + "const satelliteStyles = " + JSON.stringify(styles) + ";\n" + satelliteLabelStyle.toString() + "\n";
+for (const path of ["../Sources/RailwayAtlas/Resources/SatelliteLabels/styles.js", "../Web/satellite-labels/styles.js"]) {
+  await writeFile(new URL(path, import.meta.url), script);
+}

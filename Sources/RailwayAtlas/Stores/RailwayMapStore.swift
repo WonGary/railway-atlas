@@ -611,6 +611,9 @@ final class RailwayMapStore: ObservableObject {
     @Published var satelliteLabelSource = SatelliteLabelSource.automatic {
         didSet { persist(satelliteLabelSource.rawValue, "railway.satelliteLabelSource") }
     }
+    @Published var prefersChineseSatelliteLabels = AtlasConfiguration.MapSettings.chineseSatelliteLabelsDefault {
+        didSet { persist(prefersChineseSatelliteLabels, "railway.prefersChineseSatelliteLabels") }
+    }
     @Published var customStandardTileTemplate = "" {
         didSet {
             persist(customStandardTileTemplate, "railway.customStandardTileTemplate")
@@ -974,6 +977,8 @@ final class RailwayMapStore: ObservableObject {
                 rawValue: UserDefaults.standard.string(forKey: "railway.satelliteBasemapSource") ?? "") ?? .esri
             satelliteLabelSource = SatelliteLabelSource(rawValue: UserDefaults.standard.string(forKey: "railway.satelliteLabelSource") ?? "")
                 ?? (UserDefaults.standard.object(forKey: "railway.usesAppleHybrid") as? Bool == false && satelliteBasemapSource != .apple ? .openFreeMap : .automatic)
+            prefersChineseSatelliteLabels = UserDefaults.standard.object(forKey: "railway.prefersChineseSatelliteLabels") as? Bool
+                ?? AtlasConfiguration.MapSettings.chineseSatelliteLabelsDefault
             customStandardTileTemplate = UserDefaults.standard.string(forKey: "railway.customStandardTileTemplate") ?? ""
             customSatelliteTileTemplate = UserDefaults.standard.string(forKey: "railway.customSatelliteTileTemplate") ?? ""
             uiScale = Self.preferenceNumber("railway.uiScale", default: 1, range: 0.75...1.6)

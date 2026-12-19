@@ -1,7 +1,7 @@
 "use strict";
 const host = window.webkit.messageHandlers.satelliteLabels;
 const surface = document.getElementById("map");
-let map, activeSource, revision, captured, captureTimer;
+let map, activeSource, activeChinese, revision, captured, captureTimer;
 function captureFrame() {
   if (!map || !revision || captured === revision || !map.isStyleLoaded()) return;
   const features = map.queryRenderedFeatures().filter(f => f.layer.type === "symbol");
@@ -16,14 +16,15 @@ function captureFrame() {
   });
 }
 window.renderLabels = function(request) {
-  const {source, width, height, scale, center, zoom} = request;
+  const {source, prefersChinese, width, height, scale, center, zoom} = request;
   revision = request.revision;
   surface.style.width = width + "px";
   surface.style.height = height + "px";
   if (!map) {
     activeSource = source;
+    activeChinese = prefersChinese;
     map = new maplibregl.Map({
-      container: surface, style: satelliteStyles[source], center, zoom,
+      container: surface, style: satelliteLabelStyle(source, prefersChinese), center, zoom,
       interactive: false, attributionControl: false, fadeDuration: 0, pixelRatio: scale,
       localIdeographFontFamily: "PingFang SC, Hiragino Sans, sans-serif",
       canvasContextAttributes: {preserveDrawingBuffer: true, alpha: true}
@@ -31,9 +32,10 @@ window.renderLabels = function(request) {
     map.on("idle", captureFrame);
     map.on("error", event => host.postMessage({error: String(event.error?.message || "地图资源加载失败").slice(0, 200)}));
   } else {
-    if (activeSource !== source) {
+    if (activeSource !== source || activeChinese !== prefersChinese) {
+      map.setStyle(satelliteLabelStyle(source, prefersChinese), {diff: activeSource === source});
       activeSource = source;
-      map.setStyle(satelliteStyles[source], {diff: false});
+      activeChinese = prefersChinese;
     }
     if (map.getPixelRatio() !== scale) map.setPixelRatio(scale);
     map.resize();

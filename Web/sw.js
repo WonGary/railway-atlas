@@ -1,6 +1,6 @@
-const VERSION = "1.1.0";
+const VERSION = "1.1.1";
 if(typeof importScripts==="function")importScripts("station-directory/rail-offline/version.js");
-const SHELL = `railway-atlas-web-${VERSION}-36-${self.railOfflineEdition}-stable-contours1`;
+const SHELL = `railway-atlas-web-${VERSION}-1-${self.railOfflineEdition}-stable`;
 // Retain immutable track, station and timetable chunks. City projections are versioned below.
 const DETAILS = "railway-atlas-detail-0.7.0";
 const base = self.registration.scope;

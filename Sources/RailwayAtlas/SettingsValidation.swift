@@ -23,7 +23,8 @@ enum SettingsValidation {
             let migrated = try AtlasConfiguration.decode(Data("""
             {"map":{"usesAppleHybrid":\(choice),"satelliteBasemapSource":"custom","customSatelliteTileTemplate":"\(BasemapSource.esriImagery)","automaticAlignment":false,"alignment":"mainlandOnlyGCJ"}}
             """.utf8))
-            guard migrated.map.satelliteLabelSource == (choice ? .automatic : .openFreeMap),
+            guard !migrated.map.prefersChineseSatelliteLabels,
+                  migrated.map.satelliteLabelSource == (choice ? .automatic : .openFreeMap),
                   migrated.map.customSatelliteTileTemplate == BasemapSource.esriImagery,
                   migrated.map.satelliteBasemapSource == "custom", !migrated.map.automaticAlignment,
                   migrated.map.alignment == "mainlandOnlyGCJ" else { throw DataError.invalid("旧配置迁移丢失来源或坐标") }
@@ -54,12 +55,26 @@ enum SettingsValidation {
         store.satelliteBasemapSource = .custom
         store.customSatelliteTileTemplate = BasemapSource.esriImagery
         store.automaticAlignment = false
+        store.satelliteLabelSource = .versaTiles
         store.alignment = .mainlandOnlyGCJ
         applyBasemap(store, renderer, map, .hybrid)
         guard store.displayedBasemapSource == .esri, store.satelliteBasemapSource == .custom,
               store.alignment == .mainlandOnlyGCJ else { throw DataError.invalid("已粘贴的 Esri 地址或手动坐标发生变化") }
+        guard let imagery = renderer.basemapOverlay else { throw DataError.invalid("切换地名语言前缺少卫星影像") }
+        for enabled in [true, false] {
+            store.prefersChineseSatelliteLabels = enabled
+            applyBasemap(store, renderer, map, .hybrid)
+            guard renderer.satelliteLabels.prefersChinese == enabled, renderer.satelliteLabels.source == .versaTiles,
+                  renderer.basemapOverlay === imagery, store.alignment == .mainlandOnlyGCJ else {
+                throw DataError.invalid("切换地名语言时影像、地名来源或坐标发生变化")
+            }
+        }
+        store.standardBasemapSource = .apple
         applyBasemap(store, renderer, map, .standard)
-        guard map.mapType == .standard, renderer.satelliteLabels.source == nil, renderer.basemapOverlay == nil else {
+        guard (map.preferredConfiguration as? MKStandardMapConfiguration)?.emphasisStyle == .muted,
+              renderer.satelliteLabels.source == nil, renderer.satelliteLabels.frame == nil,
+              renderer.basemapOverlay == nil, map.overlays.contains(where: { $0 === rail }),
+              !map.overlays.contains(where: { $0 is SatelliteLabelFrame || $0 is BasemapTileOverlay }) else {
             throw DataError.invalid("标准地图遗留卫星图层")
         }
         try "地名开关保留卫星源、URL、瓦片实例和坐标设置。自动、两套矢量样式、旧配置迁移和铁路叠加通过。\n"
@@ -164,6 +179,7 @@ enum SettingsValidation {
         let config = ConfigurationStore(url: url)
         config.bind(map: map, assistant: assistant)
         map.renderSettings.stationRadiusMultiplier = 1.5
+        map.prefersChineseSatelliteLabels = true
         map.categories = [.speed350, .speed300]
         map.showsNationalMetroOverview = false
         map.prioritizesUrbanTransit = true
@@ -171,7 +187,7 @@ enum SettingsValidation {
         assistant.settings.webSearch = true
         try await Task.sleep(for: .milliseconds(650))
         let saved = try AtlasConfiguration.decode(Data(contentsOf: url))
-        guard saved.rendering.stationRadiusMultiplier == 1.5, saved.assistant.webSearch,
+        guard saved.rendering.stationRadiusMultiplier == 1.5, saved.assistant.webSearch, saved.map.prefersChineseSatelliteLabels,
               saved.layers.categories.count == 2, saved.layers.hiddenRoutes == ["metro:seoul:2"],
               !saved.layers.showsNationalMetroOverview, saved.layers.prioritizesUrbanTransit else {
             throw DataError.invalid("Settings did not auto-save UI state")
@@ -205,7 +221,7 @@ enum SettingsValidation {
         guard !config.hasError, map.showsLabels else { throw DataError.invalid("Configuration did not recover after repair") }
         let restored = RailwayMapStore(), restoredAssistant = AssistantStore(), reload = ConfigurationStore(url: url)
         reload.bind(map: restored, assistant: restoredAssistant)
-        guard restored.renderSettings == map.renderSettings, restored.categories == map.categories,
+        guard restored.renderSettings == map.renderSettings, restored.categories == map.categories, restored.prefersChineseSatelliteLabels,
               restored.showsNationalMetroOverview == map.showsNationalMetroOverview,
               restored.prioritizesUrbanTransit == map.prioritizesUrbanTransit,
               restoredAssistant.settings.webSearch == assistant.settings.webSearch else {

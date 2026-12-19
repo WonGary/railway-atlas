@@ -136,6 +136,14 @@ struct LayerControlsContent: View {
                 }
                 .pickerStyle(.menu)
                 .atlasFont(.caption)
+                Toggle("优先显示中文地名", isOn: $store.prefersChineseSatelliteLabels)
+                    .atlasFont(.caption)
+                    .help("没有中文名的地方仍显示原名。铁路站名可单独设置。")
+                    .disabled(store.vectorLabelSource == nil)
+                if store.vectorLabelSource == nil {
+                    Text("Apple 地名跟随系统语言。切换到 OpenFreeMap 或 VersaTiles 后可选中文地名。")
+                        .atlasFont(.caption2).foregroundStyle(.secondary)
+                }
             }
             DisclosureGroup("底图来源") {
             Picker("标准地图来源", selection: $store.standardBasemapSource) {

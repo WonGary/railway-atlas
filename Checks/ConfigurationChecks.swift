@@ -96,6 +96,16 @@ enum ConfigurationChecks {
         try check(restored.assistant.webSearch && restored.layers.categories == ["speed350", "speed300"]
                   && restored.layers.hiddenRoutes == ["metro:seoul:2"], "search and per-class/per-line switches survive JSON round trip")
         var basemaps = value
+        #if os(iOS)
+        try check(value.map.prefersChineseSatelliteLabels, "old iOS settings keep Chinese-first labels")
+        #else
+        try check(!value.map.prefersChineseSatelliteLabels, "old macOS settings keep local names")
+        #endif
+        for chinese in [true, false] {
+            basemaps.map.prefersChineseSatelliteLabels = chinese
+            try check(try AtlasConfiguration.decode(basemaps.encoded()).map.prefersChineseSatelliteLabels == chinese,
+                      "satellite label language survives JSON round trip")
+        }
         for source in ["apple", "esri", "gaode", "custom"] {
             basemaps.map.satelliteBasemapSource = source
             basemaps.map.customSatelliteTileTemplate = "https://example.org/{z}/{y}/{x}"
@@ -117,6 +127,7 @@ enum ConfigurationChecks {
         try check(try AtlasConfiguration.decode(basemaps.encoded()).map.standardBasemapSource == "versaTiles",
                   "vector basemap source and automatic alignment survive JSON round trip")
         for (label, json) in [
+            ("invalid label preference", #"{"map":{"prefersChineseSatelliteLabels":"false"}}"#),
             ("future schema", #"{"version":99}"#),
             ("unknown property", #"{"rendering":{"stationRaduis":2}}"#),
             ("invalid radius", #"{"rendering":{"stationRadiusMultiplier":-1}}"#),

@@ -82,7 +82,8 @@ public enum SatelliteNameTile {
         return Symbol(text: text, at: anchor, angle: angle, size: size, priority: priority)
     }
 
-    public static func png(target: RailTile, datum: MapAlignment, parents: [(RailTile, StreetBasemapTile)], scale: CGFloat) throws -> Data {
+    public static func png(target: RailTile, datum: MapAlignment, parents: [(RailTile, StreetBasemapTile)],
+                           scale: CGFloat, prefersChinese: Bool = true) throws -> Data {
         let scale = max(1, min(3, scale.rounded())), n = Int(256 * scale)
         let space = CGColorSpaceCreateDeviceRGB()
         guard let ctx = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n*4,
@@ -90,7 +91,9 @@ public enum SatelliteNameTile {
         ctx.clear(CGRect(x: 0, y: 0, width: n, height: n))
         ctx.translateBy(x: 0, y: CGFloat(n)); ctx.scaleBy(x: scale, y: -scale)
         var occupied: [CGRect] = [], names = Set<String>()
-        let symbols = parents.flatMap { $1.satelliteSymbols(in: $0, target: target, datum: datum) }.sorted {
+        let symbols = parents.flatMap {
+            $1.satelliteSymbols(in: $0, target: target, datum: datum, prefersChinese: prefersChinese)
+        }.sorted {
             ($0.priority, $0.text, $0.at.x, $0.at.y) < ($1.priority, $1.text, $1.at.x, $1.at.y)
         }
         for s in symbols where occupied.count < 32 && !names.contains(s.text) {

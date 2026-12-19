@@ -9,6 +9,7 @@ import WebKit
 @MainActor
 final class SatellitePlaceLabels: NSObject, WKScriptMessageHandler {
     private(set) var source: SatelliteLabelSource?
+    private(set) var prefersChinese = false
     private(set) var frame: SatelliteLabelFrame?
     private(set) var namesCount = 0
     private(set) var roadNames: [String] = []
@@ -33,8 +34,9 @@ final class SatellitePlaceLabels: NSObject, WKScriptMessageHandler {
         }
     }
 
-    func configure(source next: SatelliteLabelSource?, alignment newAlignment: MapAlignment, map: MKMapView) {
-        guard source != next || (next != nil && (alignment != newAlignment || self.map !== map)) else {
+    func configure(source next: SatelliteLabelSource?, prefersChinese newPreference: Bool,
+                   alignment newAlignment: MapAlignment, map: MKMapView) {
+        guard source != next || (next != nil && (alignment != newAlignment || prefersChinese != newPreference || self.map !== map)) else {
             if next != nil { visibleRegionChanged(map) }
             return
         }
@@ -49,6 +51,7 @@ final class SatellitePlaceLabels: NSObject, WKScriptMessageHandler {
         roadNames = []
         lastError = nil
         source = next
+        prefersChinese = newPreference
         alignment = newAlignment
         self.map = map
         guard next != nil else { page = nil; ready = false; return }
@@ -107,7 +110,8 @@ final class SatellitePlaceLabels: NSObject, WKScriptMessageHandler {
         requestedRect = rect
         requestedSize = size
         requestedScale = scale
-        let request: [String: Any] = ["source": source.rawValue, "width": size.width, "height": size.height,
+        let request: [String: Any] = ["source": source.rawValue, "prefersChinese": prefersChinese,
+            "width": size.width, "height": size.height,
             "center": [center.longitude, center.latitude], "zoom": zoom, "scale": min(2, max(1, scale)), "revision": revision]
         page.callAsyncJavaScript("window.renderLabels(request)", arguments: ["request": request], in: nil, in: .page) {
             [weak self] result in

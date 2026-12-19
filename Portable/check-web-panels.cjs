@@ -286,7 +286,8 @@ async function offline({browser,url}) {
     });
     await page.goto(url,{waitUntil:"domcontentloaded"});
     await page.waitForFunction(()=>navigator.serviceWorker.controller && document.querySelector("#offlineReady").textContent.includes("已可离线"),null,{timeout:35000});
-    const files=["index.html","styles.css","map-preferences.js","history-network.js","map-hit.js"];
+    const files=["index.html","styles.css","app.js","map-preferences.js","history-network.js","map-hit.js",
+      "satellite-overlay.js","satellite-labels/styles.js","guide/index.html"];
     const hashes=await page.evaluate(async files=>{
       const keys=await caches.keys();
       const installed=keys.filter(k=>k.startsWith("railway-atlas-web-"));

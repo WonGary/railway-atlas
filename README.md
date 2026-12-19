@@ -1,6 +1,8 @@
 # 铁道漫游 Railway Atlas
 
-**1.1.0 stable · build 36**　[使用手册](Web/guide/index.html) · [平台区别](Web/guide/features.html) · [稳定版下载](https://github.com/WonGary/railway-atlas/releases/latest)
+**1.1.1 stable · build 1**　[使用手册](Web/guide/index.html) · [平台区别](Web/guide/features.html) · [稳定版下载](https://github.com/WonGary/railway-atlas/releases/latest)
+
+在「图层 → 底图与站点」选择「卫星与地名」，可勾选「优先显示中文地名」。没有中文名的地方保留原名。铁路站名仍可单独设置。
 
 地图来源与版权收在「设置 → 使用手册」中。切换卫星影像和地名时，主地图不再插入多列署名栏。
 

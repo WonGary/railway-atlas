@@ -60,10 +60,14 @@ import RailwayCore
         set(.custom, .satellite)
         try expect(map.preferredConfiguration is MKImageryMapConfiguration && stack.base == nil && stack.names == nil, "empty custom falls back to bare Apple satellite")
         set(.apple, .standard)
-        try expect(map.mapType == .standard && stack.names == nil && map.annotations.contains { $0 === station }, "standard and station restored")
+        try expect((map.preferredConfiguration as? MKStandardMapConfiguration)?.emphasisStyle == .muted
+                   && stack.names == nil && stack.base == nil && order() == [ObjectIdentifier(track)]
+                   && map.annotations.contains { $0 === station }, "muted standard, rail and station restored")
         var config = AtlasConfiguration()
         config.map.satelliteBasemapSource = "esri"; config.map.customSatelliteTileTemplate = saved
+        config.map.prefersChineseSatelliteLabels = true
         let decoded = try AtlasConfiguration.decode(config.encoded())
+        try expect(decoded.map.prefersChineseSatelliteLabels, "Chinese preference survives export and import")
         try expect(decoded.map.satelliteBasemapSource == "esri" && decoded.map.customSatelliteTileTemplate == saved, "Esri config keeps custom URL")
         try expect(AtlasConfiguration().map.satelliteBasemapSource == "esri", "fresh candidate default")
         let retained = try AtlasConfiguration.decode(Data(#"{"map":{"satelliteBasemapSource":"apple"}}"#.utf8))
@@ -74,6 +78,16 @@ import RailwayCore
                      customDatum: .mainlandGCJ, dark: true, preferredLabels: .versaTiles)
         try expect(stack.base === unchanged && stack.names?.provider == .versaTiles && stack.names?.datum == .wgs84,
                    "provider change retains image and uses imagery datum")
+        try expect(stack.names?.prefersChinese == true, "iOS keeps its Chinese-first default")
+        for chinese in [false, true] {
+            let previous = stack.names
+            stack.update(map, source: .esri, style: .hybrid, template: BasemapSource.esriImagery,
+                         customDatum: .mainlandGCJ, dark: true, preferredLabels: .versaTiles, prefersChinese: chinese)
+            let current = try require(stack.names)
+            try expect(current !== previous && current.prefersChinese == chinese && current.provider == .versaTiles
+                       && stack.base === unchanged && order() == [ObjectIdentifier(unchanged), ObjectIdentifier(current), ObjectIdentifier(track)],
+                       "language change replaces only the label overlay")
+        }
         set(.esri, .satellite)
         try expect(stack.base === unchanged && stack.names == nil, "pure imagery removes chosen provider")
         if CommandLine.arguments.count == 4 {

@@ -77,6 +77,7 @@ final class ConfigurationStore: ObservableObject {
         value.map.standardBasemapSource = map.standardBasemapSource.rawValue
         value.map.satelliteBasemapSource = map.satelliteBasemapSource.rawValue
         value.map.satelliteLabelSource = map.satelliteLabelSource
+        value.map.prefersChineseSatelliteLabels = map.prefersChineseSatelliteLabels
         value.map.customStandardTileTemplate = map.customStandardTileTemplate
         value.map.customSatelliteTileTemplate = map.customSatelliteTileTemplate
         value.map.basemapDarkness = map.basemapDarkness
@@ -164,6 +165,7 @@ final class ConfigurationStore: ObservableObject {
         map.standardBasemapSource = BasemapSource(rawValue: value.map.standardBasemapSource)!
         map.satelliteBasemapSource = BasemapSource(rawValue: value.map.satelliteBasemapSource)!
         map.satelliteLabelSource = value.map.satelliteLabelSource
+        map.prefersChineseSatelliteLabels = value.map.prefersChineseSatelliteLabels
         map.customStandardTileTemplate = value.map.customStandardTileTemplate
         map.customSatelliteTileTemplate = value.map.customSatelliteTileTemplate
         map.basemapDarkness = value.map.basemapDarkness

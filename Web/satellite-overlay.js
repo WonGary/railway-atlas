@@ -18,6 +18,12 @@ const AtlasSatelliteOverlay = (() => {
   }
   const Labels=L.Layer.extend({
     options:{attribution:AtlasVectorBasemap.openFreeMapAttribution},
+    setPrefersChinese(enabled) {
+      if (this._prefersChinese === enabled) return;
+      this._prefersChinese = enabled;
+      // The hybrid layers share one renderer, even across imagery switches.
+      this._labelsMap?.setStyle(satelliteLabelStyle("openFreeMap", enabled));
+    },
     onAdd(map) {
       let pane=map.getPane("satellitePlaceLabels");
       if(!pane){pane=map.createPane("satellitePlaceLabels");pane.style.zIndex="203";pane.style.pointerEvents="none";}
@@ -43,7 +49,7 @@ const AtlasSatelliteOverlay = (() => {
         if(this._surface!==surface)return;
         const c=map.getCenter();
         const gl=this._labelsMap=new maplibregl.Map({
-          container:surface,style:satelliteStyles.openFreeMap,center:[c.lng,c.lat],zoom:map.getZoom()-1,
+          container:surface,style:satelliteLabelStyle("openFreeMap", this._prefersChinese),center:[c.lng,c.lat],zoom:map.getZoom()-1,
           interactive:false,attributionControl:false,fadeDuration:0,
           localIdeographFontFamily:"PingFang SC, Microsoft YaHei, sans-serif",
           canvasContextAttributes:{alpha:true}

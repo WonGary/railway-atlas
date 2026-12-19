@@ -15,6 +15,7 @@ public struct StreetBasemapTile: Sendable {
         let bounds: CGRect
         let kind: String
         let label: String
+        let localPlaceName: String?
         let rank: Int
     }
     private var layers: [String: [Shape]] = [:]
@@ -119,8 +120,11 @@ public struct StreetBasemapTile: Sendable {
             }
             if !path.isEmpty { paths.append(path) }
             if !paths.isEmpty {
+                // Cached iOS tiles can serve both languages without another request.
+                let local = selection == .satelliteTile && (name == "place" || name == "place_labels")
+                    ? tags["name"].flatMap { $0.isEmpty || $0 == text ? nil : String($0.prefix(100)) } : nil
                 layers[name, default: []].append(Shape(paths: paths, bounds: bounds, kind: category,
-                    label: String(text.prefix(100)), rank: Int(tags["rank"] ?? "") ?? 20))
+                    label: String(text.prefix(100)), localPlaceName: local, rank: Int(tags["rank"] ?? "") ?? 20))
             }
         }
     }
@@ -156,7 +160,8 @@ public struct StreetBasemapTile: Sendable {
         return names
     }
 
-    func satelliteSymbols(in parent: RailTile, target: RailTile, datum: MapAlignment) -> [SatelliteNameTile.Symbol] {
+    func satelliteSymbols(in parent: RailTile, target: RailTile, datum: MapAlignment,
+                          prefersChinese: Bool) -> [SatelliteNameTile.Symbol] {
         var result: [SatelliteNameTile.Symbol] = []
         for layer in Self.names {
             let road = layer == "transportation_name" || layer.hasPrefix("street_label")
@@ -165,7 +170,8 @@ public struct StreetBasemapTile: Sendable {
             for f in layers[layer] ?? [] {
                 let smallRoad = ["minor", "service", "track", "path", "residential"].contains(f.kind)
                 if road && smallRoad && target.z < 14 { continue }
-                if let symbol = SatelliteNameTile.symbol(text: f.label, paths: f.paths, parent: parent, target: target,
+                let text = prefersChinese ? f.label : f.localPlaceName ?? f.label
+                if let symbol = SatelliteNameTile.symbol(text: text, paths: f.paths, parent: parent, target: target,
                     datum: datum, road: road, size: place ? (["country","state","city"].contains(f.kind) ? 14 : 12) : 10.5,
                     priority: (place ? 0 : road ? (smallRoad ? 70 : 45) : 35) + min(30, max(0, f.rank))) {
                     result.append(symbol)

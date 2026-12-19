@@ -41,7 +41,7 @@ const AtlasPrefs = (() => {
     showsStationEntrances:true,showsPassageSigns:true,
     categories:Object.keys(categories),networks:Object.keys(networks),forcedCategories:[],forcedNetworks:[],hiddenRoutes:[],
     metroWidthScale:1,railwayWidthScale:1,stationRadiusMultiplier:1.25,depotBrightness:.5,railwayPattern:true,viewportBuffer:.2,
-    basemapDarkness:0,mapAppearance:"system",mode:"online",uiScale:1,panelWidth:320,inspectorWidth:380,panelSize:"medium",panelLayout:"floating",
+    basemapDarkness:0,prefersChineseSatelliteLabels:false,mapAppearance:"system",mode:"online",uiScale:1,panelWidth:320,inspectorWidth:380,panelSize:"medium",panelLayout:"floating",
     inspectorLayout:"docked",panelVisible:false,statusVisible:true,surfaceMode:"glass",surfaceOverrides:{},surfaceGroupOpacity:1,...surfaceDefaults,
     assistantPresentation:"sidebar",statusX:0,statusY:0,focusColor:"#D45212"
   };
@@ -173,6 +173,7 @@ const AtlasPrefs = (() => {
   function change(k,v,redraw=true) {
     p[k]=v;persist();
     if (k==="surfaceMode" || k==="surfaceGroupOpacity" || Object.hasOwn(surfaceDefaults,k)) applySurface();
+    else if (k==="prefersChineseSatelliteLabels") updateBasemapAppearance();
     else if (k==="focusColor") {
       recolorJourney();LineFocus.refresh();
       for (const b of document.querySelectorAll("[data-focus-ink]")) b.setAttribute("aria-pressed",b.dataset.focusInk===v.toUpperCase());
@@ -215,6 +216,9 @@ const AtlasPrefs = (() => {
       for (const [v,n] of Object.entries(values)) el.add(new Option(n,v));el.value=p[k];
       el.onchange=()=>{change(k,el.value,k==="mode");callback?.();};label.append(el);parent.append(label);
     }
+    const names=$("satelliteLabelControls");
+    names.replaceChildren();
+    toggle(names,"prefersChineseSatelliteLabels","优先显示中文地名",false);
     select(basemap,"mapAppearance","地图外观",{system:"跟随系统",light:"浅色",dark:"深色"});
     range(basemap,"basemapDarkness","底图暗化",.05,false);
     const vis=section(l,"visibility","线路显示");vis.classList.add("field-group");
@@ -403,7 +407,8 @@ const AtlasPrefs = (() => {
     for (const k of ["standardBasemapSource","satelliteBasemapSource","customSatelliteTileTemplate"]) {
       if (Object.hasOwn(map,k) && typeof map[k]!=="string") throw Error("原生底图来源格式有误。");
     }
-    if (Object.hasOwn(map,"basemapDarkness")) shared.basemapDarkness=map.basemapDarkness;
+    for (const k of ["basemapDarkness","prefersChineseSatelliteLabels"])
+      if (Object.hasOwn(map,k)) shared[k]=map[k];
     if (Object.hasOwn(map,"mode")) {
       if (!["apple","cached","offline"].includes(map.mode)) throw Error("原生地图的数据模式无效。");
       shared.mode=map.mode==="apple"?"online":map.mode;

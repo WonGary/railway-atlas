@@ -72,6 +72,13 @@ public struct AtlasConfiguration: Codable, Sendable {
         public var standardBasemapSource = "apple"
         public var satelliteBasemapSource = "esri"
         public var satelliteLabelSource = SatelliteLabelSource.automatic
+        // Preserve the label order used by each renderer before this setting existed.
+        #if os(iOS)
+        public static let chineseSatelliteLabelsDefault = true
+        #else
+        public static let chineseSatelliteLabelsDefault = false
+        #endif
+        public var prefersChineseSatelliteLabels = chineseSatelliteLabelsDefault
         public var customStandardTileTemplate = ""
         public var customSatelliteTileTemplate = ""
         public var automaticAlignment = true

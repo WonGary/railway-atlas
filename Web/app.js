@@ -55,6 +55,7 @@ const state = {
   metroPolylines: [],
   metroCityLayers: new Map(),
   baseLayers: {},
+  satelliteLabels: null,
   playbackMarker: null,
   playbackTimer: null,
   playbackSeconds: 0,
@@ -2201,16 +2202,19 @@ function setBaseLayer(name) {
 const systemDarkMap = window.matchMedia("(prefers-color-scheme: dark)");
 function updateBasemapAppearance() {
   if (!state.map) return;
-  const {mapAppearance, basemapDarkness, mode} = AtlasPrefs.value;
+  const {mapAppearance, basemapDarkness, mode, prefersChineseSatelliteLabels} = AtlasPrefs.value;
   const dark = mapAppearance === "dark" || (mapAppearance === "system" && systemDarkMap.matches);
   const baseID = $("baseLayer").value;
   const imagery = mode === "online" && ["esri-satellite", "esri-hybrid", "satellite", "hybrid"].includes(baseID);
+  const hybrid = imagery && baseID.endsWith("hybrid");
+  $("satelliteLabelControls").hidden = !hybrid;
+  if (hybrid) state.satelliteLabels.setPrefersChinese(prefersChineseSatelliteLabels);
   document.documentElement.dataset.mapTheme = dark ? "dark" : "light";
   // 底图说明收进“?”；标题行显示当前底图与外观；已是深色简洁底图时不再显示一键切换。
   const help = $("basemapHelp");
   help.hidden = mode !== "online";
   help.title = baseID.endsWith("-vector") ? "底图显示街道、水域和地名。线路、站名及站区由铁道漫游绘制。"
-    : imagery ? (baseID.endsWith("hybrid") ? "影像上叠加 OpenFreeMap 矢量地名和道路名。铁路站名单独控制。"
+    : imagery ? (hybrid ? "地名和道路名来自 OpenFreeMap。没有中文名的地方仍显示原名。铁路站名单独控制。"
       : "纯卫星影像。线路和站名来自铁道漫游。")
     : "这款底图自带标注。选择「简洁街道」可避免和铁路图层重叠。";
   const option = $("baseLayer").selectedOptions[0];
@@ -3579,6 +3583,7 @@ function initializeMap() {
   const esri=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,
     attribution:"Imagery: Esri, Vantor, Earthstar Geographics, and the GIS User Community"});
   const nasa=imagery(), labels=AtlasSatelliteOverlay.create();
+  state.satelliteLabels = labels;
   state.baseLayers = {
     "esri-satellite":esri,"esri-hybrid":L.layerGroup([esri,labels]),
     satellite:nasa,hybrid:L.layerGroup([nasa,labels]),

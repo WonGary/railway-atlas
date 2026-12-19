@@ -45,7 +45,8 @@ final class SatelliteBasemapStack {
     private var key = ""
 
     func update(_ map: MKMapView, source: BasemapSource, style: BasemapStyle, template: String?,
-                customDatum: MapAlignment, dark: Bool, preferredLabels: SatelliteLabelSource = .automatic) {
+                customDatum: MapAlignment, dark: Bool, preferredLabels: SatelliteLabelSource = .automatic,
+                prefersChinese: Bool = true) {
         let layers = SatelliteLayers(source, style, template, customDatum: customDatum)
         let provider: SatelliteLabelSource? = style != .hybrid ? nil : preferredLabels == .automatic
             ? (layers.externalImagery ? .openFreeMap : nil) : preferredLabels
@@ -74,7 +75,7 @@ final class SatelliteBasemapStack {
         }
         let nextKey = "\(source.rawValue)|\(template ?? "")|\(layers.externalImagery)|\(source.isVector && dark)"
         let changed = key != nextKey
-        if changed || names?.datum != datum || names?.provider != provider {
+        if changed || names?.datum != datum || names?.provider != provider || names?.prefersChinese != prefersChinese {
             if let names { map.removeOverlay(names); self.names = nil }
         }
         if changed {
@@ -89,7 +90,7 @@ final class SatelliteBasemapStack {
             if let previous { map.removeOverlay(previous) }
         }
         if let datum, let provider, names == nil {
-            let next = SatelliteNameTileOverlay(datum: datum, provider: provider)
+            let next = SatelliteNameTileOverlay(datum: datum, provider: provider, prefersChinese: prefersChinese)
             names = next
             if let base { map.insertOverlay(next, above: base) }
             else { map.insertOverlay(next, at: 0, level: .aboveLabels) }
@@ -100,9 +101,11 @@ final class SatelliteBasemapStack {
 final class SatelliteNameTileOverlay: MKTileOverlay {
     let datum: MapAlignment
     let provider: SatelliteLabelSource
-    init(datum: MapAlignment, provider: SatelliteLabelSource) {
+    let prefersChinese: Bool
+    init(datum: MapAlignment, provider: SatelliteLabelSource, prefersChinese: Bool) {
         self.datum = datum
         self.provider = provider
+        self.prefersChinese = prefersChinese
         super.init(urlTemplate: nil)
         tileSize = CGSize(width: 256, height: 256)
         maximumZ = 19
@@ -111,7 +114,7 @@ final class SatelliteNameTileOverlay: MKTileOverlay {
 
     override func loadTile(at path: MKTileOverlayPath, result: @escaping @Sendable (Data?, (any Error)?) -> Void) {
         let target = RailTile(z: path.z, x: path.x, y: path.y), scale = path.contentScaleFactor
-        let datum = self.datum, source = provider.rawValue
+        let datum = self.datum, source = provider.rawValue, prefersChinese = self.prefersChinese
         Task.detached(priority: .utility) {
             do {
                 let keys = SatelliteNameTile.parents(for: target, datum: datum)
@@ -122,7 +125,8 @@ final class SatelliteNameTileOverlay: MKTileOverlay {
                         x: key.x, y: key.y, namesOnly: true)
                     decoded.append((key, labels))
                 }
-                result(try SatelliteNameTile.png(target: target, datum: datum, parents: decoded, scale: scale), nil)
+                result(try SatelliteNameTile.png(target: target, datum: datum, parents: decoded, scale: scale,
+                                                 prefersChinese: prefersChinese), nil)
             } catch { result(nil, error) } // A failed label request must never replace the underlying image.
         }
     }
