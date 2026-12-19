@@ -462,7 +462,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--ui-focus); }
 .checkbox-label { display: flex; align-items: end; gap: 7px; padding-bottom: 8px; }
 .checkbox-label input { width: 15px; }
 .form-note { color: var(--faint); font-size: var(--fs-note); line-height: 1.45; }
-.conversation { flex: 1; overflow: auto; padding: 16px; display: grid; align-content: start; gap: 14px; }
+#replyFollow {align-self:center;margin:4px auto;color:var(--accent-strong)}
+.conversation { flex: 1; min-height:0;overflow-anchor:none; overflow: auto; padding: 16px; display: grid; align-content: start; gap: 14px; }
 .empty-conversation { color: var(--faint); font-size: 12px; line-height: 1.6; }
 .message { display: grid; gap: 6px; }
 .message-label { color: var(--faint); font-size: var(--fs-note); }
@@ -765,6 +766,8 @@ body:has(#mapTopbar[data-ui-folded]) { --bar-height:0px; }
 }
 #footprintMap { background: #e9ece1; border-radius: 8px; margin-block: 6px; }
 #footprintStamps { max-height: 15rem; overflow: auto; }
+#footprintLegend {display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:var(--muted);font-size:12px;padding-block:5px}
+#footprintLegend span {border-top:4px solid;padding-top:3px;min-width:34px;text-align:center}
 .footprint-stamp { display: inline-flex; border: 1px dashed currentColor; border-radius: 5px; padding: 3px 6px; font-size: .78rem; }
 #rideShareResult { margin-block: .6rem; }
 #passportLedgerDialog { width:min(46rem,94vw); max-height:85vh; background:var(--panel,Canvas); color:inherit; border:1px solid GrayText; border-radius:12px; }
@@ -934,6 +937,89 @@ input, select, textarea { font-size:var(--fs-input); padding:7px 9px; }
 .passport-empty p { margin:0; line-height:1.6; }
 /* Fable P0-6：对话框与危险操作 */
 #passportLedgerDialog .dialog-content { display:grid; gap:10px; }
+/* Keep the map visible while the logbook is open. The stored width of other panes stays unchanged. */
+@media(min-width:901px) {
+  .app-shell[data-left-layout=floating]:not(.workspace-closed) .left-rail:has([data-page=experiences]:not([hidden])) {
+    height:calc(100% - var(--bar-height) - var(--ui-shelf-height,0px) - 24px);
+  }
+  .app-shell:not(.workspace-closed) .left-rail:has([data-page=experiences]:not([hidden]) [data-experience-page=passport]:not([hidden])) {
+    width:min(1120px, 73vw, calc(100% - 252px));
+  }
+  .app-shell:not(.workspace-closed) .left-rail:has([data-page=experiences]:not([hidden]) [data-experience-page^="rail-"]:not([hidden])) {
+    width:min(680px, 58vw);
+  }
+}
+@media(max-width:900px) {
+  .app-shell .left-rail:has([data-page=experiences]:not([hidden])) {width:min(780px,calc(100vw - 28px));max-width:none}
+}
+[data-page=experiences] {container:roam / inline-size; grid-template-columns:minmax(0,1fr)}
+#roamSources {font-size:12px;color:var(--muted)}
+#roamSources summary {cursor:pointer;line-height:1.5}
+#roamSources summary span:first-child {margin-right:12px;color:var(--ink);font-weight:600}
+#roamSources .record-actions {padding-block:8px}
+#roamSources :is(input,select) {flex:1 1 13em;min-width:0}
+#roamSources button {display:inline-flex;align-items:center;gap:5px}
+[data-experience-page=passport], #passportLedger:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.passport-shelves {display:flex;gap:2px;width:fit-content;padding:3px;background:var(--ui-hover);border-radius:7px}
+.passport-shelves button {border:0;background:transparent;color:var(--muted);padding:6px 12px;white-space:nowrap;cursor:pointer;border-radius:5px;font-size:13px}
+.passport-shelves button[aria-pressed=true] {background:var(--accent-strong);color:var(--panel-deep);font-weight:600}
+.passport-shelves button[aria-pressed=false]:hover {color:var(--ink);background:var(--ui-raise)}
+#passportSummary {gap:14px;margin-top:4px}
+#passportSummary > div {display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 8px;background:none;border-left:3px solid var(--accent);padding:2px 9px}
+#passportSummary strong {font-size:21px;line-height:1.2}
+#passportSummary span {font-size:12px}
+.passport-tools {display:flex;flex-wrap:wrap;align-items:start;gap:4px 14px;border-bottom:1px solid var(--line);padding:0 0 6px}
+.passport-tools > details.field-group {min-width:0;max-width:100%;margin:0;border:0;padding:0;background:none}
+.passport-tools > details > summary {white-space:nowrap;min-height:30px;font-size:13px;cursor:pointer}
+.passport-tools > details:not([open]) > summary .group-value {display:none}
+.passport-tools > details[open] {order:1;flex:0 0 100%}
+.passport-tools > #journeyFormGroup:not([open]) {order:-1;color:var(--accent-strong)}
+#journeyForm .two-fields {min-width:0;gap:8px}
+#passportQuery {flex:1 1 195px;max-width:420px;min-width:120px}
+#passportLedger .passport-toolbar {gap:6px 10px;padding:0 0 9px}
+#passportLedger .passport-toolbar :is(button,select) {font-size:12px}
+.passport-grid:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-items:start}
+.passport-grid .journey-record {padding:12px;gap:7px;align-items:start;border-radius:8px;min-width:0}
+.passport-grid .journey-record:has(.passport-record-check:checked) {border-color:var(--accent);background:var(--ui-accent-soft)}
+.passport-grid .journey-record .record-main strong {font-size:15px;line-height:1.5}
+.passport-grid .journey-record .record-main span {font-size:12px;line-height:1.5;white-space:normal}
+.passport-grid .ride-line {display:flex;align-items:baseline;gap:2px 8px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.passport-grid .ride-line b {color:var(--accent-strong);font-size:21px;line-height:1.22;letter-spacing:.015em}
+.passport-grid .ride-line time {font-size:14px;white-space:nowrap}
+.passport-grid .journey-record .record-main .ride-line strong {font-size:16px;color:var(--ink);white-space:nowrap}
+.passport-grid .ride-number {font-variant-numeric:tabular-nums;user-select:all}
+.passport-grid .record-actions {flex-basis:100%;justify-content:start;gap:4px;min-width:0;border-top:1px solid var(--line);padding-top:6px}
+.passport-grid .record-actions label {display:flex;align-items:center;gap:5px;white-space:nowrap;font-size:12px}
+.passport-grid .record-actions select {width:auto;font-size:12px;padding:4px}
+.passport-grid .record-actions .mini-button {white-space:nowrap}
+.passport-grid .journey-record > .passport-record-check {width:16px;height:16px;flex:0 0 16px;margin:2px 1px 0 0;accent-color:var(--accent-strong)}
+.passport-grid .ride-icon {width:28px;height:29px;display:grid;place-items:center;padding:0;border:none;border-radius:5px;color:var(--muted);background:none;cursor:pointer}
+.passport-grid .edit-record-ticket {margin-inline-start:auto}
+.passport-grid .ride-icon:hover,.passport-grid .ride-icon:focus-visible {background:var(--ui-accent-soft);color:var(--accent-strong)}
+.passport-grid .remove-journey:hover {color:#bc5240}
+.passport-grid .record-actions {flex:1 0 100%;gap:2px;justify-content:start}
+.passport-grid .edit-journey-fare {color:var(--accent-strong);font-weight:600;margin-left:4px;font-variant-numeric:tabular-nums;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#passportList .passenger-map {border:none;padding:0;margin:0}
+@media (pointer:coarse) {.passport-grid .ride-icon {width:34px;height:36px}}
+.passport-grid .passenger-map summary {color:var(--muted)}
+#passportLedgerRows fieldset {grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));min-width:0;border:1px solid var(--line)}
+#passportLedgerRows fieldset label:has([data-key=printedSerial]) {grid-column:1/-1}
+@container roam (min-width:610px) {
+  .passport-grid:not([hidden]) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #journeyForm {grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
+  #journeyForm > :is(details,.ticket-numbers,button) {grid-column:1/-1}
+  #journeyForm > button {justify-self:start}
+}
+@container roam (min-width:925px) {
+  .passport-grid:not([hidden]) {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@container roam (max-width:450px) {
+  #passportSummary {gap:4px}
+  #passportSummary > div {display:grid;gap:2px;padding:0 6px}
+  #passportSummary span {font-size:11px}
+  #journeyForm .ticket-numbers {grid-template-columns:minmax(0,1fr)}
+  .passport-tools > details > summary {font-size:12px}
+}
 .danger-text { color:#e07a6a; }
 #mapZoomTools .collapse-button[data-fold] { font-size:0; }
 /* 手机：足迹栏和提示条让开左上角的缩放按钮；足迹栏两行时提示条再往下 */

@@ -440,16 +440,20 @@ final class RailwayMapStore: ObservableObject {
 
     /// 护照足迹直接画到主地图，沿用主地图的相机适配和“恢复全图”退出方式。
     func showFootprint(_ paths: [[Coordinate]], references:[[Coordinate]] = [], summary: String? = nil) {
-        guard !paths.isEmpty || !references.isEmpty else { return }
+        let layers=[InspectionLayer(ink:.first,parts:paths), InspectionLayer(ink:.second,parts:references)].filter{!$0.parts.isEmpty}
+        showFootprint(layers, summary: summary)
+    }
+
+    func showFootprint(_ layers: [InspectionLayer], summary: String?) {
+        guard !layers.isEmpty else { return }
         if journeyPlayer.mode == .history { journeyPlayer.stop() }
         if journeyPlayer.mode == .train && journeyPlayer.follow { journeyPlayer.browse() }
         if selection != nil { selection = nil }
         clearLineFocus()
-        let layers=[InspectionLayer(ink:.first,parts:paths), InspectionLayer(ink:.second,parts:references)].filter{!$0.parts.isEmpty}
-        lineFocus = MapLineFocus(title: references.isEmpty ? "实乘足迹" : "乘车径路 · 虚线为参考", inspectionOwner: "passport-footprint",
+        lineFocus = MapLineFocus(title: layers.contains(where: { $0.ink == .second }) ? "乘车径路 · 虚线为参考" : "实乘足迹", inspectionOwner: "passport-footprint",
                                  inspectionLayers: layers,
                                  inspectionSummary: summary)
-        fitLine((paths+references).flatMap { $0 })
+        fitLine(layers.flatMap { $0.parts.flatMap { $0 } })
         labelRevision += 1
         rebuildVisible()
     }

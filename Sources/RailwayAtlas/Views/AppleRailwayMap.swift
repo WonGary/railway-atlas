@@ -390,8 +390,8 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                 next[key] = FocusPiece(paths: paths, overlays: overlays)
             }
             sync("directory", focus.paths, [rim,RailStroke(color: focus.pathColor ?? store.renderSettings.focusInk, width: 4.4)])
-            for layer in focus.inspectionLayers {
-                sync("inspection/" + layer.ink.rawValue, layer.parts, [rim, layer.ink.stroke])
+            for (i, layer) in focus.inspectionLayers.enumerated() {
+                sync("inspection/\(i)/\(layer.ink.rawValue)/\(layer.stroke.color.hex)/\(layer.stroke.width)", layer.parts, [rim, layer.stroke])
             }
             for line in store.focusedLines(focus) {
                 sync(line.id,[line.coordinates],[rim]+store.appearance(line).focusStrokes(zoom: store.displayZoom, settings: store.renderSettings))
@@ -512,7 +512,13 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             let external = source.isVector || template != nil
             let imagery = external && style != .standard
             let mapType: MKMapType = imagery || labelSource != nil ? .satellite : style.mapType
-            if mapType == .hybrid {
+            if mapType == .standard && source == .apple {
+                if (map.preferredConfiguration as? MKStandardMapConfiguration)?.emphasisStyle != .muted {
+                    let quiet = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
+                    quiet.pointOfInterestFilter = .excludingAll
+                    map.preferredConfiguration = quiet
+                }
+            } else if mapType == .hybrid {
                 if !(map.preferredConfiguration is MKHybridMapConfiguration) {
                     let hybrid = MKHybridMapConfiguration(elevationStyle: .flat)
                     hybrid.pointOfInterestFilter = .excludingAll
@@ -841,6 +847,9 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                 if $0.2.radius == $1.2.radius { return $0.0.station.id < $1.0.station.id }
                 return $0.2.radius > $1.2.radius
             }
+            let overview = zoom < 12 && symbols.count >= 30
+            var anchors = [CGPoint]()
+            let minSpacing: CGFloat = zoom < 10.5 ? 116 : 82
             for (annotation, view, appearance) in symbols {
                 let point = map.convert(annotation.coordinate, toPointTo: map)
                 let scale = store.uiScale
@@ -849,11 +858,13 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                 let wantsLabel = store.showsLabels && map.bounds.contains(point)
                     && (selected || member || RailDisplayPolicy.labelVisible(appearance.kind, zoom: zoom))
                 var label=false
-                if wantsLabel {
+                if wantsLabel && (!overview || member || selected || !anchors.contains(where: {
+                    hypot(point.x - $0.x, point.y - $0.y) < minSpacing * scale
+                })) {
                     let rect=StationSymbol.titleBounds(annotation.station.name,style:appearance,scale:scale)
                         .offsetBy(dx:point.x,dy:point.y).insetBy(dx:-4*scale,dy:-2*scale)
                     label = (selected || map.bounds.contains(rect)) && !occupied.contains { $0.intersects(rect) }
-                    if label {occupied.append(rect)}
+                    if label {occupied.append(rect); anchors.append(point)}
                 }
                 configure(view, station: annotation.station, label: label, appearance: appearance)
             }

@@ -226,6 +226,11 @@ enum OnlineUIValidation {
                 NSApp.terminate(nil)
                 return
             }
+            if arguments.contains("--follow-check") {
+                try await AssistantSubmissionValidation.run(map:store,directory:directory)
+                NSApp.terminate(nil)
+                return
+            }
             if arguments.contains(ExperienceValidation.flag) {
                 try await ExperienceValidation.run(directory: directory)
                 NSApp.terminate(nil)

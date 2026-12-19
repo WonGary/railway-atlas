@@ -16,6 +16,7 @@ struct PassportYearReview: View {
     @State private var document = PostcardDocument(Data())
     @State private var message = ""
     @AppStorage("railway-atlas-footprint-heat") private var footprintHeat = true
+    @AppStorage("railway-atlas-footprint-fill") private var fill = FootprintFill.together
     @Environment(\.dismiss) private var dismiss
 
     init(rides: [RailJourney], sections: [PassportFootprint.Section], alignment: MapAlignment,
@@ -32,7 +33,9 @@ struct PassportYearReview: View {
         guard !yearRides.isEmpty else { return }
         #if os(macOS)
         if let map {
-            map.showFootprint(yearRides.flatMap(\.verifiedLegs), references:yearRides.flatMap(\.referenceLegs),
+            let layers = FootprintTracks(yearRides, fill: fill).layers(heat: footprintHeat)
+            guard !layers.isEmpty else { return }
+            map.showFootprint(layers,
                               summary: "\(yearRides.count) 程有图 · 计入里程约 \(summary.kilometres(summary.metres)) km")
             AtlasWorkspaceMode.show(.map)
             return
@@ -75,8 +78,7 @@ struct PassportYearReview: View {
                         if !yearRides.isEmpty {
                             PassportOverviewMap(rides:yearRides, heat: footprintHeat).frame(height: 240)
                                 .contentShape(Rectangle()).onTapGesture { showOnMainMap() }
-                            Toggle("同径路只画一次，按乘车次数加深颜色", isOn: $footprintHeat)
-                                .font(.caption)
+                            FootprintControls(heat: $footprintHeat, fill: $fill)
                         }
                         months
                         kinds

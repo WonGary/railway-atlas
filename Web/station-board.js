@@ -38,7 +38,15 @@ const StationMapBoard = (() => {
     marker.addTo(group);
   }
   function setup(map) {
-    if(globalThis.CNRailMapBridge)void CNRailMapBridge.prime(positions(),StationPanel.national.stations).then(()=>{refresh();if($("stationSearch")?.value)renderDirectory()}).catch(()=>{});
+    function prime() {
+      if(globalThis.CNRailMapBridge)void CNRailMapBridge.prime(positions(),StationPanel.national.stations).then(()=>{refresh();if($("stationSearch")?.value)renderDirectory()}).catch(()=>{});
+    }
+    if (globalThis.atlasRailDirectory?.names.length) prime();
+    window.addEventListener("atlas-directory",({detail})=>{
+      if (!detail.done) return;
+      coordinates=null; entryLoad=null;
+      prime(); void loadEntries(); refresh(); reload();
+    });
     points=L.layerGroup().addTo(map); overlay=L.layerGroup().addTo(map);
     map.on("moveend zoomend",refresh);
     refresh();

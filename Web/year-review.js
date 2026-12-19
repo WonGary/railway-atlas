@@ -24,11 +24,17 @@ const YearReview = (() => {
       const batch = list.slice(offset, offset + 8);
       const routes = await Promise.all(batch.map(async r => {
         const key = keyOf(r);
-        if (!routeCache.has(key)) routeCache.set(key, passengerSection(r).catch(() => null));
+        if (!routeCache.has(key)) {
+          const request=passengerSection(r).catch(() => {
+            if (routeCache.get(key)===request) routeCache.delete(key);
+            return null;
+          });
+          routeCache.set(key,request);
+        }
         return routeCache.get(key);
       }));
       routes.forEach((route, i) => {
-        if (route?.legs?.length) result.push({ride: batch[i], legs: route.legs, length: metresOf(route.legs)});
+        if (route?.legs?.length) result.push({ride: batch[i], legs: route.legs, dashed:JourneyKeepsakes.referenceIndices(route), length: metresOf(route.legs)});
       });
     }
     return result;
@@ -85,7 +91,7 @@ const YearReview = (() => {
     note.textContent = s.unmatched ? `另有 ${s.unmatched} 程还没匹配到轨迹，未计入里程和地图。` : "";
     $("yearReviewMap").disabled = !sections.length;
     $("yearReviewExport").disabled = false;
-    $("yearReviewMap").onclick = () => JourneyKeepsakes.showOnMainMap(sections.map(x => ({legs:x.legs, train:x.ride.train, date:x.ride.date, from:x.ride.from, to:x.ride.to, length:x.length})), "travelled", `${year} 年足迹`);
+    $("yearReviewMap").onclick = () => JourneyKeepsakes.showOnMainMap(sections.map(x => ({id:x.ride.id, legs:x.legs, dashed:x.dashed, train:x.ride.train, date:x.ride.date, from:x.ride.from, to:x.ride.to, length:x.length})), "travelled", `${year} 年足迹`);
     $("yearReviewExport").onclick = () => exportCard(s, sections);
   }
 
@@ -135,16 +141,17 @@ const YearReview = (() => {
         pts.forEach(([lat, lon], i) => { const [x, y] = xy(lat, lon); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke();
       }
       c.strokeStyle = ink.route; c.lineWidth = 5; c.lineCap = "round"; c.lineJoin = "round";
-      const routes = JourneyKeepsakes.mergeRoutes(sections.map(x => ({legs:x.legs, length:x.length, from:x.ride.from, to:x.ride.to, train:x.ride.train})));
+      const routes = JourneyKeepsakes.mergeRoutes(sections.map(x => ({id:x.ride.id, legs:x.legs,dashed:x.dashed})));
       const heat = JourneyKeepsakes.heatEnabled();
+      const max = routes.reduce((n,g)=>Math.max(n,g.items.length),0);
       for (const route of routes) {
-        c.strokeStyle = heat ? JourneyKeepsakes.deepen(ink.route, route.items.length) : ink.route;
-        c.lineWidth = 5 + Math.min(3, route.items.length - 1) * 1.4;
+        const style=JourneyKeepsakes.lineStyle(route,max,ink.route,heat);
+        c.strokeStyle=style.color; c.lineWidth=style.weight*1.8; c.setLineDash(style.dashArray ? [12,8] : []);
         for (const leg of route.legs) {
           c.beginPath(); leg.forEach(([lat, lon], i) => { const [px, py] = xy(lat, lon); i ? c.lineTo(px, py) : c.moveTo(px, py); }); c.stroke();
         }
       }
-      c.lineWidth = 5; c.strokeStyle = ink.route;
+      c.setLineDash([]); c.lineWidth = 5; c.strokeStyle = ink.route;
       c.font = `500 24px ${sans}`;
       const named = new Set();
       for (const x of sections) for (const [name, [lat, lon]] of [[x.ride.from, x.legs[0][0]], [x.ride.to, x.legs.at(-1).at(-1)]]) {
@@ -185,6 +192,11 @@ const YearReview = (() => {
   }
 
   function setup() {
+    window.addEventListener("atlas-directory",({detail})=>{
+      if (!detail.done) return;
+      routeCache.clear();
+      if ($("yearReview").open) void render();
+    });
     $("yearReview").addEventListener("toggle", render);
     $("yearReviewYear").addEventListener("change", event => { year = event.target.value; render(); });
   }

@@ -64,7 +64,13 @@ final class SatelliteBasemapStack {
                 map.preferredConfiguration = config
             }
         default:
-            if map.mapType != .standard { map.mapType = .standard }
+            if source == .apple {
+                if (map.preferredConfiguration as? MKStandardMapConfiguration)?.emphasisStyle != .muted {
+                    let quiet = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
+                    quiet.pointOfInterestFilter = .excludingAll
+                    map.preferredConfiguration = quiet
+                }
+            } else if map.mapType != .standard { map.mapType = .standard }
         }
         let nextKey = "\(source.rawValue)|\(template ?? "")|\(layers.externalImagery)|\(source.isVector && dark)"
         let changed = key != nextKey

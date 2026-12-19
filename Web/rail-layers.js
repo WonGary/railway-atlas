@@ -68,8 +68,8 @@ const RailMapLayers = (() => {
   function style(tags, main = false, station=false, z=map.getZoom()) {
     const p=AtlasPrefs.value, facts=AtlasPrefs.classify(tags);
     const {category,urban}=facts, planned=category==="construction";
-    const color=planned ? (urban ? "#d5dce0" : "#f2c94c") : urban && p.showsMetroColors && tagColor(tags.colour) || AtlasPrefs.categories[category][1];
-    return {color,weight:(main?1.45:2.4)*(urban?p.metroWidthScale:p.railwayWidthScale),
+    const color=planned ? (urban ? (z<12?"#899ca9":"#d5dce0") : "#f2c94c") : urban && p.showsMetroColors && tagColor(tags.colour) || AtlasPrefs.categories[category][1];
+    return {color,weight:(main?1.45:2.4)*(urban?p.metroWidthScale:p.railwayWidthScale)*(planned && urban && z<12 ? .56 : 1),
       opacity:category==="service"?p.depotBrightness:.9,dashArray:planned?"7 6":["disused","abandoned"].includes(category)?"4 5":null,
       visible:AtlasPrefs.visible(facts,z,{overview:main,station}) && (!planned || state.showConstruction) && (urban ? state.showMetro : $("showRail").checked)};
   }

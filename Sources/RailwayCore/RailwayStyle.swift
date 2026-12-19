@@ -362,6 +362,9 @@ public struct RailAppearance: Hashable, Sendable {
         // At continental scale, keep the colour, simplify only the symbol.
         let width = lineWidth(zoom: zoom, settings: settings)
         if category == .construction && isUrbanLifecycle {
+            if zoom < 12 {
+                return [RailStroke(color: RailColor("#899CA9")!, width: width * 0.56, dash: [5, 6])]
+            }
             let casing = RailStroke(color: RailColor("#B7BEC5")!, width: width, dash: [7, 4])
             let highlight = RailStroke(color: RailColor("#F5F7F7")!,
                                         width: max(0.55, width * 0.52), dash: [7, 4])

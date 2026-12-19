@@ -564,6 +564,7 @@ struct DataControls: View {
                     Divider()
                     Text("OpenRailwayMap 兼容矢量服务").atlasFont(.caption)
                     TextField("https://…", text: $store.sourceDraft).textFieldStyle(.roundedBorder)
+                    Button("填入 OpenRailwayMap 官方地址") { store.sourceDraft = RailwayTileRepository.defaultSource }
                     Button("使用此服务") { store.applySource() }
                     Link("服务与缓存使用说明", destination: URL(string: "https://github.com/hiddewie/OpenRailwayMap-vector/blob/master/USAGE.md")!)
                         .atlasFont(.caption2)

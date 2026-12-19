@@ -20,6 +20,12 @@ struct PassportMapView: View {
     }
 
     private let traces: [Trace]
+    private struct Stroke: Identifiable {
+        let id: Int
+        let path: [CLLocationCoordinate2D]
+        let style: RailStroke
+    }
+    private let strokes: [Stroke]
     private let total: Double
     private let inferred: Double
     @State private var focus: UUID?
@@ -31,10 +37,23 @@ struct PassportMapView: View {
     }
 
     init(rides: [PassportFootprint.MapRide], alignment: MapAlignment, focus: UUID? = nil) {
+        let fill = FootprintFill(rawValue: UserDefaults.standard.string(forKey: "railway-atlas-footprint-fill") ?? "") ?? .together
+        let heat = UserDefaults.standard.object(forKey: "railway-atlas-footprint-heat") as? Bool ?? true
+        var strokes = [Stroke]()
+        for layer in FootprintTracks(rides, fill: fill).layers(heat: heat) {
+            for leg in layer.parts {
+                for run in alignment.displaySegments(leg) {
+                    let path = run.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+                    strokes.append(Stroke(id: strokes.count, path: path, style: layer.stroke))
+                }
+            }
+        }
+        self.strokes = strokes
         let traces = rides.map { section -> Trace in
             let guessed = section.dashed
             var paths = [[CLLocationCoordinate2D]](), dashed = [Bool]()
             for (index, leg) in section.legs.enumerated() {
+                if fill == .hide && guessed.contains(index) { continue }
                 for part in alignment.displaySegments(leg) {
                     paths.append(part.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) })
                     dashed.append(guessed.contains(index))
@@ -104,12 +123,17 @@ struct PassportMapView: View {
 
     private var map: some View {
         Map(position: $position) {
-            ForEach(traces) { trace in
-                let selected = trace.id == focus
+            ForEach(strokes) { stroke in
+                MapPolyline(coordinates: stroke.path)
+                    .stroke(stroke.style.color.tint.opacity(focus == nil ? 1 : 0.35),
+                            style: StrokeStyle(lineWidth: stroke.style.width, lineCap: .round, lineJoin: .round,
+                                               dash: stroke.style.dash.map { CGFloat($0) }))
+            }
+            if let trace = traces.first(where: { $0.id == focus }) {
                 ForEach(trace.paths.indices, id: \.self) { index in
                     MapPolyline(coordinates: trace.paths[index])
-                        .stroke(selected ? Color.orange : Color.railwayAccent.opacity(focus == nil ? 0.9 : 0.35),
-                                style: StrokeStyle(lineWidth: selected ? 6 : 3.5, lineCap: .round, lineJoin: .round,
+                        .stroke(Color.orange,
+                                style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round,
                                                    dash: trace.dashed[index] ? [8, 6] : []))
                 }
             }

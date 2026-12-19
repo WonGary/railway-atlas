@@ -188,6 +188,10 @@ struct PassportFootprint {
 
     private static func displayLeg(_ points: [Coordinate]) -> [Coordinate] {
         guard points.count > 2, let last = points.last else { return points }
+        // Use the same samples when the geometry is traversed in reverse.
+        if (points[0].latitude, points[0].longitude) > (last.latitude, last.longitude) {
+            return Array(displayLeg(Array(points.reversed())).reversed())
+        }
         var kept = [points[0]]
         for point in points.dropFirst().dropLast() where RailTrackJourney.metres(kept[kept.count - 1], point) >= 100 {
             kept.append(point)

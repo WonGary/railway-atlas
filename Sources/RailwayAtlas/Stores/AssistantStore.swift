@@ -403,6 +403,12 @@ final class AssistantStore: ObservableObject {
               last.state == .failed || last.state == .cancelled else{return}
         submit(last)
     }
+    #if os(macOS)
+    func injectPreviewChunk(_ piece: String) {
+        guard CommandLine.arguments.contains("--ui-smoke"), requestReply != nil else { return }
+        accept(piece, request: requestID)
+    }
+    #endif
     private func accept(_ piece:String, request:UUID) {
         guard requestID==request,busy else{return}
         if !receivedHeaders {receivedHeaders=true}

@@ -121,6 +121,43 @@ public struct RailHistoryRegion: Identifiable, Sendable {
 }
 
 public enum RailHistoricalGeometry {
+    public struct Chronology: Decodable, Sendable {
+        public struct Route: Decodable, Identifiable, Sendable {
+            public let id, name, city, day: String
+        }
+        public struct City: Decodable, Identifiable, Sendable {
+            public let id, name: String
+            public let file: String?
+        }
+        public let routes: [Route]
+        public let cities: [City]
+    }
+    private struct WayPack: Decodable {
+        struct Way: Decodable {
+            let way: Int64
+            let name, opened: String
+            let started, closed: String?
+            let points: [[Double]]
+        }
+        let id, title: String
+        let ways: [Way]
+    }
+    public static func datedWays(_ data: Data, id: String) throws -> RailHistoryRegion {
+        let pack = try JSONDecoder().decode(WayPack.self, from: data)
+        guard pack.id == id, (1...2500).contains(pack.ways.count) else { throw DataError.invalid("区段索引不匹配") }
+        var seen = Set<Int64>()
+        let segments = pack.ways.compactMap { way -> RailDatedSegment? in
+            guard way.way > 0, seen.insert(way.way).inserted, RailCivilDate.validHistorical(way.opened),
+                  way.points.count >= 2, way.points.allSatisfy({ $0.count == 2 && Coordinate($0[0],$0[1]).isValid }) else { return nil }
+            return RailDatedSegment(id: "way/\(way.way)", name: way.name, coordinates: way.points.map { Coordinate($0[0],$0[1]) },
+                opened: way.opened, construction: way.started.flatMap { RailCivilDate.validHistorical($0) ? $0 : nil },
+                closed: way.closed.flatMap { RailCivilDate.validHistorical($0) ? $0 : nil },
+                sourceURL: "https://www.openstreetmap.org/way/\(way.way)")
+        }
+        guard !segments.isEmpty else { throw DataError.invalid("没有可用的日期和轨道") }
+        return RailHistoryRegion(id: pack.id, title: pack.title, segments: segments)
+    }
+
     /// Dates belong to OSM ways. Never inherit a relation's first-opening date
     /// onto extensions, and never interpret an OSM edit timestamp as opening.
     public static func bundled() throws -> [RailHistoryRegion] {

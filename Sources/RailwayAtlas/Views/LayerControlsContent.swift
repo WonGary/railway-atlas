@@ -147,7 +147,7 @@ struct LayerControlsContent: View {
             .id(colorScheme)
             .disabled(store.mapMode != .apple)
             if store.standardBasemapSource == .custom {
-                BasemapTemplateEditor(title: "标准地图瓦片地址", value: $store.customStandardTileTemplate)
+                BasemapTemplateEditor(title: "标准地图瓦片地址", value: $store.customStandardTileTemplate, satellite: false)
                     .disabled(store.mapMode != .apple)
             }
             Picker("卫星影像来源", selection: $store.satelliteBasemapSource) {
@@ -419,11 +419,20 @@ struct LayerControlsContent: View {
 private struct BasemapTemplateEditor: View {
     let title: String
     @Binding var value: String
+    var satellite = true
     @State private var draft = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             TextField(title, text: $draft, prompt: Text("https://example.com/{z}/{x}/{y}.png"))
                 .textFieldStyle(.roundedBorder).onSubmit { apply() }
+            Menu("填入推荐地址") {
+                if satellite {
+                    Button("Esri World Imagery") { draft = BasemapSource.esriImagery }
+                } else {
+                    Button("OpenStreetMap") { draft = "https://tile.openstreetmap.org/{z}/{x}/{y}.png" }
+                    Button("OpenTopoMap") { draft = "https://a.tile.opentopomap.org/{z}/{x}/{y}.png" }
+                }
+            }
             if draft != value {
                 if BasemapSource.validatedTemplate(draft) != nil {
                     Button("使用这个地址") { apply() }
