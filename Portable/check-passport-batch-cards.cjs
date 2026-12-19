@@ -14,7 +14,7 @@ withBrowser(async ({browser,url}) => {
     state.journeys=Array.from({length:206},(_,i)=>({...row,id:crypto.randomUUID(),
       ticket:i===1?null:{seat:i%2?"03A":"17B",coach:"09",seatClass:"二等座",fare:"0.5",attribute:"学生票",
                          ...(i===0?{printedNumber:"X000101",printedSerial:"10001002000401X000101"}:{})}}));
-    state.postcards=[]; state.passportSelected=new Set(state.journeys.map((_,i)=>i));renderPassport();
+    state.postcards=[]; renderPassport();document.getElementById("passportSelectAll").click();
   });
   await page.locator("#passportSaveCards").click();
   await page.waitForFunction(()=>!passportCardJob,null,{timeout:120000});
@@ -26,13 +26,13 @@ withBrowser(async ({browser,url}) => {
   assert.equal(fields[1].postcardSeatOther,""); assert.equal(fields[1].postcardSeat,"__other");
   assert.equal(fields[0].postcardPrice,"0.5"); assert.equal(fields[1].postcardPrice,"");
   assert(fields[0].marks.includes("学"));assert(!fields[1].marks.includes("学"));
-  await page.evaluate(()=>{state.passportSelected=new Set([0,1,2]);renderPassport();});
+  await page.evaluate(()=>{state.passportSelected=new Set(state.journeys.slice(0,3).map(j=>j.id));renderPassport();});
   const [download] = await Promise.all([page.waitForEvent("download",{timeout:60000}),page.locator("#passportZipCards").click()]);
   const buf=fs.readFileSync(await download.path());
   assert.equal(buf.readUInt16LE(buf.length-12),3);
   assert.equal(await page.evaluate(()=>state.postcards.length),206);
   assert.equal(await page.locator("#postcardTicketNo").inputValue(),"R000000");
-  await page.evaluate(()=>{state.passportSelected=new Set(state.journeys.map((_,i)=>i));renderPassport();});
+  await page.evaluate(()=>{renderPassport();document.getElementById("passportSelectAll").click();});
   await page.locator("#passportSaveCards").click(); await page.locator("#passportCancelCards").click();
   await page.waitForFunction(()=>!passportCardJob);
   assert.equal(await page.evaluate(()=>state.postcards.length),206);

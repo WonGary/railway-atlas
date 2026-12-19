@@ -72,15 +72,16 @@ async function run(browser, url, touch) {
     await expectHit("小站","minor in detail");
     await view(14);
     const labels = page.locator(".station-label span");
-    // A real pointer may hover the colliding platform first. Both names occupy
-    // the same space; use the actual winner, not the nominal priority alone.
-    const names = await labels.allTextContents();
-    const visibleName = names.find(n => n === "总站" || n === "被避让站");
-    assert.ok(visibleName,`station labels at Z14: ${JSON.stringify(names)}, errors=${errors}, map=${JSON.stringify(await page.evaluate(()=>[state.map.getCenter(),state.map.getZoom(),[...document.querySelectorAll(".station-label")].map(e=>[e.className,e.textContent])]))}`);
-    assert.equal(names.filter(n=>n==="总站" || n==="被避让站").length,1);
-    const label = await labels.filter({hasText:visibleName}).boundingBox();
-    await tap(label.x+label.width/2,label.y+label.height/2);
-    await expectHit(visibleName,"painted label above track");
+    // Co-located, differently named platforms should use opposite sides.
+    const pair=await labels.evaluateAll(es=>es.filter(e=>["总站","被避让站"].includes(e.textContent)).map(e=>({name:e.textContent,x:e.getBoundingClientRect().x,y:e.getBoundingClientRect().y,w:e.getBoundingClientRect().width,h:e.getBoundingClientRect().height})));
+    console.log("positions",pair);
+    assert.equal(pair.length,2);
+    assert.ok(pair[0].x+pair[0].w<=pair[1].x || pair[1].x+pair[1].w<=pair[0].x);
+    for(const p of pair){
+      await tap(p.x+p.w/2,p.y+p.h/2);
+      await expectHit(p.name,"painted label above track");
+      await view(14);
+    }
     await view(14,lat,lng+.55);
     const [x,y] = await xy(lat,lng+.55);
     if (touch) {

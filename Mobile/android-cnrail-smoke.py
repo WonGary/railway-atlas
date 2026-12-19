@@ -53,7 +53,7 @@ def tap(text, scroll=False):
     device.click(*find(text, scroll))
 
 
-def open_viewer():
+def open_panel():
     shell("am", "force-stop", APP)
     shell("am", "start", "-W", "-n", APP + "/.AtlasActivity")
     find("铁道漫游")
@@ -68,6 +68,10 @@ def open_viewer():
     if not panel_visible():
         tap("打开面板")
     find("关闭工作区")
+
+
+def open_viewer():
+    open_panel()
     tap("数据来源与区域地图", scroll=True)
     tap("全国铁路离线地图", scroll=True)
     find("2994 条线路或分段")
@@ -107,6 +111,15 @@ def main():
     find("19 个有来源的站所")
     assert device.app_current()["package"] == APP
     print("Offline cold start retained the region and found Ganqimaodu on Ganquan Railway.", flush=True)
+    open_panel()
+    tap("设置")
+    tap("使用手册", scroll=True)
+    find("铁道漫游使用手册")
+    assert device.app_current()["package"] == APP
+    tap("返回地图")
+    find("铁道漫游")
+    find("打开面板")
+    print("Offline settings opened the bundled guide and returned to the map.", flush=True)
 
 
 if __name__ == "__main__":

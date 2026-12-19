@@ -118,7 +118,20 @@ public final class AtlasActivity extends Activity {
                 String path = url.getEncodedPath();
                 if (bundled && ("/atlas/index.html".equals(path)
                         || "/atlas/station-directory/rail-offline/index.html".equals(path))) return false;
-                if (bundled) return true;
+                if (bundled) {
+                    if (!req.isForMainFrame()) return true;
+                    // Only the shipped pages may navigate inside the app. Never forward
+                    // local queries or fragments to the external download destination.
+                    if ("/atlas/guide/index.html".equals(path) || "/atlas/guide/features.html".equals(path)
+                            || "/atlas/guide/points.html".equals(path) || "/atlas/release/index.html".equals(path)
+                            || "/atlas/ticket/index.html".equals(path)) return false;
+                    if ("/atlas/ticket/".equals(path)) {
+                        v.loadUrl(ORIGIN + "/atlas/ticket/index.html");
+                        return true;
+                    }
+                    if (!req.hasGesture() || !"/atlas/guide/railway-passport-points-1.4.1.zip".equals(path)) return true;
+                    url = Uri.parse("https://wongary.github.io/railway-atlas/guide/railway-passport-points-1.4.1.zip");
+                }
                 if (req.isForMainFrame() && ("https".equals(url.getScheme()) || "http".equals(url.getScheme()))) {
                     try { startActivity(new Intent(Intent.ACTION_VIEW,url)); }
                     catch (ActivityNotFoundException e) { notice("手机上没有可打开链接的浏览器。"); }
