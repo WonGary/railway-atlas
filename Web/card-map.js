@@ -3,6 +3,7 @@ const CardMap = (() => {
   let contours;
   let pending;
   let restoring;
+  let contourSource = "";
   let database;
   let lastRoute = null;
 
@@ -11,13 +12,14 @@ const CardMap = (() => {
   const contourHash = "bc57f2b0b12869061a936ddac2167d32c661807bd4d1b44e8923dea40a0ce6be";
 
   async function readContours(buffer) {
+    if (buffer.byteLength !== contourBytes) throw Error("轮廓文件大小不符。");
     if (!globalThis.crypto?.subtle) {
       throw Error("请在 HTTPS 网站或本机 localhost 打开后再导入。");
     }
     const digest = await crypto.subtle.digest("SHA-256", buffer);
     const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
     if (hex !== contourHash) {
-      throw Error("文件校验未通过，请选择 0.8.11 版的 card-contours.json。");
+      throw Error("文件校验未通过，请使用默认轮廓文件。");
     }
     const data = JSON.parse(new TextDecoder().decode(buffer));
     if (data.edition !== edition) {
@@ -41,25 +43,53 @@ const CardMap = (() => {
     return database;
   }
 
-  function restore() {
-    return restoring ||= (async () => {
-      const db = await storage();
-      const buffer = await new Promise((resolve, reject) => {
-        const request = db.transaction("outlines").objectStore("outlines").get(edition);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-      if (buffer?.byteLength === contourBytes) {
-        contours ||= await readContours(buffer);
-      }
-    })().catch(() => {
-      // A new or storage-restricted browser can still draw the physical map.
+  async function savedContours() {
+    const db = await storage();
+    const buffer = await new Promise((resolve, reject) => {
+      const request = db.transaction("outlines").objectStore("outlines").get(edition);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
     });
+    return buffer ? readContours(buffer) : null;
+  }
+
+  async function resolveContours() {
+    // A blocked IndexedDB upgrade should not delay the map indefinitely.
+    const saved = await Promise.race([
+      savedContours().catch(() => null),
+      new Promise(resolve => setTimeout(resolve, 800, null))
+    ]);
+    if (contours) return;
+    if (saved) {
+      contours = saved;
+      contourSource = "local";
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    try {
+      const response = await fetch("./data/card-contours.json", {
+        credentials: "omit", referrerPolicy: "no-referrer", signal: controller.signal
+      });
+      if (!response.ok) throw Error("轮廓数据暂不可用");
+      const next = await readContours(await response.arrayBuffer());
+      if (!contours) {
+        contours = next;
+        contourSource = "default";
+      }
+    } finally { clearTimeout(timer); }
+  }
+
+  function restore() {
+    if (contours) return Promise.resolve();
+    return restoring ||= resolveContours().catch(() => {
+      // Use the base coast/city layer. The next map may retry after reconnection.
+    }).finally(() => { restoring = null; });
   }
 
   async function install(file) {
     if (file.size !== contourBytes) {
-      throw Error("文件大小不符，请选择 0.8.11 版的 card-contours.json。");
+      throw Error("文件大小不符，请使用默认轮廓文件。");
     }
     const buffer = await file.arrayBuffer();
     const next = await readContours(buffer);
@@ -76,6 +106,7 @@ const CardMap = (() => {
       saved = false;
     }
     contours = next;
+    contourSource = "local";
     return saved;
   }
 
@@ -427,6 +458,7 @@ const CardMap = (() => {
     section,
     install,
     restore,
+    get contourSource() { return contourSource; },
     get hasContours() {
       return Boolean(contours);
     },

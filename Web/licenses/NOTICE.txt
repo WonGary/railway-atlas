@@ -86,3 +86,10 @@ Each JSON preserves its bounding box, input SHA256, source URL and newest
 included OSM object timestamp. Reproduce with Scripts/build-metro-snapshots.py
 and pyosmium. These are fallback snapshots, not live coverage guarantees.
 An online relation response replaces the corresponding snapshot tile.
+
+护照区间图与地图明信片 · data/card-contours.json
+国家地理信息公共服务平台（天地图），干旱区生态与资源科学数据中心分发，2026 年 10 月版。
+https://dcxjegi.cn/portal/metadata/899cdd10-14f1-4cfa-8a97-c652f59e7b4e
+分发数据集许可 CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+铁道漫游提取、简化并分类边界，区分已定和未定界线，增加省级标注。海岸线参考 Natural Earth 5.1.2（公共领域）。
+GS（2024）0650 号为原图审图号。公开发表地图须按来源说明使用标准地图并另行取得审图号。

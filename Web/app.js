@@ -2123,9 +2123,13 @@ function setupPanels() {
   $("cardContourFile").addEventListener("change", importCardContours);
   $("cardContextSettings").addEventListener("toggle",async event=>{
     if(!event.currentTarget.open) return;
+    const status = $("cardContourStatus");
+    if (status.dataset.feedback) return;
+    status.textContent = "正在读取地理轮廓…";
     await CardMap.restore();
-    if(CardMap.hasContours && !$("cardContourStatus").dataset.feedback)
-      $("cardContourStatus").textContent="已载入本浏览器保存的陆界和省界。";
+    if (!status.dataset.feedback) status.textContent = CardMap.contourSource === "local"
+      ? "已载入本浏览器保存的陆界和省界。"
+      : CardMap.hasContours ? "已载入默认陆界和省界。" : "默认轮廓暂不可用，将保留海岸线和沿线城市。可重新展开此项重试。";
   });
   $("exportPassport").addEventListener("click", exportPassportJSON);
   $("exportPassportCSV").addEventListener("click", exportPassportCSV);
@@ -2923,7 +2927,7 @@ async function importCardContours(event) {
   status.textContent="正在校验轮廓文件…";
   try {
     const saved=await CardMap.install(file);
-    status.textContent=saved ? "已保存陆界和省界，离线也可使用。" : "本次已载入。浏览器未能保存文件，下次打开需重新选择。";
+    status.textContent=saved ? "已保存陆界和省界，离线也可使用。" : "本次已载入。本机副本未保存，下次打开将使用默认轮廓。";
     for(const details of $("passportList").querySelectorAll(".passenger-map")) {
       details.querySelector("canvas")?.remove();
       details.querySelector("small")?.remove();

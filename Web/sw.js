@@ -1,6 +1,6 @@
 const VERSION = "1.1.0";
 if(typeof importScripts==="function")importScripts("station-directory/rail-offline/version.js");
-const SHELL = `railway-atlas-web-${VERSION}-36-${self.railOfflineEdition}-stable-catalog1`;
+const SHELL = `railway-atlas-web-${VERSION}-36-${self.railOfflineEdition}-stable-contours1`;
 // Retain immutable track, station and timetable chunks. City projections are versioned below.
 const DETAILS = "railway-atlas-detail-0.7.0";
 const base = self.registration.scope;
@@ -33,7 +33,7 @@ const coreFiles = [
   "data/china-metro-overview.json","data/metro-index.json","data/metro/macao.json","data/rail/index.json"
 ];
 const mapExtras = [
-  "station-directory/card-geography.json","station-directory/lines/index.json","station-directory/lines/physical-lines.json","timetable-package.mjs","cache-worker.mjs",
+  "data/card-contours.json","station-directory/card-geography.json","station-directory/lines/index.json","station-directory/lines/physical-lines.json","timetable-package.mjs","cache-worker.mjs",
   "data/rail/detail/index.json","data/rail/world-z2.json","data/rail/world-z4.json","data/rail/world-z6.json",
   "data/rail/speed-z2.json","data/rail/speed-z4.json","data/rail/speed-z6.json",
   "data/station-layouts.json","data/world-stations/index.json",
@@ -114,8 +114,14 @@ self.addEventListener("fetch", event => {
       const key = address(path);
       const refreshOverview=request.cache==="reload" && /^station-directory\/overviews\/(?:index|\d{2})\.json$/.test(path);
       const refreshRoam=request.cache==="no-cache" && /^(?:station-directory\/national\.js|games\/outlines\.json|data\/history-network\/.+\.json)$/.test(path);
+      const boundary = path === "data/card-contours.json";
       const hit = !refreshOverview && !refreshRoam && await cache.match(key);
-      if (hit) return hit;
+      if (hit && !boundary) return hit;
+      if (hit && boundary) {
+        const digest = await crypto.subtle.digest("SHA-256", await hit.clone().arrayBuffer());
+        if (Array.from(new Uint8Array(digest), x=>x.toString(16).padStart(2,"0")).join("") === "bc57f2b0b12869061a936ddac2167d32c661807bd4d1b44e8923dea40a0ce6be") return hit;
+        await cache.delete(key);
+      }
       let response;
       try { response = await fetch(request); }
       catch { return (refreshRoam && await cache.match(key)) || new Response(null, {status:503}); }

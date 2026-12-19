@@ -49,7 +49,7 @@ def slots(kind, files):
         if path.startswith("Web/"):
             name = path.removeprefix("Web/")
             if kind == "android" and (any(x.startswith(".") for x in name.split("/"))
-                                      or name.split("/")[-1] == "card-contours.json"
+                                      or (name.split("/")[-1] == "card-contours.json" and name != "data/card-contours.json")
                                       or name.startswith("data/rail/offline-detail/")
                                       or (name.startswith("data/rail/detail/") and name != "data/rail/detail/index.json")):
                 continue

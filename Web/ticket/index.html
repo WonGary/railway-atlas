@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; script-src 'sha256-KfGN49cke0I4SikpC3UNHpAvpftuKbxrl3WQ225Aczg='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; script-src 'sha256-efIvVoPrS15hIcG0k8Emg9nz30hFzxhglT7VCjw8YRk='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; object-src 'none'">
   <base href="../">
   <title>铁路纪念票 · 铁道漫游</title>
   <meta name="description" content="用自己的乘车记录制作红纸票、蓝色磁介票和历史报销凭证纪念票，收藏或导出打印。">
@@ -5751,6 +5751,15 @@ function drawPostcard() {
   context.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
   if (globalThis.RailwayTicketFace?.draw) {
     globalThis.RailwayTicketFace.draw(context, style, undefined, cardRoute);
+    if (cardRoute && ["map","night","ink"].includes(style) && globalThis.CardMap?.hasContours &&
+        !["simple","cities"].includes($("cardMapPreset")?.value)) {
+      context.save();
+      context.font = "10px system-ui, sans-serif";
+      context.textAlign = "center";
+      context.fillStyle = style === "night" ? "#d1dcdd" : "#435b5b";
+      context.fillText("边界改编自天地图 / 干旱区生态与资源科学数据中心 · CC BY 4.0 · 海岸线 Natural Earth", 320, 353, 580);
+      context.restore();
+    }
     return;
   }
   context.fillStyle = "#f3d6d0";

@@ -430,6 +430,15 @@ function drawPostcard() {
   context.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
   if (globalThis.RailwayTicketFace?.draw) {
     globalThis.RailwayTicketFace.draw(context, style, undefined, cardRoute);
+    if (cardRoute && ["map","night","ink"].includes(style) && globalThis.CardMap?.hasContours &&
+        !["simple","cities"].includes($("cardMapPreset")?.value)) {
+      context.save();
+      context.font = "10px system-ui, sans-serif";
+      context.textAlign = "center";
+      context.fillStyle = style === "night" ? "#d1dcdd" : "#435b5b";
+      context.fillText("边界改编自天地图 / 干旱区生态与资源科学数据中心 · CC BY 4.0 · 海岸线 Natural Earth", 320, 353, 580);
+      context.restore();
+    }
     return;
   }
   context.fillStyle = "#f3d6d0";

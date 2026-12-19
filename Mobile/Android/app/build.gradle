@@ -19,7 +19,8 @@ android {
 }
 tasks.register('copyPublicWeb', Sync) {
     from('../../../Web') {
-        exclude '**/card-contours.json', '**/.*', 'data/rail/offline-detail/**'
+        exclude { entry -> entry.name == 'card-contours.json' && entry.path != 'data/card-contours.json' }
+        exclude '**/.*', 'data/rail/offline-detail/**'
         exclude { entry -> entry.path.startsWith('data/rail/detail/') && entry.name != 'index.json' }
     }
     into(layout.buildDirectory.dir('generated/public-web'))
