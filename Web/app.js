@@ -2014,7 +2014,7 @@ function setupPanels() {
     else setWorkspaceOpen(true);
   });
   document.addEventListener("keydown", event => {
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
     if (document.querySelector(".app-shell").classList.contains("workspace-open")) closeWorkspace();
     else if (state.playbackVisible) closeJourney();
   });
@@ -2758,6 +2758,78 @@ function applyPassportBulk() {
   renderPassport();
 }
 
+// Use only the saved ride, never fields from the postcard editor or identity vault.
+function passportStub(ride) {
+  const t=ride.ticket || {}, receipt=t.paperKind==="报销凭证";
+  const canvas=document.createElement("canvas");
+  canvas.width=1280; canvas.height=808;
+  const c=canvas.getContext("2d");
+  c.scale(2,2);
+  const tint=receipt?"#386884":"#146865";
+  const g=c.createLinearGradient(0,0,640,404);
+  g.addColorStop(0,receipt?"#cde4f5":"#c4e5e3");g.addColorStop(.55,"#faf6e5");g.addColorStop(1,"#bfdcde");
+  c.fillStyle=g;c.fillRect(0,0,640,404);
+  c.fillStyle=tint;c.fillRect(0,358,640,46);
+  function line(str,x,y,size,w,align="left",color="#152f35",weight=500) {
+    c.textAlign=align;c.font=weight+" "+size+"px system-ui, sans-serif";c.fillStyle=color;
+    c.fillText(String(str||""),x,y,w);
+  }
+  line(t.printedNumber,25,39,22,230,"left","#ae403b");
+  line(t.paperKind||"乘车票",612,39,21,248,"right",tint);
+  line(ride.from,125,122,37,215,"center","#122b30",700);
+  line(ride.to,515,122,37,215,"center","#122b30",700);
+  line(ride.train,320,108,36,155,"center",tint,750);
+  c.strokeStyle=tint;c.lineWidth=2;c.beginPath();c.moveTo(244,124);c.lineTo(396,124);c.lineTo(382,115);c.stroke();
+  line(ride.date,26,195,27,203);line(ride.departure,245,195,30,110,"left",tint,700);
+  line([t.coach && t.coach+"车",t.seat].filter(Boolean).join(" "),614,195,25,245,"right");
+  line(t.fare!==undefined && t.fare!=="" && t.fare!==null ? "¥"+t.fare+" 元":"",26,243,26,210);
+  line([t.seatClass,t.attribute].filter(Boolean).join(" · "),614,243,24,374,"right");
+  c.setLineDash([5,5]);c.beginPath();c.moveTo(0,274);c.lineTo(640,274);c.stroke();
+  line("铁道漫游  /  "+journeyStatus(ride.status),26,326,22,305,"left",tint);
+  line("纪念票根 · 不可乘车或报销",614,326,18,274,"right",tint);
+  line(t.printedSerial,25,389,20,580,"left","#fff");
+  return canvas.toDataURL("image/png");
+}
+
+let passportImages;
+function bindRideCards() {
+  passportImages?.disconnect();
+  const list=$("passportList");
+  const paint=img=>{
+    if (!img.isConnected || img.hasAttribute("src")) return;
+    const ride=state.journeys[Number(img.dataset.index)];
+    if (ride) img.src=passportStub(ride);
+  };
+  passportImages=new IntersectionObserver(entries=>{
+    for (const e of entries) {
+      if(e.isIntersecting) paint(e.target);
+      else e.target.removeAttribute("src");
+    }
+  },{rootMargin:"320px"});
+  for(const img of list.querySelectorAll(".stub-img")) passportImages.observe(img);
+  for(const b of list.querySelectorAll(".ride-open")) b.onclick=()=>{
+    const row=b.closest("article"), info=row.querySelector(".ride-info"), image=b.querySelector("img");
+    const dialog=document.createElement("dialog");
+    dialog.className="passport-preview";
+    const close=document.createElement("button");
+    close.type="button"; close.textContent="完成";close.className="mini-button";close.onclick=()=>dialog.close();
+    dialog.append(close);
+    if(image){paint(image);dialog.append(image.cloneNode());}
+    dialog.append(info.content.cloneNode(true));
+    if(image) {
+      const actions=row.querySelector(".record-actions");
+      const route=row.querySelector(".passenger-map");
+      dialog.append(actions,route);
+      dialog.addEventListener("close",()=>{route.open=false; row.append(actions,route)},{once:true});
+      dialog.addEventListener("click",e=>{if(actions.contains(e.target) && e.target.closest("button"))dialog.close()},{capture:true});
+      dialog.addEventListener("change",e=>{if(actions.contains(e.target))dialog.close()},{capture:true});
+    }
+    document.body.append(dialog);
+    dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+    dialog.showModal();
+  };
+}
+
 function renderPassport(refreshMaps = true) {
   for (const button of $("journeyModes").querySelectorAll("[data-mode]"))
     button.setAttribute("aria-pressed", String(state.passportViewMode === button.dataset.mode));
@@ -2778,19 +2850,25 @@ function renderPassport(refreshMaps = true) {
   document.querySelector(".passport-toolbar").hidden = empty;
   $("passportMissingFare").closest("label").hidden = empty;
   $("passportList").classList.toggle("passport-compact", state.passportViewMode === "compact");
+  $("passportList").classList.toggle("ticket-grid", state.passportViewMode === "ticket");
   $("passportList").innerHTML = state.journeys.map((journey, index) =>
     !visible.has(index) ? "" : `
     <article class="record-item journey-record">
       <input class="passport-record-check" type="checkbox" aria-label="选择 ${escapeHTML(journey.date)} ${escapeHTML(journey.train)}"
         data-index="${index}" ${selectable.has(index) ? "" : 'disabled title="编号缺失或重复，无法批量选择"'} ${state.passportSelected.has(selectable.get(index)) ? "checked" : ""}>
-      <div class="record-main">
+      <button type="button" class="ride-open record-main" aria-label="查看行程详情 ${escapeHTML(journey.train)}">
+        ${state.passportViewMode==="ticket" ? `<img class="stub-img" data-index="${index}" alt="${escapeHTML([journey.train,journey.date,journey.from,journey.to].join(" "))}">` : `        <span class="ride-line"><b>${escapeHTML(journey.train || "车次未记")}</b> <time>${escapeHTML(journey.date)}</time> <strong>${escapeHTML(journey.departure || "")}</strong> ${journeyStatus(journey.status)}</span>
         <strong>${escapeHTML(journey.from)} → ${escapeHTML(journey.to)}</strong>
+        ${journey.ticket ? `<span class="journey-detail">${escapeHTML([journey.ticket.seatClass,journey.ticket.coach && journey.ticket.coach+"车",journey.ticket.seat,journey.ticket.attribute].filter(Boolean).join(" · "))}</span>` : ""}`}
+      </button>
+      <template class="ride-info">
         <span class="ride-line"><b>${escapeHTML(journey.train || "车次未记")}</b> <time>${escapeHTML(journey.date)}</time> <strong>${escapeHTML(journey.departure || "")}</strong> ${journeyStatus(journey.status)}</span>
+        <strong>${escapeHTML(journey.from)} → ${escapeHTML(journey.to)}</strong>
         ${["printedNumber","printedSerial"].filter(k => journey.ticket?.[k]).map(k => '<span class="journey-detail ride-number">' + (k === "printedNumber" ? "上票号 " : "下票号 ") + escapeHTML(journey.ticket[k]) + '</span>').join("")}
         <span class="journey-detail">${escapeHTML(({journey:"沿线旅行",manual:"手动录入",import:"文件导入"})[journey.source] || journey.source || "早期记录")}</span>
         ${journey.ticket ? `<span class="journey-detail">${escapeHTML(passportTicketLabel(journey.ticket))}</span>` : ""}
         ${journey.note ? `<span class="journey-detail">${escapeHTML(journey.note)}</span>` : ""}
-      </div>
+      </template>
       <div class="record-actions">
         <label>乘车人 <select class="passenger-owner" data-index="${index}">${[...(passengerOf(journey)?[]:["未单独标记"]),"本人","非本人","待核对"].map(v=>`<option${v===(passengerOf(journey)||"未单独标记")?" selected":""}>${v}</option>`).join("")}</select></label>
         <button class="mini-button edit-journey-fare" data-index="${index}" title="编辑票价">${String(journey.ticket?.fare ?? "") === "" ? "补票价" : "¥"+escapeHTML(String(journey.ticket.fare))}</button>
@@ -2802,6 +2880,7 @@ function renderPassport(refreshMaps = true) {
         <summary>乘车区间图</summary><p class="panel-note" role="status"></p>
       </details>
     </article>`).join("") || (empty ? "" : `<p class="panel-note">没有符合条件的行程。</p>`);
+  bindRideCards();
   $("passportList").querySelectorAll(".edit-record-ticket").forEach(button =>
     button.onclick = () => openPassportLedger(Number(button.dataset.index)));
   $("passportList").querySelectorAll(".passenger-map").forEach(details=>details.addEventListener("toggle",()=>drawPassportSection(details)));

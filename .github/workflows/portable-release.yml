@@ -78,7 +78,7 @@ jobs:
           done
           adb shell wm dismiss-keyguard
           # The stable candidate must also replace the previous public signature in place.
-          if [[ "${TAG:-}" == web-v1.1.0 ]]; then
+          if [[ "${TAG:-}" == web-v1.1.0* ]]; then
             GH_TOKEN="${{ github.token }}" gh release download web-v1.0.0-rc1-build25 --repo "$GITHUB_REPOSITORY" --dir previous --pattern '*-Android.apk'
             adb install previous/*.apk
             adb install -r ./*.apk

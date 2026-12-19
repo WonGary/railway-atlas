@@ -219,10 +219,9 @@ final class StationBoardUITests: XCTestCase {
         tap(app.buttons["map-zoom-in"], in: app)
         tap(app.buttons["map-zoom-out"], in: app)
         tap(app.buttons["map-fit"], in: app)
-        let mapMode=app.buttons["map-mode"]
-        tap(mapMode, in: app)
-        tap(mapMode, in: app) // Close the native menu before touching the status card.
-        tap(app.buttons["map-status-dismiss"],in:app)
+        let dismissStatus = app.buttons["map-status-dismiss"]
+        tap(dismissStatus, in: app)
+        XCTAssertTrue(dismissStatus.waitForNonExistence(timeout: 5))
         tap(gear, in: app)
         let master = app.sliders["opacity-surfaceGroupOpacity"]
         XCTAssertTrue(master.waitForExistence(timeout: 10) && master.isHittable)
@@ -246,9 +245,9 @@ final class StationBoardUITests: XCTestCase {
         panMap()
         checkMap()
         capture("map-landscape")
-        let mapMode=app.buttons["map-mode"]
-        tap(mapMode,in:app);tap(mapMode,in:app)
-        tap(app.buttons["map-status-dismiss"],in:app)
+        tap(app.buttons["map-mode"], in: app)
+        tap(app.buttons["显示状态卡"].firstMatch, in: app)
+        XCTAssertTrue(dismissStatus.waitForExistence(timeout: 5))
         app.terminate()
         XCUIDevice.shared.orientation = .portrait
         app.launch()

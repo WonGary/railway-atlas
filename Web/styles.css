@@ -1117,3 +1117,18 @@ input, select, textarea { font-size:var(--fs-input); padding:7px 9px; }
 @media(max-width:390px){.route-mark{display:none}.topbar{padding-inline:4px;gap:1px}.brand h1{font-size:12px;letter-spacing:0}}
 @media(max-width:335px){.brand{display:none}#quickStation{margin-left:0}.top-actions{flex:1;justify-content:space-evenly}}
 @media(prefers-reduced-motion:reduce){.topbar button,.workspace-tab,.workspace-content{transition:none;scroll-behavior:auto}}
+
+#passportList .ride-open {text-align:left;background:none;color:inherit;border:0;min-width:0;padding:0;cursor:pointer;display:grid;gap:3px}
+#passportList .journey-record {padding:8px;gap:5px}
+#passportList.ticket-grid .journey-record {position:relative;display:block;padding:0;border:0}
+#passportList.ticket-grid .ride-open {width:100%;display:block}
+#passportList.ticket-grid .passport-record-check {position:absolute;right:6px;bottom:6px;z-index:1}
+#passportList.ticket-grid .record-actions {display:none}
+#passportList.ticket-grid .passenger-map {display:none}
+.stub-img {display:block;width:100%;aspect-ratio:640/404;border-radius:7px}
+.passport-preview {color:var(--ink);background:var(--panel,#fff);width:min(92vw,580px);border:1px solid var(--line);border-radius:14px;padding:16px;max-height:85vh;overflow:auto}
+.passport-preview::backdrop {background:#0d202866}
+.passport-preview[open] {display:grid;gap:9px;overflow-wrap:anywhere}
+.passport-preview > button {justify-self:end}
+.passport-preview .record-actions {display:flex;flex-wrap:wrap}
+.passport-preview .ride-line b {font-size:21px;color:var(--accent-strong)}

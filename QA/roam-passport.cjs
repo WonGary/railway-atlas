@@ -46,7 +46,19 @@ const records = Array.from({length:9},(_,i)=>({
  }
  await page.setViewportSize({width:1440,height:900});
  await page.click('[data-mode=detailed]');
+ assert.equal(await page.locator("#passportList .ride-number").count(),0);
+ await page.locator(".ride-open").first().click();
  assert.equal(await page.locator(".ride-number").first().innerText(),"上票号 A000000");
+ await page.keyboard.press("Escape");
+ await page.click("[data-mode=ticket]");
+ await page.waitForFunction(()=>document.querySelector(".stub-img")?.naturalWidth===1280);
+ assert.ok(await page.locator(".stub-img").first().evaluate(i=>i.src.startsWith("data:image/png;")));
+ assert.equal(await page.locator("#passportList .ride-line:visible").count(),0);
+ if(output)await page.locator(".left-rail").screenshot({path:path.join(output,"stubs.png")});
+ await page.locator(".ride-open").first().click();
+ assert.equal(await page.locator(".passport-preview .ride-number").innerText(),"上票号 A000000");
+ await page.click(".passport-preview > button");
+ await page.click("[data-mode=detailed]");
  const form=page.locator("#journeyForm");
  await page.click("#journeyFormGroup summary");
  for (const [k,v] of Object.entries({date:"2026-12-02",train:"K88",from:"南昌",to:"九江",printedSerial:"00123004561128Z000001"}))
