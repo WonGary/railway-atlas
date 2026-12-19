@@ -1,0 +1,8 @@
+{
+  "trackNames": {"富西线": ["富嫩线", "嫩林线"]},
+  "stations": {
+    "小黑山": {"point": [49.435449,125.098664], "source": "Wikidata:Q11035812/P625"},
+    "常兴": {"point": [34.272520,107.833160], "source": "Wikidata:Q11060284/P625; zh alias 常兴站, label 眉县东站"}
+  },
+  "stationNames": {}
+}

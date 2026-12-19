@@ -74,7 +74,7 @@ enum StationSymbol {
                                        scale: Double, side: Double, lightText: Bool) {
         let center = CGPoint(x: side / 2, y: side / 2), radius = style.radius
         let rect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
-        context.setFillColor(CGColor(gray: 1, alpha: 0.97))
+        context.setFillColor(CGColor(gray: lightText ? 0.14 : 0.98, alpha: 0.97))
         context.fillEllipse(in: rect)
         if style.filled {
             let color = style.colors[0].rgb

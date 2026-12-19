@@ -12,6 +12,8 @@ public struct LuluTimetableSnapshot: Codable, Sendable {
         public var flags: [Int]
         public var stops: [RailTimetable.Stop]
         public var kilometreMarks: [Int]
+        /// Original platform/track label from this edition; not a dated assignment or a ticket gate.
+        public var platformReferences: [String:String]? = nil
         public var conditional: Bool { flags[2] != 0 || flags[4] != 0 || flags[0] >= 48 }
         public func timetable(on date: String, edition: String, retrievedOn: String? = nil) throws -> RailTimetable {
             guard RailCivilDate.valid(date), validFrom <= date, date <= validThrough else {
@@ -113,6 +115,7 @@ public struct LuluTimetableSnapshot: Codable, Sendable {
         }
         var value = Self(edition: edition, retrievedOn: retrievedOn, stationCount: stations.count,
                          services: all.values.sorted { $0.id < $1.id }, packageETag: etag)
+        value.attachPlatformReferences(resources:resources, trains:names, stations:stations)
         let routing = resources.values.filter(LuluRouteDatabase.recognizes)
         guard routing.count <= 1 else { throw invalid() }
         if let data = routing.first { value.routing = try LuluRouteDatabase.decode(data) }
@@ -120,7 +123,7 @@ public struct LuluTimetableSnapshot: Codable, Sendable {
         return HistoricalRead(snapshot:try read(JSONEncoder().encode(value)),omitted:omitted)
     }
 
-    private static func dictionary(_ data: Data) -> [String]? {
+    static func dictionary(_ data: Data) -> [String]? {
         let b = [UInt8](data)
         guard b.count >= 2 else { return nil }
         let n = Int(b[0]) * 256 + Int(b[1])

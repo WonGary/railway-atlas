@@ -6,6 +6,7 @@ private typealias AssistantNativeFont = NSFont
 private typealias AssistantNativeColor = NSColor
 #else
 import UIKit
+import WebKit
 private typealias AssistantNativeFont = UIFont
 private typealias AssistantNativeColor = UIColor
 #endif
@@ -16,7 +17,19 @@ struct AssistantMarkdownView: View {
     let text: String
     let plain: Bool
     init(_ text: String, plain: Bool = false) { self.text = text; self.plain = plain }
+    @ViewBuilder
     var body: some View {
+        #if os(iOS)
+        if !plain, let renderer = AssistantReplyHTML.bundled {
+            AssistantHTMLBody(source: text, scale: scale, renderer: renderer)
+        } else {
+            selectable
+        }
+        #else
+        selectable
+        #endif
+    }
+    private var selectable: some View {
         AssistantSelectableText(value: AssistantRichText.render(text, scale: scale, plain: plain))
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -190,6 +203,88 @@ struct AssistantSelectableText: NSViewRepresentable {
     }
 }
 #else
+private struct AssistantHTMLBody: View {
+    let source: String
+    let scale: Double
+    let renderer: AssistantReplyHTML
+    @ScaledMetric(relativeTo: .body) private var fontSize: CGFloat = 16
+    @Environment(\.colorScheme) private var scheme
+    @State private var height: CGFloat = 32
+    var body: some View {
+        AssistantHTMLDocument(source: source, fontSize: fontSize * scale, dark: scheme == .dark,
+                              renderer: renderer, height: $height)
+            .frame(maxWidth: .infinity).frame(height: height)
+    }
+}
+
+private struct AssistantHTMLDocument: UIViewRepresentable {
+    let source: String
+    let fontSize: CGFloat
+    let dark: Bool
+    let renderer: AssistantReplyHTML
+    @Binding var height: CGFloat
+    @Environment(\.openURL) private var openURL
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+        var renderedSource: String?, size: CGFloat = 0, dark: Bool?
+        var updateHeight: ((CGFloat) -> Void)?
+        var open: ((URL) -> Void)?
+        func userContentController(_ sender: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.frameInfo.isMainFrame, let n = message.body as? NSNumber else { return }
+            let h = CGFloat(n.doubleValue)
+            if h.isFinite && h > 0 { updateHeight?(ceil(h) + 1) }
+        }
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            if action.navigationType == .linkActivated, let url = action.request.url,
+               ["http","https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil,
+               url.user == nil, url.password == nil { open?(url) }
+            decisionHandler(action.navigationType == .other && action.request.url?.absoluteString == "about:blank" ? .allow : .cancel)
+        }
+    }
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        let world = WKContentWorld.defaultClient
+        let script = """
+        const report=()=>window.webkit.messageHandlers.atlasReplyHeight.postMessage(document.body.getBoundingClientRect().height);
+        new ResizeObserver(report).observe(document.body); report();
+        """
+        config.userContentController.add(context.coordinator, contentWorld: world, name: "atlasReplyHeight")
+        config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd,
+                                                              forMainFrameOnly: true, in: world))
+        let web = WKWebView(frame: .zero, configuration: config)
+        web.navigationDelegate = context.coordinator
+        web.isOpaque = false; web.backgroundColor = .clear
+        web.scrollView.backgroundColor = .clear; web.scrollView.isScrollEnabled = false
+        web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.accessibilityIdentifier = "assistant-selectable-text"
+        return web
+    }
+    func updateUIView(_ web: WKWebView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.open = { url in _ = openURL(url) }
+        coordinator.updateHeight = { next in if abs(height - next) > 0.5 { height = next } }
+        guard coordinator.renderedSource != source || coordinator.size != fontSize || coordinator.dark != dark else { return }
+        coordinator.renderedSource = source; coordinator.size = fontSize; coordinator.dark = dark
+        // A parse error still leaves a selectable, literal answer; never interpolate unescaped model output.
+        let literal = source.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+        let html = renderer.fragment(source) ?? "<pre>\(literal)</pre>"
+        let document = """
+        <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+        <style>:root{color-scheme:\(dark ? "dark" : "light")}html,body{margin:0;padding:0;background:transparent}body{display:flow-root;font:\(fontSize)px -apple-system,sans-serif;color:CanvasText;-webkit-text-size-adjust:100%}
+        \(renderer.css)</style><body class="atlas-prose">\(html)</body></html>
+        """
+        web.loadHTMLString(document, baseURL: nil)
+    }
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "atlasReplyHeight", contentWorld: .defaultClient)
+        coordinator.updateHeight = nil; coordinator.open = nil; view.navigationDelegate = nil
+    }
+}
+
 struct AssistantSelectableText: UIViewRepresentable {
     let value: NSAttributedString
     func makeUIView(context: Context) -> UITextView {

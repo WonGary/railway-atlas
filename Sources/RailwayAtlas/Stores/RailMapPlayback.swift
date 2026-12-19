@@ -27,6 +27,8 @@ final class RailMapPlayback: ObservableObject {
     @Published private(set) var timetable: RailTimetable?
     @Published private(set) var region: RailHistoryRegion?
     @Published var historyIndex = 0
+    var historyRate = 1.0
+    var historyMonths = 0
     @Published var showUnknown = false { didSet { if mode == .history { drawHistory() } } }
     private weak var map: RailwayMapStore?
     private var route: RailTrackJourney?
@@ -179,15 +181,25 @@ final class RailMapPlayback: ObservableObject {
                     if self.seconds >= Double(timetable.end * 60) { self.pause() }
                 } else if self.mode == .history {
                     elapsed += delta
-                    if elapsed >= 1.5 {
+                    if elapsed >= 1.5 / max(1, self.historyRate) {
                         elapsed = 0
-                        self.seek(Double(self.historyIndex + 1))
+                        self.seek(Double(self.nextHistoryIndex))
                         if self.historyIndex >= self.historyDates.count - 1 { self.pause() }
                     }
                 }
             }
         }
     }
+    private var nextHistoryIndex: Int {
+        let dates = historyDates
+        guard historyMonths > 0, dates.indices.contains(historyIndex) else { return historyIndex + 1 }
+        let p = dates[historyIndex].split(separator: "-").compactMap { Int($0) }
+        guard p.count == 3 else { return historyIndex + 1 }
+        let month = p[0] * 12 + p[1] - 1 + historyMonths
+        let end = String(format: "%04d-%02d-31", month / 12, month % 12 + 1)
+        return min(dates.count - 1, max(historyIndex + 1, dates.lastIndex(where: { $0 <= end }) ?? 0))
+    }
+
     func stop() {
         guide.reset()
         map?.ridePlace = nil

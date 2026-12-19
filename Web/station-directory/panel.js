@@ -1,5 +1,6 @@
 const StationPanel = (() => {
   let nationalIndex, lastLibrary, localIndex;
+  if (typeof window !== "undefined") window.addEventListener("atlas-directory",()=>{nationalIndex = null;});
   const node = (tag,text,cls) => {
     const el=document.createElement(tag);
     if (text != null) el.textContent=text;

@@ -28,10 +28,14 @@ public actor JourneyGuideCatalog {
     private var geometryKey: UUID?
 
     public init(directory: URL? = nil) {
+        #if ATLAS_STANDALONE_MAC
+        self.directory = directory ?? StandaloneMacResources.stationDirectory
+        #else
         let checkout = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Web/station-directory")
         let bundle = Bundle.main.resourceURL?.appendingPathComponent("station-directory")
         self.directory = directory ?? (bundle.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil } ?? checkout)
+        #endif
     }
 
     private func open() throws {

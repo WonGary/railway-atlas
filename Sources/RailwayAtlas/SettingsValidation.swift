@@ -1,11 +1,146 @@
 #if os(macOS)
 import AppKit
+import MapKit
 import RailwayCore
 import SwiftUI
 
 @MainActor
 enum SettingsValidation {
+    private static func applyBasemap(_ store: RailwayMapStore, _ renderer: AppleRailwayMap.Coordinator,
+                                     _ map: MKMapView, _ style: BasemapStyle) {
+        store.basemapStyle = style
+        renderer.updateBasemap(map, source: store.displayedBasemapSource, style: style,
+                               template: store.activeBasemapTemplate, labelSource: store.vectorLabelSource, dark: false)
+    }
+
+    static func checkSatelliteBasemap(_ directory: URL) throws {
+        let store = RailwayMapStore(), map = MKMapView()
+        let renderer = AppleRailwayMap.Coordinator(store: store, onMapAction: nil)
+        let rail = AppleRailwayMap.Coordinator.shadePolygon("test-rail-layer")
+        map.addOverlay(rail, level: .aboveLabels)
+        let tile = MKTileOverlayPath(x: 107883, y: 49630, z: 17, contentScaleFactor: 2)
+        for choice in [true, false] {
+            let migrated = try AtlasConfiguration.decode(Data("""
+            {"map":{"usesAppleHybrid":\(choice),"satelliteBasemapSource":"custom","customSatelliteTileTemplate":"\(BasemapSource.esriImagery)","automaticAlignment":false,"alignment":"mainlandOnlyGCJ"}}
+            """.utf8))
+            guard migrated.map.satelliteLabelSource == (choice ? .automatic : .openFreeMap),
+                  migrated.map.customSatelliteTileTemplate == BasemapSource.esriImagery,
+                  migrated.map.satelliteBasemapSource == "custom", !migrated.map.automaticAlignment,
+                  migrated.map.alignment == "mainlandOnlyGCJ" else { throw DataError.invalid("旧配置迁移丢失来源或坐标") }
+        }
+        for source in [BasemapSource.esri, .custom, .gaode, .apple] {
+            store.satelliteBasemapSource = source
+            store.customSatelliteTileTemplate = "https://example.org/{z}/{x}/{y}.jpg"
+            store.automaticAlignment = true
+            applyBasemap(store, renderer, map, .satellite)
+            let original = renderer.basemapOverlay
+            let url = original?.url(forTilePath: tile)
+            if source == .esri && url?.path.hasSuffix("/17/49630/107883") != true { throw DataError.invalid("Esri 瓦片行列错误") }
+            for choice in SatelliteLabelSource.allCases {
+                store.satelliteLabelSource = choice
+                applyBasemap(store, renderer, map, .hybrid)
+                let native = source == .apple && choice == .automatic
+                guard renderer.basemapOverlay === original, original?.url(forTilePath: tile) == url,
+                      store.displayedBasemapSource == source, store.alignment == source.defaultAlignment,
+                      map.mapType == (native ? .hybrid : .satellite),
+                      renderer.satelliteLabels.source == (native ? nil : choice == .automatic ? .openFreeMap : choice)
+                else { throw DataError.invalid("叠加 \(choice) 改变了 \(source) 影像或坐标") }
+            }
+            applyBasemap(store, renderer, map, .satellite)
+            guard renderer.satelliteLabels.source == nil, renderer.satelliteLabels.frame == nil,
+                  map.mapType == .satellite, renderer.basemapOverlay === original,
+                  map.overlays.contains(where: { $0 === rail }) else { throw DataError.invalid("纯影像或铁路图层错误") }
+        }
+        store.satelliteBasemapSource = .custom
+        store.customSatelliteTileTemplate = BasemapSource.esriImagery
+        store.automaticAlignment = false
+        store.alignment = .mainlandOnlyGCJ
+        applyBasemap(store, renderer, map, .hybrid)
+        guard store.displayedBasemapSource == .esri, store.satelliteBasemapSource == .custom,
+              store.alignment == .mainlandOnlyGCJ else { throw DataError.invalid("已粘贴的 Esri 地址或手动坐标发生变化") }
+        applyBasemap(store, renderer, map, .standard)
+        guard map.mapType == .standard, renderer.satelliteLabels.source == nil, renderer.basemapOverlay == nil else {
+            throw DataError.invalid("标准地图遗留卫星图层")
+        }
+        try "地名开关保留卫星源、URL、瓦片实例和坐标设置。自动、两套矢量样式、旧配置迁移和铁路叠加通过。\n"
+            .write(to: directory.appendingPathComponent("satellite-basemap.ok"), atomically: true, encoding: .utf8)
+    }
+
+    static func checkSatelliteViews(_ directory: URL) async throws {
+        let store = RailwayMapStore()
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 760, height: 500))
+        let renderer = AppleRailwayMap.Coordinator(store: store, onMapAction: nil)
+        map.delegate = renderer
+        map.isRotateEnabled = false
+        map.isPitchEnabled = false
+        map.showsCompass = false
+        map.pointOfInterestFilter = .excludingAll
+        renderer.lightStationLabels = true
+        let window = NSWindow(contentRect: map.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = map
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        let sites = [("haidian", Coordinate(39.982, 116.311), "中关村", Coordinate(39.9826574, 116.3103787)),
+                     ("paris", Coordinate(48.8738, 2.2950), "Charles de Gaulle – Étoile", Coordinate(48.8738, 2.2950))]
+        var notes = [String]()
+        for (site, center, name, stopPoint) in sites {
+            let scale = MKMapRect.world.width / (256 * pow(2, 15.35))
+            let w = map.bounds.width * scale, h = map.bounds.height * scale
+            store.satelliteBasemapSource = site == "haidian" ? .custom : .esri
+            store.customSatelliteTileTemplate = BasemapSource.esriImagery
+            applyBasemap(store, renderer, map, .satellite)
+            map.setVisibleMapRect(MKMapRect(x: center.mapPoint.x - w / 2, y: center.mapPoint.y - h / 2,
+                                            width: w, height: h), animated: false)
+            let station = RailStation(id: site, name: name, coordinate: stopPoint, tags: ["railway": "station", "station": "subway"])
+            let stop = StationAnnotation(station, alignment: store.alignment)
+            map.addAnnotation(stop)
+            try await Task.sleep(for: .seconds(5))
+            guard let base = renderer.basemapOverlay else { throw DataError.invalid("缺少 \(site) 卫星图层") }
+            for choice in [SatelliteLabelSource.openFreeMap, .versaTiles] {
+                store.satelliteLabelSource = choice
+                applyBasemap(store, renderer, map, .hybrid)
+                for _ in 0..<180 {
+                    if renderer.satelliteLabels.hasFrame(for: map), !renderer.satelliteLabels.roadNames.isEmpty { break }
+                    try await Task.sleep(for: .milliseconds(200))
+                }
+                let labels = renderer.satelliteLabels
+                guard labels.hasFrame(for: map), !labels.roadNames.isEmpty, labels.namesCount > 0,
+                      let frame = labels.frame, map.renderer(for: frame) is SatelliteLabelRenderer,
+                      renderer.basemapOverlay === base, map.mapType == .satellite else {
+                    throw DataError.invalid("\(site) \(choice) 未绘出道路名称，\(labels.namesCount) 条；\(labels.lastError ?? "未返回文字画面")")
+                }
+                notes.append("\(site) \(choice.rawValue) · \(labels.namesCount) 个可见要素 · \(labels.roadNames.joined(separator: "、"))")
+                try await Task.sleep(for: .milliseconds(500))
+                guard try await OnlineUIValidation.capture("\(site)-\(choice.rawValue)", directory: directory, window: window) == .compositor else {
+                    throw DataError.invalid("地图窗口截图失败")
+                }
+            }
+            applyBasemap(store, renderer, map, .satellite)
+            guard renderer.basemapOverlay === base, renderer.satelliteLabels.frame == nil, let stopView = map.view(for: stop) else {
+                throw DataError.invalid("关闭地名时底图或铁路站点丢失")
+            }
+            store.showsLabels = false
+            renderer.updateStationLabels(map)
+            let hiddenName = stopView.image
+            store.showsLabels = true
+            renderer.updateStationLabels(map)
+            guard hiddenName !== stopView.image else { throw DataError.invalid("独立站名开关未改变真实站点标记") }
+            try await Task.sleep(for: .milliseconds(500))
+            guard try await OnlineUIValidation.capture("\(site)-imagery", directory: directory, window: window) == .compositor else {
+                throw DataError.invalid("纯影像窗口截图失败")
+            }
+            map.removeAnnotation(stop)
+        }
+        try notes.joined(separator: "\n").write(to: directory.appendingPathComponent("satellite-views.ok"), atomically: true, encoding: .utf8)
+    }
+
     static func run(store original: RailwayMapStore, directory: URL) async throws {
+        try checkSatelliteBasemap(directory)
+        if CommandLine.arguments.contains("--satellite-basemap-check") {
+            try await checkSatelliteViews(directory)
+            return
+        }
         let map = RailwayMapStore(), assistant = AssistantStore()
         map.mapMode = .offline
         map.dataset = original.dataset

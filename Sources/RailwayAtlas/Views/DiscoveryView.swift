@@ -21,6 +21,12 @@ struct DiscoveryView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16 * uiScale) {
+            #if os(iOS)
+            RailGameShortcuts { tab in
+                store.journeyWorkspace.tab = tab
+                showsExperiences = true
+            }
+            #endif
             overview
             Button {
                 #if os(macOS)
@@ -43,12 +49,6 @@ struct DiscoveryView: View {
                 .atlasPanelDecoration(Color.railwayAccent.opacity(0.08), in: RoundedRectangle(cornerRadius: 12 * uiScale))
             }.buttonStyle(.plain).foregroundStyle(Color.railwayAccent)
                 .accessibilityIdentifier("open-railway-experiences")
-            #if os(iOS)
-            RailGameShortcuts { tab in
-                store.journeyWorkspace.tab = tab
-                showsExperiences = true
-            }
-            #endif
             favoriteSection
             citySection
             stationSection

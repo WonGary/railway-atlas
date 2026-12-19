@@ -1,0 +1,132 @@
+"""Exercise the packaged WebView through Android accessibility, including an offline cold start."""
+from pathlib import Path
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+import uiautomator2 as u2
+
+APP = "app.railwayatlas.android"
+device = u2.connect()
+
+
+def shell(*args):
+    return subprocess.check_output(["adb", "shell", *args], text=True).strip()
+
+
+def find(text, scroll=False, timeout=35):
+    end = time.monotonic() + timeout
+    attempts = 0
+    while time.monotonic() < end:
+        tree = ET.fromstring(device.dump_hierarchy())
+        parents = {child: parent for parent in tree.iter() for child in parent}
+        if any(n.get("resource-id") == "android:id/alertTitle" and
+               n.get("text") == "Pixel Launcher isn't responding" for n in tree.iter("node")):
+            device(text="Close app").click()
+            shell("am", "start", "-W", "-n", APP + "/.AtlasActivity")
+            continue
+        for node in tree.iter("node"):
+            values = (node.get("text", ""), node.get("content-desc", ""))
+            if any(text in value for value in values) and node.get("package") == APP:
+                numbers = list(map(int, re.findall(r"-?\d+", node.get("bounds", ""))))
+                if len(numbers) == 4 and numbers[2] > numbers[0] and numbers[3] > numbers[1]:
+                    x, y = (numbers[0] + numbers[2]) // 2, (numbers[1] + numbers[3]) // 2
+                    ancestor = parents.get(node)
+                    while ancestor is not None:
+                        if ancestor.get("scrollable") == "true":
+                            l,t,r,b = map(int, re.findall(r"-?\d+", ancestor.get("bounds")))
+                            if not l <= x < r or not t <= y < b:
+                                break
+                        ancestor = parents.get(ancestor)
+                    else:
+                        return x,y
+        if scroll and attempts > 0:
+            pane = device(scrollable=True, packageName=APP)
+            if pane.exists: pane.scroll.vert.forward(steps=25)
+        attempts += 1
+        time.sleep(.6)
+    raise AssertionError(f"Missing Android control {text}: {device.dump_hierarchy()[:3500]}")
+
+
+def tap(text, scroll=False):
+    device.click(*find(text, scroll))
+
+
+def open_panel():
+    shell("am", "force-stop", APP)
+    shell("am", "start", "-W", "-n", APP + "/.AtlasActivity")
+    find("铁道漫游")
+    # WebView versions expose accessible names as either text or descriptions.
+    # Validate the visible close control and the actual map entry, not a caption.
+    def panel_visible():
+        try:
+            find("关闭工作区", timeout=2)
+            return True
+        except AssertionError:
+            return False
+    if not panel_visible():
+        tap("打开面板")
+    find("关闭工作区")
+
+
+def open_viewer():
+    open_panel()
+    tap("数据来源与区域地图", scroll=True)
+    tap("全国铁路离线地图", scroll=True)
+    find("2994 条线路或分段")
+    assert device.app_current()["package"] == APP
+    print("Opened the bundled viewer from the app layer panel.", flush=True)
+
+
+def small_region():
+    tap("下载细轨")
+    selector = device(text="范围", clickable=True, packageName=APP)
+    assert selector.exists(timeout=8)
+    selector.click()
+    tap("青藏高原西南部")
+
+
+def main():
+    shell("wm", "size", "720x2400")
+    shell("wm", "density", "240")
+    open_viewer()
+    small_region()
+    tap("下载到本机")
+    find("5/5", timeout=85)
+    print("Downloaded the five plateau cells.", flush=True)
+    shell("cmd", "connectivity", "airplane-mode", "enable")
+    shell("svc", "wifi", "disable")
+    shell("svc", "data", "disable")
+    assert shell("settings", "get", "global", "airplane_mode_on") == "1"
+    open_viewer()
+    small_region()
+    find("5/5")
+    tap("关闭")
+    field = device(className="android.widget.EditText")
+    assert field.exists(timeout=10)
+    field.click()
+    field.set_text("甘其毛都")
+    tap("甘其毛都站 · 甘泉线")
+    find("19 个有来源的站所")
+    assert device.app_current()["package"] == APP
+    print("Offline cold start retained the region and found Ganqimaodu on Ganquan Railway.", flush=True)
+    open_panel()
+    tap("设置")
+    tap("使用手册", scroll=True)
+    find("铁道漫游使用手册")
+    assert device.app_current()["package"] == APP
+    tap("返回地图")
+    find("铁道漫游")
+    find("打开面板")
+    print("Offline settings opened the bundled guide and returned to the map.", flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    finally:
+        receipts = Path("android-cnrail-receipts")
+        receipts.mkdir(exist_ok=True)
+        device.screenshot(str(receipts / "screen.png"))
+        (receipts / "screen.xml").write_text(device.dump_hierarchy(), encoding="utf-8")

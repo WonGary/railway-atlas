@@ -5,9 +5,23 @@ import { fileURLToPath } from "node:url";
 
 // Deterministic Xcode project generation, without XcodeGen or third-party gems.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const checkProject = process.argv.includes("--check");
+const projectOnly = process.argv.includes("--project-only");
+function projectFile(file, text) {
+  if (checkProject) {
+    if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== text) {
+      throw new Error(`Stale ${path.relative(root, file)}; run node Scripts/generate-xcode.mjs --project-only`);
+    }
+  } else {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
+}
 const releaseVersion = fs.readFileSync(path.join(root, "VERSION"), "utf8").trim();
 const buildNumber = fs.readFileSync(path.join(root, "Config/Info.plist"), "utf8")
   .match(/<key>CFBundleVersion<\/key>\s*<string>(\d+)<\/string>/)?.[1];
+const iosBuild = fs.readFileSync(path.join(root, "Mobile/IOS_BUILD"), "utf8").trim();
+if (!/^\d+$/.test(iosBuild)) throw new Error("Invalid iOS build number");
 if (!/^\d+\.\d+\.\d+$/.test(releaseVersion) || !buildNumber) throw new Error("Invalid release version or build number");
 const id = (name) => crypto.createHash("sha256").update(name).digest("hex").slice(0, 24).toUpperCase();
 const quote = JSON.stringify;
@@ -33,7 +47,9 @@ const stationLibrary = object("station-library", 'isa = PBXFileReference; lastKn
 const stationLatin = object("station-latin", 'isa = PBXFileReference; lastKnownFileType = file; path = Web/data/station-transliterations.js; sourceTree = SOURCE_ROOT;');
 const gamesScript = object("games-script", 'isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = Web/rail-games.js; sourceTree = SOURCE_ROOT;');
 const gamesPack = object("games-pack", 'isa = PBXFileReference; lastKnownFileType = folder; path = Web/games; sourceTree = SOURCE_ROOT;');
-const datedCalendar = ["Web/dated-calendar.js","Web/data/dated-calendar.json"].map(p => object(p,`isa = PBXFileReference; lastKnownFileType = file; path = ${quote(p)}; sourceTree = SOURCE_ROOT;`));
+const datedCalendar = ["Web/dated-calendar.js","Web/data/dated-calendar.json","Web/data/timetable-editions.json",
+  "Web/data/train-history/reference-calls.json","Web/data/train-history/train-history.sqlite",
+  "Web/data/train-history/LICENSE-MetroMan.txt"].map(p => object(p,`isa = PBXFileReference; lastKnownFileType = file; path = ${quote(p)}; sourceTree = SOURCE_ROOT;`));
 // On iOS an app is a flat bundle. A top-level "Resources" directory makes
 // Apple's bundle reader look there for Info.plist and misidentify the binary.
 const iosResources = fs.readdirSync(path.join(sourceRoot, "Resources"), {withFileTypes: true})
@@ -43,6 +59,7 @@ const iosResources = fs.readdirSync(path.join(sourceRoot, "Resources"), {withFil
   .map(relative => object(relative, `isa = PBXFileReference; lastKnownFileType = file; path = ${quote(relative)}; sourceTree = SOURCE_ROOT;`));
 iosResources.push(object("world-stations", 'isa = PBXFileReference; lastKnownFileType = folder; path = Sources/RailwayAtlas/Resources/world-stations; sourceTree = SOURCE_ROOT;'));
 iosResources.push(object("games-page", 'isa = PBXFileReference; lastKnownFileType = folder; path = Sources/RailwayAtlas/Resources/RailGames; sourceTree = SOURCE_ROOT;'));
+iosResources.push(object("assistant-reader", 'isa = PBXFileReference; lastKnownFileType = folder; path = Web/assistant-reader; sourceTree = SOURCE_ROOT;'));
 const catalog = object("catalog", 'isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Design/Assets.xcassets; sourceTree = SOURCE_ROOT;');
 object("package", 'isa = XCLocalSwiftPackageReference; relativePath = ".";');
 const targets = [];
@@ -70,7 +87,7 @@ for (const platform of ["macOS", "iOS"]) {
       INFOPLIST_FILE: "Config/XcodeInfo.plist",
       INFOPLIST_KEY_CFBundleDisplayName: "铁道漫游",
       MARKETING_VERSION: releaseVersion,
-      CURRENT_PROJECT_VERSION: buildNumber,
+      CURRENT_PROJECT_VERSION: platform === "iOS" ? String(Math.max(Number(iosBuild), Number(buildNumber))) : buildNumber,
       ASSETCATALOG_COMPILER_APPICON_NAME: "AppIcon",
       CODE_SIGN_STYLE: "Automatic",
       MACOSX_DEPLOYMENT_TARGET: "14.0",
@@ -117,16 +134,14 @@ const projectConfigs = ["Debug", "Release"].map((name) => object(`project-${name
 const projectConfigList = object("project-configs", `isa = XCConfigurationList; buildConfigurations = ${list(projectConfigs)}; defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;`);
 object("project", `isa = PBXProject; attributes = { LastUpgradeCheck = 1600; }; buildConfigurationList = ${projectConfigList}; compatibilityVersion = "Xcode 14.0"; developmentRegion = zh_CN; knownRegions = (en, zh_CN, Base); mainGroup = ${mainGroup}; productRefGroup = ${productGroup}; projectDirPath = ""; projectRoot = ""; targets = ${list(targets)}; packageReferences = (${id("package")});`);
 const projectDirectory = path.join(root, "RailwayAtlas.xcodeproj");
-fs.mkdirSync(projectDirectory, { recursive: true });
-fs.writeFileSync(path.join(projectDirectory, "project.pbxproj"),
+projectFile(path.join(projectDirectory, "project.pbxproj"),
   `// !$*UTF8*$!\n{\narchiveVersion = 1;\nclasses = {};\nobjectVersion = 56;\nobjects = {\n${objects.join("\n")}\n};\nrootObject = ${id("project")};\n}\n`);
 const schemes = path.join(projectDirectory, "xcshareddata/xcschemes");
-fs.mkdirSync(schemes, { recursive: true });
 for (const platform of ["macOS", "iOS"]) {
   const name = `RailwayAtlas-${platform}`;
   const reference = `<BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="${id(name)}" BuildableName="${name}.app" BlueprintName="${name}" ReferencedContainer="container:RailwayAtlas.xcodeproj"/>`;
   const tests = platform === "iOS" ? `<TestAction buildConfiguration="Release" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB"><Testables><TestableReference skipped="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="${id(testName)}" BuildableName="${testName}.xctest" BlueprintName="${testName}" ReferencedContainer="container:RailwayAtlas.xcodeproj"/></TestableReference></Testables></TestAction>` : "";
-  fs.writeFileSync(path.join(schemes, `${name}.xcscheme`),
+  projectFile(path.join(schemes, `${name}.xcscheme`),
     `<?xml version="1.0" encoding="UTF-8"?>
 <Scheme LastUpgradeVersion="1600" version="1.3">
 <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES"><BuildActionEntries><BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">${reference}</BuildActionEntry></BuildActionEntries></BuildAction>
@@ -135,6 +150,10 @@ ${tests}
 <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" savedToolIdentifier="" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES"><BuildableProductRunnable runnableDebuggingMode="0">${reference}</BuildableProductRunnable></ProfileAction>
 <AnalyzeAction buildConfiguration="Debug"/><ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
 </Scheme>\n`);
+}
+if (checkProject || projectOnly) {
+  console.log(checkProject ? "Xcode project and shared schemes match their inputs." : "Regenerated Xcode project and schemes; icon assets unchanged.");
+  process.exit(0);
 }
 const assets = path.join(root, "Design/Assets.xcassets");
 fs.mkdirSync(assets, { recursive: true });

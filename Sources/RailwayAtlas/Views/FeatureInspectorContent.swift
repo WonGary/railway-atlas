@@ -236,6 +236,15 @@ struct FeatureInspectorContent: View {
                     !(model.interchange?.documentedRoutes ?? model.routes).contains { $0.id == d.id }
                 }) { direction in focusButton(direction.route, compact: false) }
             }
+            if model.isStation {
+                ForEach(ChinaRailOffline.members(item.name,at:item.coordinate)){row in
+                    Button(row.name+" · 离线全览"){store.focusOffline(row)}.font(.caption)
+                }
+            }
+            if !model.isStation,let f=store.lineFocus,f.featureID==item.id,let row=f.offlineRow,let d=f.offlineDrawing {
+                FeatureInspectorText(value:row.name,font:.subheadline.weight(.semibold))
+                ChinaRailOfflineStops(drawing:d,map:store,expanded:true)
+            }
             if !model.isStation, let focus = store.lineFocus, focus.featureID == item.id,
                let line = focus.inspectionDirectory {
                 FeatureInspectorText(value: line.title, font: .subheadline.weight(.semibold))
@@ -264,7 +273,7 @@ struct FeatureInspectorContent: View {
                         .textSelection(.enabled)
                 }
             } else if store.directions.byStop[model.item.osmReference ?? ""] == nil &&
-                        (model.isStation || store.lineFocus?.inspectionDirectory == nil) {
+                        (model.isStation ? ChinaRailOffline.members(item.name,at:item.coordinate).isEmpty : (store.lineFocus?.inspectionDirectory == nil && store.lineFocus?.offlineRow == nil)) {
                 FeatureInspectorText(value: "未提供线路记录", font: .caption)
                     .foregroundStyle(.secondary)
             }

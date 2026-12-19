@@ -55,11 +55,12 @@ Claude 在对话页及设置中有独立的“联网搜索”和“读取网页�
 | `map.mode` | `apple` 在线、`cached` 仅缓存、`offline` 本地地图包 |
 | `map.basemapStyle` | `standard`、`satellite`、`hybrid` |
 | `map.standardBasemapSource` | 标准地图来源：`apple`、`gaode`、`openStreetMap`、`versaTiles`、`openFreeMap`、`custom` |
-| `map.satelliteBasemapSource` | 卫星地图来源：`apple`、`gaode`、`custom`；`hybrid` 使用此字段 |
+| `map.satelliteBasemapSource` | 新配置默认 `esri`（Esri World Imagery），也可选 `apple`、`gaode`、`custom`；升级保留已保存的来源和地址。`satellite` 只显示影像，`hybrid` 在同一影像上加地名。铁路站名有独立开关。自定义瓦片上印好的文字无法单独关闭。 |
+| `map.satelliteLabelSource` | `automatic` 随影像选择：Apple 影像使用 Apple 地名，其他影像使用 OpenFreeMap。也可指定 `openFreeMap` 或 `versaTiles`。这一项只影响「卫星与地名」。 |
 | `map.customStandardTileTemplate` | 自定义标准地图 HTTPS 瓦片模板，必须包含 `{z}`、`{x}`、`{y}` |
 | `map.customSatelliteTileTemplate` | 自定义卫星地图 HTTPS 瓦片模板，必须包含 `{z}`、`{x}`、`{y}` |
 | `map.basemapDarkness` | 底图暗化，0–1 |
-| `map.automaticAlignment` | 按底图来源自动选择坐标对齐。关闭后使用 `map.alignment` |
+| `map.automaticAlignment` | 按实际显示的底图选择坐标。Apple 标准地图在边境连续过渡，Esri 使用 WGS84，高德按大陆范围对齐。关闭后可手动指定铁路叠层的坐标。 |
 | `map.alignment` | `mainlandGCJ`：中国区域 Apple 底图，含港澳（默认）；`mainlandOnlyGCJ`：仅大陆；`wgs84`：OpenStreetMap、OpenFreeMap、VersaTiles 和自定义底图。只改变显示，缓存不转换 |
 | `map.tileSource` | ORM 兼容铁路数据源 |
 

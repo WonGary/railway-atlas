@@ -4,7 +4,7 @@ const AtlasPrefs = (() => {
     speed350:["350+ km/h","#d7303f"], speed300:["300–349 km/h","#e96825"], speed250:["250–299 km/h","#b58b00"],
     speed200:["200–249 km/h","#39864a"], speed160:["160–199 km/h","#007f99"], below160:["低于 160 km/h","#3972c3"],
     unknown:["速度未知","#76818c"], urban:["城市轨道","#526672"], freight:["货运专线","#8b5aa6"], branch:["地方支线","#93704c"],
-    service:["站场与联络轨道","#a8b0b6"], construction:["在建与规划","#f2c94c"], disused:["停用","#877d8d"], abandoned:["废弃与拆除","#827a73"]
+    service:["站场与联络轨道","#a8b0b6"], construction:["在建与规划","#bb8b3b"], disused:["停用","#877d8d"], abandoned:["废弃与拆除","#827a73"]
   };
   const networks = {railway:"铁路",metro:"地铁",lightRail:"轻轨与单轨",tram:"有轨电车",industrial:"工业与专用铁路",narrowGauge:"窄轨",other:"其他轨道"};
   const minZoom = {urban:8,metro:8,lightRail:8,tram:8,freight:8,branch:8,industrial:9,narrowGauge:9,construction:10,disused:10,abandoned:10,service:15};

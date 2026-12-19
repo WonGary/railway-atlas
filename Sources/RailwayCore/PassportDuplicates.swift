@@ -12,8 +12,10 @@ public struct PassportDuplicates {
         let date, train, from, to, time, number, serial: String
         let coach, seat: String
         let owner: PassportPassenger?
+        let datedTable: String?, selected: ClosedRange<Int>?
         init(_ r: RailJourney) {
             id = r.id; date = Self.clean(r.date); train = Self.clean(r.train)
+            datedTable = r.timetable?.id; selected = r.timetable?.selectedSection
             from = Self.station(r.from); to = Self.station(r.to); time = Self.clean(r.departure)
             serial = PassportTicket.readSerial(r.ticket?.printedSerial ?? "") ?? ""
             number = (PassportTicket.readNumber(r.ticket?.printedNumber ?? "") ?? "").suffix(7).description
@@ -44,6 +46,7 @@ public struct PassportDuplicates {
             if !serial.isEmpty, serial == b.serial { return "下票号相同" }
             guard !date.isEmpty, date == b.date else { return nil }
             if !number.isEmpty, number == b.number { return "乘车日期和上票号相同" }
+            if let selected, let other=b.selected, datedTable == b.datedTable, selected != other { return nil }
             func disagree(_ a: String, _ b: String) -> Bool { !a.isEmpty && !b.isEmpty && a != b }
             if let a = owner, let o = b.owner, a != .unknown, o != .unknown, a != o { return nil }
             guard !disagree(coach,b.coach), !disagree(seat,b.seat),

@@ -64,6 +64,48 @@ enum AssistantSubmissionValidation {
         }
         do {
             try await settle()
+            if CommandLine.arguments.contains("--follow-check") {
+                assistant.send()
+                try await awaitPending()
+                let chunk = String(repeating: "杭州东至上海虹桥 08:30\n", count: 50)
+                assistant.injectPreviewChunk(chunk)
+                try await settle()
+                func scrolls(_ view:NSView)->[NSScrollView] {
+                    if let scroll=view as? NSScrollView { return [scroll] }
+                    return view.subviews.flatMap(scrolls)
+                }
+                guard let log=scrolls(host).first(where:{ ($0.documentView?.frame.height ?? 0)>900 }) else {
+                    throw DataError.invalid("No tall scroll view")
+                }
+                func gap()->CGFloat { (log.documentView?.frame.height ?? 0)-log.documentVisibleRect.maxY }
+                try check(gap()<10,"first chunk gap "+String(describing:gap()))
+                assistant.injectPreviewChunk(chunk)
+                try await settle()
+                try check(gap()<10,"continued gap "+String(describing:gap()))
+                let clip=log.contentView
+                func jump(_ y:CGFloat) {
+                    clip.scroll(to:NSPoint(x:0,y:y));log.reflectScrolledClipView(clip)
+                }
+                jump(135)
+                try await settle()
+                let before=log.documentVisibleRect.minY
+                assistant.injectPreviewChunk(chunk)
+                try await settle()
+                try check(abs(log.documentVisibleRect.minY-before)<5 && gap()>100,"pause after scroll before=\(before) after=\(log.documentVisibleRect.minY) gap=\(gap())")
+                jump(log.documentView!.frame.height-clip.bounds.height)
+                try await settle()
+                assistant.injectPreviewChunk(chunk)
+                try await settle()
+                try check(gap()<10,"resume at bottom")
+                jump(135)
+                try await settle()
+                fixture.finish(.success(AssistantReply(text:String(repeating:chunk,count:4))))
+                try await awaitIdle()
+                try check(abs(log.documentVisibleRect.minY-135)<10,"no jump on completion")
+                notes[0]="PASS native streaming follow"
+                try Data(notes.joined(separator:"\n").utf8).write(to:report,options:.atomic)
+                return
+            }
             let fields = nativeFields(in: host).filter { $0.isEditable && !$0.isHiddenOrHasHiddenAncestor }
             guard fields.count == 1, let field = fields.first else {
                 throw DataError.invalid("Expected one native question field, got \(fields.count)")
@@ -139,8 +181,12 @@ enum AssistantSubmissionValidation {
             try await awaitIdle()
             try check(assistant.question == nextDraft && assistant.turns.last?.state == .failed && assistant.error != nil,
                       "failed request retains question and reference")
-            assistant.send()
+            let savedReference=assistant.turns.last?.reference
+            assistant.setContextMode(.none)
+            assistant.retryLast()
             try await awaitPending()
+            try check(fixture.calls.last?.last?.reference==savedReference && savedReference != nil,
+                      "one-click retry sends the failed turn's original material after a scope change")
             try check(assistant.turns.last?.id == retryID && assistant.turns.last?.state == .pending,
                       "retry reuses the failed question without duplicating history")
             try await settle()
@@ -153,6 +199,7 @@ enum AssistantSubmissionValidation {
                       "Stop retains the draft; a late reply cannot change cancelled history")
 
             editor.unmarkText()
+            assistant.setContextMode(.full)
             assistant.send()
             try await awaitPending()
             fixture.finish(.success(try ReplyFixture.reply()))

@@ -52,12 +52,9 @@ struct PassportSectionRequest: Identifiable {
         source = "时刻表区间"
     }
     init?(_ journey: RailJourney) {
-        guard let table = journey.timetable,
-              (try? table.passengerSection(from: journey.from, to: journey.to)) != nil,
-              let first = table.stops.firstIndex(where: { $0.station == journey.from }),
-              let last = table.stops.indices.last(where: { $0 > first && table.stops[$0].station == journey.to })
+        guard let table = journey.timetable, let range = table.passengerRange(for: journey)
         else { return nil }
-        self.table = table; limits = first...last; source = journey.source
+        self.table = table; limits = range; source = journey.source
     }
 }
 
@@ -95,18 +92,18 @@ struct PassportSectionPicker: View {
                         first = next; error = nil
                     })) {
                         ForEach(request.limits.dropLast().filter { stops[$0].departure != nil }, id: \.self) { i in
-                            Text(stops[i].station).tag(i)
+                            Text(request.table.stopLabel(at: i, withTime: true)).tag(i)
                         }
                     }
                     Picker("下车站", selection: $last) {
                         ForEach(request.limits.filter { $0 > first && stops[$0].arrival != nil }, id: \.self) { i in
-                            Text(stops[i].station).tag(i)
+                            Text(request.table.stopLabel(at: i, withTime: true)).tag(i)
                         }
                     }
                     if let a = stops[first].departure, let b = stops[last].arrival {
                         Text("\(dayTime(a)) 上车\n\(dayTime(b)) 下车").font(.subheadline.monospacedDigit())
                     }
-                    Text(stops[first...last].map(\.station).joined(separator: " → "))
+                    Text((first...last).map { request.table.stopLabel(at: $0) }.joined(separator: " → "))
                         .font(.caption).foregroundStyle(.secondary)
                     Button("查看区间路线", systemImage: "map") { choose(review: false) }
                     Button("导入护照待核对", systemImage: "book") { choose(review: true) }
@@ -134,8 +131,7 @@ struct PassportSectionPicker: View {
 
     private func choose(review: Bool) {
         do {
-            let stops = request.table.stops
-            var section = try PassportActivity.segment(request.table, from: stops[first].station, to: stops[last].station)
+            var section = try PassportActivity.segment(request.table, indices: first...last)
             section.source = request.source
             if review { sheet = .review(.section(section)) }
             else {
@@ -143,6 +139,67 @@ struct PassportSectionPicker: View {
                 sheet = .route(section)
             }
         } catch { self.error = error.localizedDescription }
+    }
+}
+
+/// Wrap whole controls. A compressed HStack can turn Chinese button titles into vertical text.
+struct PassportFlow: Layout {
+    var spacing: CGFloat = 8
+
+    private func rows(_ subviews: Subviews, width: CGFloat) -> [[(Int, CGSize)]] {
+        var rows = [[(Int, CGSize)]]()
+        var used: CGFloat = 0
+        for (i, view) in subviews.enumerated() {
+            var size = view.sizeThatFits(.unspecified)
+            if size.width > width {
+                size = view.sizeThatFits(.init(width: width, height: nil))
+            }
+            if rows.isEmpty || used + spacing + size.width > width {
+                rows.append([])
+                used = 0
+            }
+            rows[rows.count - 1].append((i, size))
+            used += size.width + (used == 0 ? 0 : spacing)
+        }
+        return rows
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let groups = rows(subviews, width: proposal.width ?? .infinity)
+        var w: CGFloat = 0, h: CGFloat = 0
+        for row in groups {
+            let controls = row.reduce(CGFloat.zero) { $0 + $1.1.width }
+            w = max(w, controls + CGFloat(max(0, row.count - 1)) * spacing)
+            h += row.map { $0.1.height }.max() ?? 0
+        }
+        return CGSize(width: w, height: h + CGFloat(max(0, groups.count - 1)) * spacing)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for group in rows(subviews, width: bounds.width + 0.5) {
+            let height = group.map { $0.1.height }.max() ?? 0
+            var x = bounds.minX
+            for (i, size) in group {
+                subviews[i].place(at: CGPoint(x: x, y: y + height / 2), anchor: .leading, proposal: .init(size))
+                x += size.width + spacing
+            }
+            y += height + spacing
+        }
+    }
+}
+
+struct PassportGrid<Content: View>: View {
+    var minimum: CGFloat = 308
+    @ViewBuilder var content: () -> Content
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var body: some View {
+        let n = typeSize.isAccessibilitySize ? 1 : min(3, max(1, Int((width + 10) / (minimum + 10))))
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 10, alignment: .topLeading), count: n),
+                  alignment: .leading, spacing: 10, content: content)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 }
 
@@ -164,7 +221,8 @@ struct PassportActivityList: View {
             if entries.isEmpty {
                 ContentUnavailableView("还没有\(kind.title)记录", systemImage: kind == .browsed ? "map" : "tram")
             }
-            ForEach(entries) { entry in
+            PassportGrid {
+              ForEach(entries) { entry in
                 VStack(alignment: .leading, spacing: 7) {
                     HStack {
                         Text(entry.opened, format: .dateTime.year().month().day().hour().minute()).font(.caption).foregroundStyle(.secondary)
@@ -178,12 +236,11 @@ struct PassportActivityList: View {
                     case .segment(let segment):
                         Text("\(segment.from) → \(segment.to)").font(.headline)
                         Text("\(segment.train) · \(segment.date) \(segment.departure) 上车").font(.caption)
-                        ViewThatFits {
-                            HStack { segmentActions(entry, segment) }
-                            VStack(alignment: .leading) { segmentActions(entry, segment) }
-                        }
+                        PassportFlow { segmentActions(entry, segment) }.controlSize(.small)
                     }
-                }.padding(12).background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+                }.frame(maxWidth: .infinity, alignment: .topLeading)
+                    .padding(12).background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
+              }
             }
         }.confirmationDialog("移除这条\(kind.title)记录？", isPresented: Binding(get: { removing != nil },
             set: { if !$0 { removing = nil } }), presenting: removing) { entry in

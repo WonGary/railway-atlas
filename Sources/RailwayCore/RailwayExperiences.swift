@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// Dates in archives are civil dates, never dates in the device's time zone.
 public enum RailCivilDate {
@@ -54,12 +55,70 @@ public struct RailEvidence: Codable, Equatable, Sendable {
         self.title = title; self.url = url; self.retrievedOn = retrievedOn; self.note = note
     }
 
-    public func validate() throws {
+    private enum CodingKeys: String, CodingKey { case title, url, retrievedOn, note }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.decode(String.self, forKey:.title)
+        url = try c.decodeIfPresent(String.self, forKey:.url) ?? ""
+        retrievedOn = try c.decodeIfPresent(String.self, forKey:.retrievedOn) ?? ""
+        note = try c.decodeIfPresent(String.self, forKey:.note) ?? ""
+    }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(title, forKey:.title); try c.encode(note, forKey:.note)
+        if !url.isEmpty { try c.encode(url, forKey:.url) }
+        if !retrievedOn.isEmpty { try c.encode(retrievedOn, forKey:.retrievedOn) }
+    }
+    public func validate(allowMissingCitation: Bool = false) throws {
+        let u = URL(string:url)
         guard !title.isEmpty, title.count <= 300, note.count <= 4000,
-              let value = URL(string: url), ["https", "http"].contains(value.scheme),
-              value.host != nil, url.count <= 2048, RailCivilDate.valid(retrievedOn) else {
+              (allowMissingCitation && url.isEmpty) || (["https","http"].contains(u?.scheme ?? "") && u?.host?.isEmpty == false && url.count <= 2048),
+              (allowMissingCitation && retrievedOn.isEmpty) || RailCivilDate.valid(retrievedOn) else {
             throw DataError.invalid("来源的名称、网址或查阅日期无效")
         }
+    }
+}
+
+public enum RailStationCall {
+    /// National railway timetables can pad a later visit between two Chinese characters.
+    /// Keep the source spelling on the call. Only geographic comparisons use this key.
+    public static func key(_ name: String) -> String {
+        guard name.unicodeScalars.contains(where: CharacterSet.whitespaces.contains) else { return name }
+        return name.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: #"(?<=\p{Han})[\p{Zs}\t]+(?=\p{Han})"#, with: "", options: .regularExpression)
+    }
+
+    public static func ranges(in names: [String], from: String, to: String) -> [ClosedRange<Int>] {
+        let keys = names.map(key)
+        func visits(_ name: String) -> [Int] {
+            let k = key(name)
+            let all = keys.indices.filter { keys[$0] == k }
+            // A caller can also supply the source's explicit marker for a later visit.
+            if k != name {
+                let marked = all.filter { names[$0] == name }
+                if !marked.isEmpty { return marked }
+            }
+            return all
+        }
+        let ends = visits(to)
+        return visits(from).flatMap { a in ends.filter { $0 > a }.map { a...$0 } }
+    }
+
+    /// The subsequence has exactly one embedding when its earliest and latest matches coincide.
+    static func alignment(_ calls: [String], in route: [String]) -> [Int]? {
+        let keys = route.map(key), wanted = calls.map(key)
+        var left = [Int](), i = 0
+        for name in wanted {
+            while i < keys.count && keys[i] != name { i += 1 }
+            guard i < keys.count else { return nil }
+            left.append(i); i += 1
+        }
+        i = keys.count
+        for j in wanted.indices.reversed() {
+            repeat { i -= 1 } while i >= 0 && keys[i] != wanted[j]
+            guard i == left[j] else { return nil }
+        }
+        return left
     }
 }
 
@@ -72,6 +131,10 @@ public struct RailTimetable: Codable, Equatable, Identifiable, Sendable {
         public init(_ station: String, arrival: Int?, departure: Int?) {
             self.station = station; self.arrival = arrival; self.departure = departure
         }
+        public var stationKey: String { RailStationCall.key(station) }
+        public func sameCall(as other: Self) -> Bool {
+            stationKey == other.stationKey && arrival == other.arrival && departure == other.departure
+        }
     }
 
     public var id: String
@@ -82,22 +145,75 @@ public struct RailTimetable: Codable, Equatable, Identifiable, Sendable {
     public var stops: [Stop]
     public var routing: LuluRoutePlan? = nil
     public var routingIssue: String? = nil
+    /// On a passport entry this is the passenger's selection in the original, full timetable.
+    public var selectedSection: ClosedRange<Int>? = nil
 
     public init(id: String, train: String, serviceDate: String, timeZone: String = "Asia/Shanghai",
                 source: RailEvidence, stops: [Stop]) {
         self.id = id; self.train = train; self.serviceDate = serviceDate
         self.timeZone = timeZone; self.source = source; self.stops = stops
     }
+    private enum CodingKeys: String, CodingKey { case id, train, serviceDate, timeZone, source, stops, routing, routingIssue, selectedSection }
+    private enum WebLibraryKeys: String, CodingKey { case validFrom, validThrough }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy:CodingKeys.self)
+        id = try c.decode(String.self,forKey:.id); train = try c.decode(String.self,forKey:.train)
+        serviceDate = try c.decode(String.self,forKey:.serviceDate); source = try c.decode(RailEvidence.self,forKey:.source)
+        if c.contains(.timeZone) { timeZone = try c.decode(String.self,forKey:.timeZone) }
+        else {
+            // r23 Web/library.js spread the Chinese Lulu service and omitted its implicit zone.
+            let fields = try decoder.container(keyedBy:WebLibraryKeys.self)
+            let ids = id.split(separator:":")
+            guard ids.count == 3, ids[0] == "library", Int(ids[1]) != nil, ids[2] == serviceDate,
+                  source.title.hasPrefix("本机时刻库 · "), let a = try fields.decodeIfPresent(String.self,forKey:.validFrom),
+                  let b = try fields.decodeIfPresent(String.self,forKey:.validThrough),
+                  RailCivilDate.valid(a), RailCivilDate.valid(b), a <= serviceDate, serviceDate <= b else {
+                throw DataError.invalid("时刻表缺少时区，无法确定这些时刻属于哪个时区")
+            }
+            timeZone = "Asia/Shanghai"
+        }
+        stops = try c.decode([Stop].self,forKey:.stops); routing = try c.decodeIfPresent(LuluRoutePlan.self,forKey:.routing)
+        routingIssue = try c.decodeIfPresent(String.self,forKey:.routingIssue)
+        selectedSection = try c.decodeIfPresent(ClosedRange<Int>.self,forKey:.selectedSection)
+    }
 
     public var start: Int { stops.first?.departure ?? 0 }
     public var end: Int { stops.last?.arrival ?? start }
+    public func stopLabel(at i: Int, withTime: Bool = false) -> String {
+        let stop = stops[i], name = stop.stationKey
+        let visits = stops.indices.filter { stops[$0].stationKey == name }
+        guard visits.count > 1, let n = visits.firstIndex(of: i) else { return name }
+        let label = "\(name)（第 \(n + 1) 次）"
+        guard withTime else { return label }
+        let times = [(stop.arrival, "到"), (stop.departure, "开")].compactMap { minute, role in
+            minute.map { DatedTrainQuery.clock($0) + role }
+        }
+        return label + " " + times.joined(separator: " / ")
+    }
+
+    public func passengerRange(for ride: RailJourney) -> ClosedRange<Int>? {
+        let from = RailStationCall.key(ride.from), to = RailStationCall.key(ride.to)
+        func matches(_ r: ClosedRange<Int>) -> Bool {
+            guard stops.indices.contains(r.lowerBound), stops.indices.contains(r.upperBound), r.lowerBound < r.upperBound,
+                  stops[r.lowerBound].stationKey == from, stops[r.upperBound].stationKey == to,
+                  let d = stops[r.lowerBound].departure, stops[r.upperBound].arrival != nil,
+                  ride.departure.isEmpty || RailCivilDate.minute(ride.departure) == d % 1440 else { return false }
+            return RailCivilDate.addingDays(d / 1440, to: serviceDate) == ride.date
+        }
+        if let selectedSection, matches(selectedSection) { return selectedSection }
+        let ranges = RailStationCall.ranges(in: stops.map(\.station), from: ride.from, to: ride.to).filter(matches)
+        return ranges.count == 1 ? ranges[0] : nil
+    }
     public var hasCompleteDwellTimes: Bool {
         stops.dropFirst().dropLast().allSatisfy { $0.arrival != nil && $0.departure != nil }
     }
 
-    public func validate() throws {
-        try source.validate()
+    public func validate(allowMissingCitation: Bool = false) throws {
+        try source.validate(allowMissingCitation:allowMissingCitation)
         try routing?.validate(for: self)
+        if let r = selectedSection, !(r.lowerBound >= 0 && r.lowerBound < r.upperBound && r.upperBound < stops.count) {
+            throw DataError.invalid("所选区间的站序超出时刻表")
+        }
         guard !id.isEmpty, id.count <= 200, !train.isEmpty, train.count <= 40,
               RailCivilDate.valid(serviceDate), TimeZone(identifier: timeZone) != nil,
               (2...250).contains(stops.count), stops.first?.departure != nil,
@@ -189,6 +305,42 @@ public struct RailJourney: Codable, Equatable, Identifiable, Sendable {
         }
     }
     public var id: UUID
+    // Keep the exact r23 spelling in portable backups. Native route preferences use the stable UUID.
+    public internal(set) var legacyWebID: String? = nil
+    static func legacyUUID(_ raw: String) -> UUID? {
+        guard (15...46).contains(raw.utf8.count),
+              raw.range(of:#"^[0-9]{13}-[0-9a-z]{1,32}$"#, options:.regularExpression)?.upperBound == raw.endIndex else { return nil }
+        var b = Array(SHA256.hash(data:Data(("railway-atlas:r23:journey:" + raw).utf8)).prefix(16))
+        b[6] = (b[6] & 15) | 0x80; b[8] = (b[8] & 63) | 0x80
+        return UUID(uuid:(b[0],b[1],b[2],b[3],b[4],b[5],b[6],b[7],b[8],b[9],b[10],b[11],b[12],b[13],b[14],b[15]))
+    }
+    var portableID: String {
+        if let raw = legacyWebID, Self.legacyUUID(raw) == id { return raw }
+        return id.uuidString
+    }
+    private enum CodingKeys: String, CodingKey { case id,date,train,from,to,departure,status,source,note,ticket,manualRouteChoices,timetable }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy:CodingKeys.self)
+        let raw = try c.decode(String.self,forKey:.id)
+        if let uuid = UUID(uuidString:raw) { id = uuid }
+        else if let uuid = Self.legacyUUID(raw) { id = uuid; legacyWebID = raw }
+        else { throw DataError.invalid("行程标识格式无效") }
+        date = try c.decode(String.self,forKey:.date); train = try c.decode(String.self,forKey:.train)
+        from = try c.decode(String.self,forKey:.from); to = try c.decode(String.self,forKey:.to)
+        departure = try c.decode(String.self,forKey:.departure); status = try c.decode(Status.self,forKey:.status)
+        source = try c.decode(String.self,forKey:.source); note = try c.decode(String.self,forKey:.note)
+        ticket = try c.decodeIfPresent(PassportTicket.self,forKey:.ticket)
+        manualRouteChoices = try c.decodeIfPresent([String:String].self,forKey:.manualRouteChoices)
+        timetable = try c.decodeIfPresent(RailTimetable.self,forKey:.timetable)
+    }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy:CodingKeys.self)
+        try c.encode(portableID,forKey:.id); try c.encode(date,forKey:.date); try c.encode(train,forKey:.train)
+        try c.encode(from,forKey:.from); try c.encode(to,forKey:.to); try c.encode(departure,forKey:.departure)
+        try c.encode(status,forKey:.status); try c.encode(source,forKey:.source); try c.encode(note,forKey:.note)
+        try c.encodeIfPresent(ticket,forKey:.ticket); try c.encodeIfPresent(manualRouteChoices,forKey:.manualRouteChoices)
+        try c.encodeIfPresent(timetable,forKey:.timetable)
+    }
     public var date: String
     public var train: String
     public var from: String
@@ -198,6 +350,8 @@ public struct RailJourney: Codable, Equatable, Identifiable, Sendable {
     public var source: String
     public var note: String
     public var ticket: PassportTicket? = nil
+    /// Relative section keys only; the current journey UUID is attached on restore.
+    public var manualRouteChoices: [String: String]? = nil
     /// Preserve the selected dated service and its routing when the library updates.
     public var timetable: RailTimetable? = nil
 
@@ -210,10 +364,20 @@ public struct RailJourney: Codable, Equatable, Identifiable, Sendable {
     }
 
     public var validationMessage: String? {
+        if let choices = manualRouteChoices,
+           choices.count > 256 || !choices.allSatisfy({ Self.validRouteChoice($0.key, $0.value) }) {
+            return "手选径路的数量或格式不正确"
+        }
         if !RailCivilDate.valid(date) { return "日期须为有效的 YYYY-MM-DD；不知道的年份请先核对" }
         if from.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || to.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "请补全出发站和到达站" }
-        if from == to { return "出发站与到达站相同，请核对" }
+        if RailStationCall.key(from) == RailStationCall.key(to) {
+            guard let t = timetable, !LuluRouteDatabase.trainNames(train).isDisjoint(with: LuluRouteDatabase.trainNames(t.train)),
+                  let r = t.passengerRange(for: self), let end = t.stops[r.upperBound].arrival,
+                  let start = t.stops[r.lowerBound].departure, end > start else {
+                return "首末站相同，请在该次列车的时刻表中选择上车和下车的两次停靠"
+            }
+        }
         if !departure.isEmpty && RailCivilDate.minute(departure) == nil { return "发车时间须为 24 小时制 HH:mm，或留空" }
         if from.count > 80 || to.count > 80 || train.count > 40 || source.count > 120 || note.count > 2000 || ticket?.valid == false {
             return "记录文字过长"
@@ -224,9 +388,23 @@ public struct RailJourney: Codable, Equatable, Identifiable, Sendable {
     /// Conservative candidate matching. Unknown times are not merged with known
     /// times; repeated journeys with no identifying time remain reviewable.
     public var duplicateKey: String {
-        [date, train.uppercased(), from, to, departure].map {
+        var parts = [date, train.uppercased(), RailStationCall.key(from), RailStationCall.key(to), departure].map {
             $0.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
-        }.joined(separator: "\u{1f}")
+        }
+        if let t=timetable, let r=t.selectedSection,
+           RailStationCall.ranges(in:t.stops.map(\.station),from:from,to:to).count > 1 {
+            parts.append("\(r.lowerBound)-\(r.upperBound)")
+        }
+        return parts.joined(separator: "\u{1f}")
+    }
+
+    public static func validRouteChoice(_ suffix: String, _ value: String) -> Bool {
+        let parts = suffix.split(separator: "/", omittingEmptySubsequences: false)
+        return parts.count >= 2 && !parts[0].isEmpty && !parts[1].isEmpty &&
+            (parts.count == 2 || (parts.count >= 6 && parts[2] == "rider")) &&
+            suffix.utf8.count <= 512 && !value.isEmpty && value.utf8.count <= 512 &&
+            !suffix.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) &&
+            !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
     }
 }
 
@@ -234,18 +412,37 @@ public struct RailJourneyArchive: Codable, Sendable {
     public var version: Int = 1
     public var journeys: [RailJourney]
     public init(journeys: [RailJourney]) { self.journeys = journeys }
+    private enum CodingKeys: String, CodingKey { case version, journeys }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy:CodingKeys.self)
+        version = try c.decode(Int.self,forKey:.version)
+        var rows = try c.nestedUnkeyedContainer(forKey:.journeys)
+        guard version == 1, (rows.count ?? 0) <= 10_000 else { throw DataError.invalid("护照版本或记录数无效") }
+        journeys = []; var ids = Set<UUID>()
+        while !rows.isAtEnd {
+            let n = rows.currentIndex + 1
+            guard n <= 10_000 else { throw DataError.invalid("护照超过 10000 条记录") }
+            do {
+                let row = try rows.decode(RailJourney.self)
+                if let message = row.validationMessage { throw DataError.invalid(message) }
+                try row.timetable?.validate(allowMissingCitation:true)
+                guard ids.insert(row.id).inserted else { throw DataError.invalid("行程标识重复") }
+                journeys.append(row)
+            } catch {
+                let reason: String
+                switch error {
+                case DecodingError.keyNotFound(let key,_): reason = "缺少字段 \(key.stringValue)"
+                case DecodingError.typeMismatch(_,let ctx), DecodingError.valueNotFound(_,let ctx), DecodingError.dataCorrupted(let ctx):
+                    reason = "字段 \(ctx.codingPath.last?.stringValue ?? "行程") 无效"
+                default: reason = error.localizedDescription
+                }
+                throw DataError.invalid("第 \(n) 条：\(reason)。此文件未导入")
+            }
+        }
+    }
     public static func decode(_ data: Data) throws -> Self {
         guard data.count <= 10_000_000 else { throw DataError.invalid("护照文件超过 10 MB") }
-        let value = try JSONDecoder().decode(Self.self, from: data)
-        guard value.version == 1, value.journeys.count <= 10_000,
-              Set(value.journeys.map(\.id)).count == value.journeys.count else {
-            throw DataError.invalid("护照版本、记录数或标识无效")
-        }
-        for journey in value.journeys {
-            if let message = journey.validationMessage { throw DataError.invalid(message) }
-            try journey.timetable?.validate()
-        }
-        return value
+        return try JSONDecoder().decode(Self.self, from: data)
     }
     public func encode() throws -> Data {
         let encoder = JSONEncoder()

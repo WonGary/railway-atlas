@@ -20,7 +20,8 @@ public struct DatedTrainQuery: Sendable {
     }
     public func originDays(for stops: [RailTimetable.Stop]) -> [String] {
         if station.isEmpty { return [day] }
-        return Set(stops.filter { $0.station == station }.compactMap(\.departure).compactMap {
+        let key = RailStationCall.key(station)
+        return Set(stops.filter { $0.stationKey == key }.compactMap(\.departure).compactMap {
             (0...14*1440).contains($0) ? RailCivilDate.addingDays(-($0/1440), to: day) : nil
         }).sorted()
     }
@@ -58,6 +59,103 @@ public struct DatedTrainResults: Sendable {
 
 public enum DatedTrainLookup {
     typealias Row = PublicPassengerCalendar.Query
+
+    /// Public GTFS archive: join the service calendar before accepting a date.
+    /// A revision timestamp or the existence of the train number is never enough.
+    public static func publishedCalendar(_ q:DatedTrainQuery, resources:URL) throws -> [DatedTrainHit] {
+        try archiveTables(q,resources:resources,references:false)
+    }
+    private static func archiveTables(_ q:DatedTrainQuery,resources:URL,references:Bool) throws -> [DatedTrainHit] {
+        let file=resources.appendingPathComponent("train-history.sqlite")
+        guard FileManager.default.fileExists(atPath:file.path) else{return []}
+        var ptr:OpaquePointer?
+        guard sqlite3_open_v2(file.path,&ptr,SQLITE_OPEN_READONLY|SQLITE_OPEN_NOMUTEX,nil)==SQLITE_OK,let db=ptr else {
+            sqlite3_close(ptr);throw DataError.invalid("公开时刻档案无法打开。")
+        }
+        defer{sqlite3_close(db)}
+        guard try Row.rows(db,"PRAGMA application_id",[])==[["1380010056"]],
+              try Row.rows(db,"PRAGMA user_version",[])==[["1"]] else {throw DataError.invalid("公开时刻档案的文件格式不符。")}
+        let start=q.station.isEmpty ? q.day : (RailCivilDate.addingDays(-14,to:q.day) ?? q.day)
+        let marks=q.codes.map{_ in "?"}.joined(separator:",")
+        let calendarSQL="""
+            SELECT s.id,s.code,e.id,e.day,e.url,d.day,e.mode,e.provider,e.rights FROM service s
+            JOIN edition e ON e.id=s.edition_id JOIN service_day d ON d.edition_id=s.edition_id AND d.calendar_id=s.calendar_id
+            WHERE s.code IN (\(marks)) AND e.mode IN ('upstream-feed','dated-workbook') AND d.day BETWEEN ? AND ?
+            ORDER BY e.day DESC,e.id,s.id,d.day
+            """
+        let referenceSQL="""
+            SELECT s.id,s.code,e.id,e.day,e.url,COALESCE(s.table_as_of,e.day),e.mode,e.provider,e.rights
+            FROM service s JOIN edition e ON e.id=s.edition_id WHERE s.code IN (\(marks)) AND s.calendar_id IS NULL
+            AND e.mode IN ('dated-workbook','revision-sample') AND COALESCE(s.table_as_of,e.day) BETWEEN ? AND ?
+            ORDER BY e.day DESC,e.id,s.id
+            """
+        let entries=try Row.rows(db,references ? referenceSQL:calendarSQL,q.codes+[start,q.day])
+        var answers=[DatedTrainHit](),cache=[String:[RailTimetable.Stop]]()
+        for row in entries {
+            let stops:[RailTimetable.Stop]
+            if let hit=cache[row[0]]{stops=hit}else{
+                let calls=try Row.rows(db,"SELECT station,arrival_min,departure_min FROM stop WHERE service_id=? ORDER BY seq",[row[0]])
+                guard (2...250).contains(calls.count) else{continue}
+                stops=calls.enumerated().map { i,s in .init(s[0],arrival:i==0 ? nil:Int(s[1]),departure:i==calls.count-1 ? nil:Int(s[2])) }
+                cache[row[0]]=stops
+            }
+            guard q.originDays(for:stops).contains(row[5]),
+                  !answers.contains(where:{$0.table.source.url==row[4] && $0.table.train==row[1] && $0.table.serviceDate==row[5] && $0.table.stops==stops}) else{continue}
+            let scope:String
+            if row[6]=="dated-workbook" {
+                scope=references ? "原表的运行日期为 ALL，未列起讫日期；只按采集日对照。" : "原表在运行日期列逐日列出了这个始发日。"
+            } else {
+                scope=references ? "按原表注明日期或文献修订日对照。" : "开行日已按 GTFS 日历和例外日期核对。"
+            }
+            let src=RailEvidence(title:"\(row[7]) · \(row[3]) \(references ? "时刻参考":"排图")",url:row[4],retrievedOn:row[3],
+                note:"\(row[7])（\(row[8])）。\(scope)未确认实际开行或当日股道。")
+            let t=RailTimetable(id:"archive:\(row[2]):\(row[0]):\(row[5])",train:row[1],serviceDate:row[5],source:src,stops:stops)
+            if (try? t.validate()) != nil {answers.append(.init(t,references ? .reference:.calendar))}
+        }
+        return answers
+    }
+
+    /// A recorded timetable is a source to read, never a calendar, ticket or physical route.
+    public static func publishedReferences(_ q: DatedTrainQuery, resources: URL) throws -> [DatedTrainHit] {
+        if FileManager.default.fileExists(atPath:resources.appendingPathComponent("train-history.sqlite").path) {
+            return try archiveTables(q,resources:resources,references:true)
+        }
+        struct Entry: Decodable {
+            struct Call: Decodable {
+                let stop: RailTimetable.Stop
+                init(from decoder: Decoder) throws {
+                    var c = try decoder.unkeyedContainer()
+                    stop = .init(try c.decode(String.self), arrival: try c.decodeIfPresent(Int.self),
+                                 departure: try c.decodeIfPresent(Int.self))
+                    guard c.isAtEnd else { throw DataError.invalid("文献站次字段错误") }
+                }
+            }
+            let source, code, day: String
+            let tableAsOf: String?
+            let stops: [Call]
+        }
+        let url = resources.appendingPathComponent("reference-calls.json")
+        guard FileManager.default.fileExists(atPath:url.path) else {return []}
+        guard let size = try url.resourceValues(forKeys:[.fileSizeKey]).fileSize, size <= 2_000_000
+        else {throw DataError.invalid("文献样本过大")}
+        let rows = try JSONDecoder().decode([Entry].self, from:Data(contentsOf:url))
+        let codes = Set(q.codes)
+        return rows.compactMap { r in
+            guard codes.contains(r.code), r.source.range(of:#"^zhwiki-[0-9]{1,12}$"#,options:.regularExpression) != nil,
+                  RailCivilDate.valid(r.day), (2...250).contains(r.stops.count) else {return nil}
+            let date = r.tableAsOf ?? r.day, stops = r.stops.map(\.stop)
+            // No longitudinal extrapolation: an article revision is not a service interval.
+            guard q.originDays(for:stops).contains(date) else {return nil}
+            let id = r.source.dropFirst(7)
+            let evidence=RailEvidence(title:"文献时刻样本 · \(date)",url:"https://zh.wikipedia.org/w/index.php?oldid=\(id)",
+                retrievedOn:r.day,note:"中文维基百科贡献者（CC BY-SA 4.0），固定修订 \(id)，修订日 \(r.day)。"
+                + (r.tableAsOf == nil ? "原表未列生效日，按文献修订日索引。" : "按表中注明的数据日期索引。")
+                + "只供比对，不确认当日开行、乘坐或实际经由。")
+            let t=RailTimetable(id:"public-history:\(r.source):\(r.code)",train:r.code,serviceDate:date,source:evidence,stops:stops)
+            guard (try? t.validate()) != nil else {return nil}
+            return .init(t,.reference)
+        }
+    }
 
     private static func stops(_ json: String) throws -> [RailTimetable.Stop] {
         let calls = try JSONDecoder().decode([PublicPassengerCalendar.Call].self, from: Data(json.utf8))
@@ -175,8 +273,8 @@ public enum DatedTrainLookup {
         let dated = out.hits.filter { $0.kind == .calendar }
         let references = out.hits.filter { $0.kind == .reference }
         for h in references where !dated.isEmpty && !dated.contains(where: {
-            $0.table.stops.first?.station == h.table.stops.first?.station &&
-            $0.table.stops.last?.station == h.table.stops.last?.station
+            $0.table.stops.first?.stationKey == h.table.stops.first?.stationKey &&
+            $0.table.stops.last?.stationKey == h.table.stops.last?.stationKey
         }) {
             let first=h.table.stops.first?.station ?? "—", last=h.table.stops.last?.station ?? "—"
             out.notes.append("\(h.table.source.title) 收录的 \(h.table.train) 为\(first)至\(last)，起终点与当日排图不同。这份时刻仅供该版对照。")

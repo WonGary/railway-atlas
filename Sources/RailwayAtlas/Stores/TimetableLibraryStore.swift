@@ -33,8 +33,10 @@ final class TimetableLibraryStore: ObservableObject {
     private let directory: URL
     private var readOnly = false
     let archived: LuluEditionIndex
+    let crtransfer: CRTransferLibrary
     init(directory: URL) {
         self.directory = directory
+        crtransfer = CRTransferLibrary(folder: directory.appendingPathComponent("CRTransfer"))
         archived = LuluEditionIndex(folder: directory.appendingPathComponent("LuluEditions"))
         let file = directory.appendingPathComponent("library.json")
         do {
@@ -103,7 +105,9 @@ final class TimetableLibraryStore: ObservableObject {
                 }
                 return try Data(contentsOf: url)
             }.value
-            if let next = try? LuluTimetableSnapshot.read(data) { try saveLulu(next) }
+            guard !readOnly else { throw DataError.invalid("原库只读，请先检查损坏文件") }
+            if let e = try await crtransfer.install(data) { message = "已保存 CRTransfer \(e.day) 版。可在「按日期查车次」中离线核对。" }
+            else if let next = try? LuluTimetableSnapshot.read(data) { try saveLulu(next) }
             else { try save(TimetableLibraryArchive.decode(data)) }
         } catch { message = "未导入，原库保留：\(error.localizedDescription)" }
     }
@@ -116,7 +120,8 @@ final class TimetableLibraryStore: ObservableObject {
         }
         busy = true; defer { busy = false }
         do {
-            let next = try await Task.detached {
+            guard !readOnly else { throw DataError.invalid("原库只读，请先检查损坏文件") }
+            let data = try await Task.detached {
                 let config = URLSessionConfiguration.ephemeral
                 config.timeoutIntervalForRequest = 25; config.timeoutIntervalForResource = 120
                 let session = URLSession(configuration: config)
@@ -132,10 +137,12 @@ final class TimetableLibraryStore: ObservableObject {
                     data.append(byte)
                     guard data.count <= TimetableLibraryArchive.limit else { throw DataError.invalid("下载超限") }
                 }
-                return try TimetableLibraryArchive.decode(data)
+                return data
             }.value
-            try save(next)
-            try JSONEncoder().encode(updateURL).write(to: directory.appendingPathComponent("source.json"), options: .atomic)
+            if let e = try await crtransfer.install(data, from: url) {
+                message = "已保存 CRTransfer \(e.day) 版。可在「按日期查车次」中离线核对。"
+            } else { try save(TimetableLibraryArchive.decode(data)) }
+            try JSONEncoder().encode(url.absoluteString).write(to: directory.appendingPathComponent("source.json"), options: .atomic)
         } catch { message = "同步失败，原库保留：\(error.localizedDescription)" }
     }
     private func save(_ next: TimetableLibraryArchive) throws {

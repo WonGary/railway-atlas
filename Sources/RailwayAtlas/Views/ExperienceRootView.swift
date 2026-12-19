@@ -150,8 +150,9 @@ struct ExperienceSourceView: View {
             if let url = URL(string: source.url), ["https", "http"].contains(url.scheme) {
                 Link(destination: url) { Label(source.title, systemImage: "arrow.up.right.square") }
                     .font(.caption)
-            }
-            Text("查阅于 \(source.retrievedOn)").font(.caption2).foregroundStyle(.secondary)
+            } else { Text(source.title).font(.caption) }
+            if source.url.isEmpty { Text("原记录未提供网址").font(.caption2).foregroundStyle(.secondary) }
+            Text(source.retrievedOn.isEmpty ? "原记录未提供查阅日期" : "查阅于 \(source.retrievedOn)").font(.caption2).foregroundStyle(.secondary)
             if !source.note.isEmpty { Text(source.note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
         }
     }

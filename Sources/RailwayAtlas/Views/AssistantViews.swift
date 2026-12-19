@@ -26,6 +26,7 @@ struct AtlasSettingsView: View {
             HStack {
                 Text("设置").atlasFont(.title2.bold())
                 Spacer()
+                AtlasGuideButton()
                 Button("完成") { dismiss() }
             }
             Picker("设置分类", selection: $page) {
@@ -107,12 +108,11 @@ struct AtlasSettingsView: View {
                         ForEach(MapMode.allCases) { Text($0.title).tag($0) }
                     }
                     TextField("铁路矢量源 URL 模板", text: $map.sourceDraft)
+                    Button("填入 OpenRailwayMap 官方地址") { map.sourceDraft = RailwayTileRepository.defaultSource }
                     HStack {
                         Button("应用数据源") { map.applySource() }
                         HelpBubble(text: "更换地址后仍按现有规则尝试备用源。API key 不写入配置文件，只存本机钥匙串。铁路缓存上限 8 GB，Apple 底图和卫星影像不写入铁路缓存。")
                     }
-                    Divider()
-                    DisclosureGroup("地图来源与版权") { mapCredits.padding(.top, 6) }
                   }
                 }.textFieldStyle(.roundedBorder).atlasPadding(4)
             }
@@ -133,28 +133,28 @@ struct AtlasSettingsView: View {
         .onAppear { draft = assistant.settings; page = initialPage }
     }
 
-    private var mapCredits: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            if map.mapMode == .apple {
-                if let url = map.activeBasemapAttributionURL {
-                    Link("当前底图 · \(map.activeBasemapAttributionTitle)", destination: url)
-                } else { Text("当前底图 · \(map.activeBasemapAttributionTitle)") }
-            }
-            Text("[© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) · [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)")
-            Text("铁路瓦片与底图 · [OpenRailwayMap](https://openrailwaymap.app/) · [VersaTiles](https://versatiles.org/) · [OpenFreeMap](https://openfreemap.org/) · [© OpenMapTiles](https://openmaptiles.org/) · [Apple 地图](https://www.apple.com/maps/) · [高德地图](https://lbs.amap.com/)")
-            Text("新加坡车站出口 · [Land Transport Authority](https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view) · [Singapore Open Data Licence](https://data.gov.sg/open-data-licence)")
-            Text("车次与径路 · [中国铁路地图](https://cnrail.geogv.com/) · [Jeremy Gao](https://github.com/wensimehrp/chinese-railway-gtfs)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。本机时刻库 · [路路通](http://www.lltskb.com/)")
-            Text("沿线地理 · [Natural Earth](https://www.naturalearthdata.com/) · 天地图 / 干旱区生态与资源科学数据中心")
-            Text("票面排字与 CRTicket Digits · 感谢 [Xulostinty / make_ticket](https://github.com/Xulostinty/make_ticket)。车次数字参考 Liberation Serif。")
-            Text("城轨配色 · [RMG Palette](https://github.com/railmapgen/rmg-palette)（[GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html)）· [Wikidata](https://www.wikidata.org/) · [Wikipedia](https://www.wikipedia.org/)")
-        }
-        .atlasFont(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-        .accessibilityIdentifier("settings-map-credits")
-    }
 
     private var assistantSettings: some View {
         VStack(alignment: .leading, spacing: 16 * uiScale) {
             Text("地图问答").atlasFont(.headline)
+            GroupBox("请求与响应 · 所有服务") {
+                VStack(alignment:.leading,spacing:10) {
+                    Toggle("流式输出",isOn:$draft.streaming)
+                    Text("逐段显示回答。中转服务不支持 SSE 时可关闭。").font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Text("等待响应（秒）")
+                        Spacer()
+                        TextField("600",value:$draft.idleSeconds,format:.number.grouping(.never)).frame(width:90)
+                    }
+                    HStack {
+                        Text("整体请求（秒）")
+                        Spacer()
+                        TextField("1800",value:$draft.totalSeconds,format:.number.grouping(.never)).frame(width:90)
+                    }
+                    Text("等待时间从最近一次收到数据起算。总时间包含联网搜索和工具续接。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }.padding(6)
+            }
             Picker("当前服务", selection: $draft.provider) {
                 ForEach(AssistantProvider.allCases) { Text($0.title).tag($0) }
             }.pickerStyle(.menu)
@@ -175,6 +175,7 @@ struct AtlasSettingsView: View {
                     }
                     TextField("GPT API 地址", text: $draft.endpoint)
                         .onChange(of: draft.endpoint) { _, _ in key = "" }
+                    Button("填入 OpenAI 官方地址") { draft.endpoint = "https://api.openai.com/v1" + draft.apiProtocol.suffix }
                     TextField("当前 GPT 模型 ID", text: $draft.model)
                     SecureField("GPT API Key（留空保留）", text: $key)
                         .accessibilityIdentifier("gpt-api-key")
@@ -187,6 +188,7 @@ struct AtlasSettingsView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     TextField("Claude API 地址", text: $draft.claude.endpoint)
                         .onChange(of: draft.claude.endpoint) { _, _ in claudeKey = "" }
+                    Button("填入 Anthropic 官方地址") { draft.claude.endpoint = "https://api.anthropic.com/v1/messages" }
                     if let address = draft.messagesEndpointForGPTGateway {
                         Button("套用 GPT 网关的 Messages 地址") { draft.claude.endpoint = address.absoluteString }
                             .help("仅填写同一网关的 /messages 地址，请确认服务商支持；Claude Key 仍需单独填写。")
@@ -217,6 +219,16 @@ struct AtlasSettingsView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         TextField("API 地址", text: $draft.compatibleProfile.endpoint)
                             .onChange(of: draft.compatibleProfile.endpoint) { _, _ in compatibleKeys[draft.provider] = nil }
+                        if draft.provider == .custom {
+                            Menu("填入兼容地址") {
+                                Button("OpenAI") { draft.compatibleProfile.endpoint = "https://api.openai.com/v1/chat/completions" }
+                                ForEach([AssistantProvider.deepseek, .doubao]) { provider in
+                                    Button(provider.title) { draft.compatibleProfile.endpoint = provider.compatibleDefault?.endpoint ?? "" }
+                                }
+                            }
+                        } else if let profile = draft.provider.compatibleDefault {
+                            Button("填入官方地址") { draft.compatibleProfile.endpoint = profile.endpoint }
+                        }
                         TextField("模型 ID", text: $draft.compatibleProfile.model)
                         SecureField("API Key（留空保留）", text: Binding(
                             get: { compatibleKeys[draft.provider] ?? "" },
@@ -354,12 +366,16 @@ struct StationProportionPreview: View {
     }
 }
 
-private struct AssistantControlsHeight: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+private struct ReplyScrollMetrics: Equatable {
+    var top: CGFloat = 0
+    var height: CGFloat = 0
 }
 
 struct AtlasAssistantView: View {
+    @State private var followsReply = true
+    @State private var followRevision = 0
+    @State private var previousReplyMetrics = ReplyScrollMetrics()
+    @Namespace private var replyEnd
     var embedded = false
     private var uiScale: Double { map.uiScale }
     @EnvironmentObject private var map: RailwayMapStore
@@ -372,9 +388,13 @@ struct AtlasAssistantView: View {
     @State private var previewExpanded = false
     @State private var historyPresented = false
     @State private var settingsPresented = false
-    @State private var controlsHeight: CGFloat = 200
+    #if os(macOS)
+    @State private var readingOnly = false
+    @State private var mapOptions = false
+    #endif
     #if os(iOS)
     @State private var optionsPresented = false
+    @State private var focusedReply: AssistantTurn?
     @FocusState private var writing: Bool
     #endif
     var body: some View {
@@ -382,13 +402,22 @@ struct AtlasAssistantView: View {
             if embedded {
                 content
             } else {
+                #if os(macOS)
+                content.frame(minWidth: 400, maxWidth: .infinity, minHeight: 320, maxHeight: .infinity)
+                #else
                 content.modifier(AtlasSheetLayout(scale: map.uiScale, width: 650, height: assistant.height))
+                #endif
             }
         }
         .onAppear { if assistant.context.isEmpty { assistant.prepare(map: map) } }
         .onDisappear { assistant.flushPendingDraft() }
         .sheet(isPresented: $historyPresented) { AssistantHistoryView() }
         .sheet(isPresented: $settingsPresented) { AtlasSettingsView(initialPage: .gpt) }
+        #if os(iOS)
+        .fullScreenCover(item: $focusedReply) { turn in
+            AssistantReadingRoom(turn: turn)
+        }
+        #endif
         #if os(macOS)
         .onChange(of: assistant.settings.presentation) { _, position in
             if !embedded && position != .window {
@@ -397,6 +426,9 @@ struct AtlasAssistantView: View {
                 dismissWindow(id: "railway-assistant")
             }
         }
+        #endif
+        #if os(iOS)
+        .accessibilityElement(children: .contain)
         #endif
         .accessibilityIdentifier("gpt-map-inspector")
     }
@@ -421,6 +453,7 @@ struct AtlasAssistantView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityIdentifier("gpt-transcript")
+            generationStatus
             if let message = assistant.error ?? assistant.persistenceError {
                 HStack {
                     ScrollView { Text(message).font(.caption).foregroundStyle(.orange).textSelection(.enabled) }
@@ -457,85 +490,101 @@ struct AtlasAssistantView: View {
             }.presentationDetents([.medium, .large])
         }
         #else
-        GeometryReader { geometry in
-          VStack(alignment: .leading, spacing: (embedded ? 8 : 12) * uiScale) {
-            ScrollView {
-                controls
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .background(GeometryReader { proxy in
-                        Color.clear.preference(key: AssistantControlsHeight.self, value: proxy.size.height)
-                    })
-            }
-            .frame(height: min(controlsHeight, max(60, geometry.size.height * (embedded ? 0.28 : 0.35))))
-            .onPreferenceChange(AssistantControlsHeight.self) {
-                if $0 > 0 && controlsHeight != $0 { controlsHeight = $0 }
-            }
-            conversation
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if let error = assistant.error {
-                ScrollView { Text(error).atlasFont(.caption).foregroundStyle(.orange).textSelection(.enabled) }
-                    .frame(maxHeight: 92 * uiScale)
-            }
-            if let error = assistant.persistenceError {
-                VStack(alignment: .leading, spacing: 2) {
-                    ScrollView { Text(error).atlasFont(.caption2).foregroundStyle(.orange).textSelection(.enabled) }
-                        .frame(maxHeight: 36 * uiScale)
-                    Button("重试保存") { assistant.persistCurrent() }.atlasFont(.caption)
-                }
-            }
-            VStack(alignment: .leading, spacing: 6 * uiScale) {
-                HStack {
-                    Text("附带地图信息").atlasFont(.caption).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                    if assistant.contextMode != .none {
-                        Text("\(assistant.sendingContext.count) 字符").atlasFont(.caption2).foregroundStyle(.secondary)
+        VStack(spacing: 8) {
+            HStack(spacing: embedded ? 4 : 8) {
+                if !readingOnly {
+                    modelMenu.frame(minWidth: 0, maxWidth: embedded ? .infinity : 260).clipped()
+                    Button { mapOptions.toggle() } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName:assistant.settings.webToolsEnabled ? "globe" : "map")
+                            if !embedded {
+                                Text(assistant.contextMode == .none ? "不附地图" : assistant.contextTitle+" · "+assistant.contextMode.title)
+                                    .lineLimit(1).truncationMode(.middle)
+                            }
+                        }
                     }
-                }
-                contextModePicker
-                if assistant.contextMode == .none {
-                    Text("不附地图材料，仍保留聊天正文").atlasFont(.caption2).foregroundStyle(.secondary)
-                }
-                // Keep the active field editor alive while a reply is pending.
-                // Disabling it during a SwiftUI update aborts Chinese IME editing
-                // and can re-enter AttributeGraph layout on macOS 26.
-                TextField("输入问题", text: $assistant.question, axis: .vertical)
-                    .atlasFont(.body)
-                    .lineLimit(embedded ? 4 : 6, reservesSpace: true)
-                    .textFieldStyle(.plain)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(8 * uiScale)
-                    .frame(minHeight: (embedded ? 76 : 108) * uiScale, alignment: .topLeading)
-                    .atlasPanelDecoration(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8 * uiScale),
-                                          border: .secondary.opacity(0.3))
-                    .accessibilityIdentifier("gpt-question")
-                    .help("回答期间可以继续编辑下一条草稿；完成后再发送。")
-                HStack(spacing: 6 * uiScale) {
+                    .accessibilityIdentifier("assistant-map-options")
+                    .accessibilityLabel("地图材料与联网选项")
+                    .help("询问范围、附带材料和联网选项")
+                    .popover(isPresented:$mapOptions,arrowEdge:.bottom) {
+                        VStack(alignment:.leading,spacing:12) {
+                            HStack {
+                                Text("地图材料与联网").font(.headline)
+                                Spacer()
+                                Button("完成"){mapOptions=false}
+                            }
+                            contextModePicker
+                            ScrollView {
+                                VStack(alignment:.leading,spacing:10){mapAndNetworkOptions}
+                                    .frame(maxWidth:.infinity,alignment:.leading)
+                            }.frame(height:previewExpanded ? 360 : 230)
+                        }.padding(16).frame(width:360)
+                    }
+                    Spacer(minLength:0)
                     conversationMenu
-                    Spacer(minLength: 0)
-                    if assistant.busy {
-                        ProgressView().atlasControlSize(.small)
-                        Button("停止") { assistant.cancel() }
-                            .accessibilityIdentifier("gpt-stop")
-                    } else {
-                        Button("发送") { assistant.send() }.buttonStyle(.borderedProminent)
-                            .disabled(!assistant.canSend)
-                            .accessibilityIdentifier("gpt-send")
+                    if !embedded {
+                        Button {settingsPresented=true} label:{Image(systemName:"gearshape")}
+                            .help("问答设置").accessibilityLabel("问答设置")
+                        AssistantPlacementMenu()
                     }
+                } else {
+                    Text(assistant.current.title).font(.headline).lineLimit(1)
+                    Spacer()
                 }
-            }.fixedSize(horizontal: false, vertical: true).layoutPriority(2)
-            #if os(macOS)
-            if !embedded {
+                Button {readingOnly.toggle()} label:{
+                    Image(systemName:readingOnly ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right")
+                }.help(readingOnly ? "返回输入":"专注阅读")
+                 .accessibilityLabel(readingOnly ? "返回输入":"专注阅读")
+                 .accessibilityIdentifier("assistant-reading-mode")
+                 .keyboardShortcut("r",modifiers:[.command,.shift])
+            }.controlSize(embedded ? .small:.regular).fixedSize(horizontal:false,vertical:true)
+            Divider()
+            conversation.frame(maxWidth:.infinity,maxHeight:.infinity)
+            generationStatus
+            if let error=assistant.error ?? assistant.persistenceError {
                 HStack {
-                    Text("面板高度").atlasFont(.caption2)
-                    Slider(value: $assistant.height, in: 480...820, step: 20)
+                    ScrollView {Text(error).font(.caption).foregroundStyle(.orange).textSelection(.enabled)}
+                        .frame(maxHeight:48)
+                    if assistant.persistenceError != nil {Button("重试保存"){assistant.persistCurrent()}}
                 }
             }
-            #endif
-          }
+            if !readingOnly {
+                HStack(alignment:.bottom,spacing:8) {
+                    TextField("输入问题",text:$assistant.question,axis:.vertical)
+                        .atlasFont(.body).lineLimit(1...5).textFieldStyle(.plain)
+                        .padding(10).frame(maxWidth:.infinity,minHeight:38,alignment:.leading)
+                        .atlasPanelDecoration(.quaternary.opacity(0.25),in:RoundedRectangle(cornerRadius:11),
+                                              border:.secondary.opacity(0.24))
+                        .accessibilityIdentifier("gpt-question")
+                        .help("可输入多行，按 ⌘ 回车发送")
+                    if assistant.busy {
+                        Button("停止"){assistant.cancel()}.accessibilityIdentifier("gpt-stop")
+                    } else {
+                        Button("发送"){assistant.send()}.buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.return,modifiers:.command)
+                            .disabled(!assistant.canSend).accessibilityIdentifier("gpt-send")
+                    }
+                }.fixedSize(horizontal:false,vertical:true).layoutPriority(2)
+            } else if assistant.busy {
+                Button("停止生成"){assistant.cancel()}.accessibilityIdentifier("gpt-stop")
+            }
         }
-        .atlasPadding(embedded ? 14 : 20)
+        .padding(.horizontal,embedded ? 10:16).padding(.vertical,10)
+        .tint(.railwayAccent)
         #endif
+    }
+
+    @ViewBuilder private var generationStatus: some View {
+        if assistant.busy {
+            TimelineView(.periodic(from:assistant.generationStarted,by:1)) { tick in
+                let seconds=max(0,Int(tick.date.timeIntervalSince(assistant.generationStarted)))
+                let phase = !assistant.receivedHeaders ? "正在等待首个响应" : assistant.partialAnswer.isEmpty ? "服务已响应，正在处理" : "正在生成"
+                Label("\(phase) · \(seconds) 秒",systemImage:"waveform")
+                    .font(.caption.monospacedDigit()).foregroundStyle(Color.railwayAccent)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                    .accessibilityIdentifier("assistant-generation-status")
+            }
+        }
     }
 
     private var contextModePicker: some View {
@@ -552,6 +601,15 @@ struct AtlasAssistantView: View {
         Menu {
             #if os(iOS)
             Button("问答设置", systemImage: "gearshape") { settingsPresented = true }
+            if let last = assistant.turns.last(where: { $0.role == "assistant" && !$0.text.isEmpty }) {
+                Button("全屏读最近回答", systemImage: "arrow.up.left.and.arrow.down.right") { writing = false; focusedReply = last }
+            }
+            #endif
+            #if os(macOS)
+            if embedded {
+                Button("问答设置", systemImage:"gearshape"){settingsPresented=true}
+                AssistantPlacementMenu()
+            }
             #endif
             Button("对话历史", systemImage: "clock.arrow.circlepath") {
                 assistant.flushPendingDraft()
@@ -567,33 +625,6 @@ struct AtlasAssistantView: View {
                 .frame(width: 44, height: 44)
                 #endif
         }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("会话操作").accessibilityIdentifier("gpt-conversation-menu")
-    }
-
-    private var controls: some View {
-        VStack(alignment: .leading, spacing: 12 * uiScale) {
-            HStack {
-                Label("地图问答", systemImage: "sparkles")
-                    .atlasFont(embedded ? .headline : .title2.bold()).lineLimit(1)
-                Spacer(minLength: 0)
-                Button { settingsPresented = true } label: {
-                    Image(systemName: "gearshape")
-                }.help("问答设置").accessibilityLabel("问答设置")
-                #if os(macOS)
-                AssistantPlacementMenu()
-                #endif
-                if !embedded { Button("关闭") { dismiss() } }
-            }
-            Text(assistant.current.title).atlasFont(.caption).foregroundStyle(.secondary).lineLimit(1)
-                .help("对话自动保存在本机；新引用不会替换之前提问的材料")
-            HStack(spacing: 8 * uiScale) {
-                Label("模型", systemImage: "cpu")
-                    .atlasFont(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                modelMenu
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            mapAndNetworkOptions
-        }
     }
 
     private var modelMenu: some View {
@@ -667,63 +698,133 @@ struct AtlasAssistantView: View {
     }
 
     private var conversation: some View {
-        ScrollViewReader { proxy in
+        GeometryReader { viewport in
+          ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 18 * uiScale) {
-                        if assistant.turns.isEmpty {
-                            Text("例如：这条线路连接哪些地区？所选区段的速度与运营方是什么？")
-                                .foregroundStyle(.secondary).atlasPadding(.vertical, 20)
-                        }
-                        ForEach(assistant.turns) { turn in
-                            VStack(alignment: .leading, spacing: 6 * uiScale) {
-                                Text(turn.role == "user" ? "你" : (turn.model ?? "GPT"))
-                                    .atlasFont(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                                if let reference = turn.reference {
-                                    Text("\(turn.contextMode == .summary ? "精简引用" : "引用") · \(reference.title)")
-                                        .atlasFont(.caption).foregroundStyle(.secondary).lineLimit(2)
-                                        .help("快照 \(reference.id.uuidString)\n\(reference.featureIDs.joined(separator: "\n"))")
-                                }
-                                if turn.role == "assistant" {
-                                    AssistantMarkdownView(turn.text)
-                                    if turn.searchRequested || turn.searched {
-                                        Label(turn.searched ? "本次已联网搜索" : "本次未执行联网搜索",
-                                              systemImage: turn.searched ? "globe" : "text.bubble")
-                                            .atlasFont(.caption).foregroundStyle(.secondary)
-                                    }
-                                    if turn.fetchRequested || turn.fetched {
-                                        Label(turn.fetched ? "本次已读取网页" : "本次未执行网页读取",
-                                              systemImage: turn.fetched ? "doc.text.magnifyingglass" : "doc")
-                                            .atlasFont(.caption).foregroundStyle(.secondary)
-                                    }
-                                    ForEach(turn.toolWarnings, id: \.self) { warning in
-                                        Text(warning).atlasFont(.caption).foregroundStyle(.orange).textSelection(.enabled)
-                                    }
-                                    if !turn.citations.isEmpty {
-                                        Text("来源").atlasFont(.caption.weight(.semibold))
-                                        ForEach(turn.citations, id: \.url) { citation in
-                                            Link(destination: citation.url) {
-                                                Text(citation.title + " · " + (citation.url.host ?? ""))
-                                                    .atlasFont(.caption).lineLimit(2)
-                                            }
-                                        }
-                                    }
-                                    AssistantCopyMenu(turn: turn)
-                                } else {
-                                    AssistantMarkdownView(turn.text, plain: true)
-                                    if turn.state != .complete {
-                                        Text(turn.state == .pending ? "等待回答…" : turn.state == .failed ? "请求失败 · 问题已保留" : "请求已中止 · 问题已保留")
-                                            .atlasFont(.caption2).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }.atlasPadding(12).atlasPanelDecoration(.quaternary.opacity(turn.role == "user" ? 0.7 : 0.25),
-                                                       in: RoundedRectangle(cornerRadius: 12 * uiScale))
-                                .id(turn.id)
+                    messageList
+                    .onGeometryChange(for: ReplyScrollMetrics.self) { view in
+                        let rect = view.frame(in: .scrollView)
+                        return ReplyScrollMetrics(top:rect.minY,height:rect.height)
+                    } action: { new in
+                        let old = previousReplyMetrics
+                        previousReplyMetrics = new
+                        let gap = new.top + new.height - viewport.size.height
+                        if abs(new.height - old.height) < 0.5 {
+                            if new.top > old.top + 0.5 && gap > 5 { followsReply = false }
+                            if new.top < old.top && gap <= 5 { followsReply = true }
+                        } else if followsReply && assistant.busy && gap > 1 {
+                            followRevision &+= 1
                         }
                     }
-                }.onChange(of: assistant.turns.count) { _, _ in
-                    if let last = assistant.turns.last { proxy.scrollTo(last.id, anchor: last.role == "assistant" ? .top : .bottom) }
                 }
+                .onChange(of: assistant.busy) { _, busy in
+                    if busy { followsReply = true; followRevision &+= 1 }
+                }
+                .onChange(of: assistant.partialAnswer) { _, text in
+                    if followsReply && !text.isEmpty { followRevision &+= 1 }
+                }
+                .onChange(of: assistant.turns.last?.id) { _, _ in
+                    if assistant.turns.last?.role == "user" { followsReply = true }
+                    if followsReply { followRevision &+= 1 }
+                }
+                .task(id: followRevision) {
+                    guard followRevision != 0 else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled, followsReply else { return }
+                    let metrics = previousReplyMetrics
+                    guard metrics.top + metrics.height > viewport.size.height + 1 else { return }
+                    proxy.scrollTo(replyEnd, anchor: .bottom)
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if !followsReply {
+                        Button { followsReply = true; followRevision &+= 1 } label: {
+                            Label("回到最新", systemImage: "arrow.down")
+                        }.buttonStyle(.borderedProminent).padding(8)
+                    }
+                }
+          }
         }
+    }
+
+    private var messageList: some View {
+    LazyVStack(alignment: .leading, spacing: 18 * uiScale) {
+        if assistant.turns.isEmpty {
+            Text("例如：这条线路连接哪些地区？所选区段的速度与运营方是什么？")
+                .foregroundStyle(.secondary).atlasPadding(.vertical, 20)
+        }
+        ForEach(assistant.turns) { turn in
+            VStack(alignment: .leading, spacing: 6 * uiScale) {
+                #if os(iOS)
+                if turn.role == "assistant" {
+                    HStack {
+                        Text(turn.model ?? "GPT").atlasFont(.caption.weight(.semibold))
+                        Spacer()
+                        Button { writing = false; focusedReply = turn } label: {
+                            Label("全屏阅读", systemImage: "arrow.up.left.and.arrow.down.right")
+                                .font(.caption).frame(minHeight: 44)
+                        }.accessibilityIdentifier("gpt-focus-reply")
+                    }
+                    .contentShape(Rectangle())
+                    .onLongPressGesture { writing = false; focusedReply = turn }
+                    .accessibilityHint("也可以长按回答标题，全屏阅读")
+                } else { Text("你").atlasFont(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+                #else
+                Text(turn.role == "user" ? "你" : (turn.model ?? "GPT"))
+                    .atlasFont(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                #endif
+                if let reference = turn.reference {
+                    Text("\(turn.contextMode == .summary ? "精简引用" : "引用") · \(reference.title)")
+                        .atlasFont(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        .help("快照 \(reference.id.uuidString)\n\(reference.featureIDs.joined(separator: "\n"))")
+                }
+                if turn.role == "assistant" {
+                    AssistantMarkdownView(turn.text)
+                    if turn.searchRequested || turn.searched {
+                        Label(turn.searched ? "本次已联网搜索" : "本次未执行联网搜索",
+                              systemImage: turn.searched ? "globe" : "text.bubble")
+                            .atlasFont(.caption).foregroundStyle(.secondary)
+                    }
+                    if turn.fetchRequested || turn.fetched {
+                        Label(turn.fetched ? "本次已读取网页" : "本次未执行网页读取",
+                              systemImage: turn.fetched ? "doc.text.magnifyingglass" : "doc")
+                            .atlasFont(.caption).foregroundStyle(.secondary)
+                    }
+                    ForEach(turn.toolWarnings, id: \.self) { warning in
+                        Text(warning).atlasFont(.caption).foregroundStyle(.orange).textSelection(.enabled)
+                    }
+                    if !turn.citations.isEmpty {
+                        Text("来源").atlasFont(.caption.weight(.semibold))
+                        ForEach(turn.citations, id: \.url) { citation in
+                            Link(destination: citation.url) {
+                                Text(citation.title + " · " + (citation.url.host ?? ""))
+                                    .atlasFont(.caption).lineLimit(2)
+                            }
+                        }
+                    }
+                    AssistantCopyMenu(turn: turn)
+                } else {
+                    AssistantMarkdownView(turn.text, plain: true)
+                    if turn.state == .failed || turn.state == .cancelled {
+                        HStack {
+                            Text(turn.state == .failed ? "未完成 · 已保留问题" : "已停止")
+                            if turn.id==assistant.turns.last?.id {
+                                Button("重新发送"){assistant.retryLast()}.disabled(assistant.busy)
+                                    .accessibilityIdentifier("assistant-retry")
+                            }
+                        }.font(.caption)
+                    }
+                    if turn.id==assistant.partialID,!assistant.partialAnswer.isEmpty {
+                        Text(verbatim:assistant.partialAnswer).textSelection(.enabled)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                            .accessibilityIdentifier("assistant-stream")
+                    }
+                }
+            }.atlasPadding(12).atlasPanelDecoration(.quaternary.opacity(turn.role == "user" ? 0.7 : 0.25),
+                                       in: RoundedRectangle(cornerRadius: 12 * uiScale))
+                .id(turn.id)
+        }
+        Color.clear.frame(height: 1).id(replyEnd)
+    }
     }
 
     private var scopePicker: some View {
@@ -763,6 +864,31 @@ struct AssistantPlacementMenu: View {
 }
 #endif
 
+#if os(iOS)
+private struct AssistantReadingRoom: View {
+    let turn: AssistantTurn
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    AssistantMarkdownView(turn.text)
+                    ForEach(turn.toolWarnings, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                    if !turn.citations.isEmpty {
+                        Text("来源").font(.headline)
+                        ForEach(turn.citations, id: \.url) { source in Link(source.title, destination: source.url) }
+                    }
+                }.padding().frame(maxWidth: .infinity, alignment: .leading)
+            }.navigationTitle("阅读回答").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() }.accessibilityIdentifier("gpt-close-focus") }
+                ToolbarItem(placement: .primaryAction) { AssistantCopyMenu(turn: turn) }
+            }
+        }.accessibilityIdentifier("gpt-focused-reader")
+    }
+}
+#endif
+
 @MainActor
 enum AssistantClipboard {
     static func copy(_ text: String) {
@@ -774,13 +900,20 @@ enum AssistantClipboard {
         #endif
     }
     static func copyFormatted(_ markdown: String) {
-        let value = AssistantRichText.render(markdown, scale: 1)
         #if os(macOS)
+        let value = AssistantRichText.render(markdown, scale: 1)
         writeFormatted(value, to: .general)
         #else
-        var item: [String: Any] = [UTType.utf8PlainText.identifier: value.string]
-        if let rtf = AssistantRichText.documentData(value, type: .rtf) { item[UTType.rtf.identifier] = rtf }
-        if let html = AssistantRichText.documentData(value, type: .html) { item[UTType.html.identifier] = html }
+        var item: [String: Any] = [UTType.utf8PlainText.identifier: AssistantMarkdown.plainText(markdown)]
+        if let html = AssistantReplyHTML.bundled?.fragment(markdown) {
+            let data = Data(("<meta charset=\"utf-8\">" + html).utf8)
+            item[UTType.html.identifier] = data
+            if let rich = try? NSAttributedString(data: data, options: [
+                .documentType: NSAttributedString.DocumentType.html, .characterEncoding: String.Encoding.utf8.rawValue
+            ], documentAttributes: nil), let rtf = AssistantRichText.documentData(rich, type: .rtf) {
+                item[UTType.rtf.identifier] = rtf
+            }
+        }
         UIPasteboard.general.setItems([item])
         #endif
     }

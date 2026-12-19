@@ -16,7 +16,7 @@ struct RailGameAssets {
             try String(contentsOf: webRoot.appendingPathComponent(path), encoding: .utf8)
         }
         scripts = [try read("station-directory/national.js"), "globalThis.railGameOutlinePack = " + (try read("games/outlines.json")) + ";",
-                   try read("rail-games.js")]
+                   try read("games/transfer-coverage.js"), try read("rail-games.js")]
     }
 
     static let bundled: Result<Self, Error> = Result {

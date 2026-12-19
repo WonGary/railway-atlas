@@ -140,6 +140,8 @@ enum RenderingChecks {
         try check(railway.strokes(zoom: 4).count == 1 && railway.strokes(zoom: 4)[0].width <= 1.2
                   && railway.strokes(zoom: 4)[0].color == railway.strokes[0].color,
                   "continent symbols simplify width without changing speed colour")
+        try check(railway.strokes(zoom:10).count == 1 && railway.strokes(zoom:12).count == 2,
+                  "rail pattern appears only after city overview")
         let metroConstructionTags = ["railway": "construction", "construction": "subway"]
         let metroConstruction = RailAppearance(category: .construction, colors: [],
                                                 isUrbanLifecycle: RailCategory.isUrbanLifecycle(metroConstructionTags))
@@ -147,15 +149,15 @@ enum RenderingChecks {
         try check(RailCategory.isUrbanLifecycle(metroConstructionTags)
                   && !RailCategory.isUrbanLifecycle(["railway": "construction", "construction": "rail"]),
                   "urban lifecycle tags are separated from ordinary railway construction")
-        try check(metroConstruction.strokes[0].color == RailColor("#B7BEC5")!
-                  && metroConstruction.strokes[1].color == RailColor("#F5F7F7")!
+        try check(metroConstruction.strokes.count == 1 && metroConstruction.strokes[0].color == RailColor("#899CA9")!
                   && !metroConstruction.strokes[0].dash.isEmpty
                   && metroConstruction.strokes[0].color != railwayConstruction.strokes[0].color,
-                  "planned urban rail uses grey-white dashes while railway construction stays yellow")
+                  "planned urban rail uses a slate dash while railway construction stays ochre")
         let recolouredUrbanConstruction = metroConstruction.replacingColors([RailColor("#E60039")!])
-        try check(recolouredUrbanConstruction.strokes[0].color == RailColor("#B7BEC5")!
-                  && recolouredUrbanConstruction.strokes[1].color == RailColor("#F5F7F7")!,
-                  "colour adjustment preserves grey-white urban construction styling")
+        let overviewConstruction = metroConstruction.strokes(zoom: 10)[0]
+        try check(recolouredUrbanConstruction.strokes[0].color == RailColor("#899CA9")!
+                  && overviewConstruction.dash == [5, 6] && overviewConstruction.width < metroConstruction.strokes[0].width,
+                  "overview thins planned urban rails and route colours do not erase their dash")
         try check(RailCacheStats.capacity == 8_589_934_592, "cache ceiling is eight GiB, not 32-bit overflow")
         try check(RailDisplayPolicy.minimumZoom(.urban) == 8 && RailDisplayPolicy.minimumZoom(.freight) == 8
                   && RailDisplayPolicy.minimumZoom(.speed350) == 0, "automatic LOD supports regional urban networks while retaining national main lines")

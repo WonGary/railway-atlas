@@ -52,12 +52,8 @@ extension ExperienceStore {
             throw DataError.invalid(journey.validationMessage ?? "请填写车次，才能确定乘车径路")
         }
         func matches(_ train: RailTimetable) -> Bool {
-            guard !LuluRouteDatabase.trainNames(train.train).isDisjoint(with: LuluRouteDatabase.trainNames(journey.train)),
-                  let a = train.stops.firstIndex(where: { $0.station == journey.from }),
-                  let b = train.stops.lastIndex(where: { $0.station == journey.to }), a < b,
-                  let departure = train.stops[a].departure,
-                  RailCivilDate.addingDays(departure / 1440, to: train.serviceDate) == journey.date else { return false }
-            return journey.departure.isEmpty || RailCivilDate.minute(journey.departure) == departure % 1440
+            !LuluRouteDatabase.trainNames(train.train).isDisjoint(with: LuluRouteDatabase.trainNames(journey.train)) &&
+                train.passengerRange(for: journey) != nil
         }
         if let saved = journey.timetable, matches(saved) { try saved.validate(); return saved }
         let saved = timetables.filter(matches)
@@ -65,13 +61,12 @@ extension ExperienceStore {
         guard let lulu = library.lulu else { throw DataError.invalid("请先同步路路通离线库，或选择已有的日期车次") }
         let names = LuluRouteDatabase.trainNames(journey.train)
         var results: [RailTimetable] = []
+        let query = try DatedTrainQuery(train: journey.train, day: journey.date, boardingAt: journey.from)
         for service in lulu.services where !LuluRouteDatabase.trainNames(service.train).isDisjoint(with: names) {
-            guard let index = service.stops.firstIndex(where: { $0.station == journey.from }),
-                  let departure = service.stops[index].departure,
-                  let origin = RailCivilDate.addingDays(-(departure / 1440), to: journey.date),
-                  service.validFrom <= origin, origin <= service.validThrough else { continue }
+            for origin in query.originDays(for: service.stops) where service.validFrom <= origin && origin <= service.validThrough {
             let candidate = try service.timetable(on: origin, edition: lulu.edition, retrievedOn: lulu.retrievedOn)
             if matches(candidate) { results.append(try lulu.timetable(service, on: origin)) }
+            }
         }
         guard results.count == 1 else {
             throw DataError.invalid(results.isEmpty ? "该日期车次没有依次经过所填起终点，请核对日期、站名和发车时间"
@@ -87,8 +82,8 @@ extension ExperienceStore {
             let original=error
             let dated=try await library.archived.timetables(for:journey)
             guard dated.count<2 else {throw DataError.invalid("该日期有不同的路路通历史排图，无法确定轨迹")}
-            if let train=dated.first,
-               var r=try? await NationalJourneyPaths.shared.journey(train,from:journey.from,to:journey.to) {
+            if let train=dated.first, let range=train.passengerRange(for:journey),
+               var r=try? await NationalJourneyPaths.shared.journey(train,indices:range) {
                 r.source.title = "历史排图 · " + train.source.title
                 r.source.note+=" 时刻来自 "+train.source.title+"。按排图重建，非当天实测。"
                 return r
@@ -133,7 +128,8 @@ extension ExperienceStore {
                 if let proof=try await historicalPassengerRoutes.serviceKey(ride:journey,history:ev),
                    let (plan,editions)=try await library.archived.datedPlan(proof,current:current,edition:edition) {
                     var t=proof.timetable;t.routing=plan
-                    let section=try t.passengerSection(from:journey.from,to:journey.to)
+                    guard let range=t.passengerRange(for:journey) else {throw previous}
+                    let section=try t.passengerSection(indices:range)
                     guard let part=section.routing else{throw previous}
                     let evidence=try HistoricalPassengerRoutes.operatingEvidence(ev,table:section,plan:part)
                     let atlas=NationalJourneyPaths.shared
@@ -155,20 +151,21 @@ extension ExperienceStore {
     }
 
     private func segmentedHistoricalRoute(_ ev:HistoricalPassengerRoutes.Evidence,current:LuluRouteDatabase?,edition:String) async throws -> RailTrackJourney {
-        var all=[[Coordinate]](),witnesses=Set<String>(),usedCommon=false,usedStation=false,cutNotes=Set<String>()
+        var all=[[Coordinate]](),witnesses=Set<String>(),usedStation=false,cutNotes=Set<String>()
         for i in 0..<(ev.table.stops.count-1) {
             try Task.checkCancellation()
             let result=try await historicalPassengerLeg(ev.adjacentLeg(at:i),current:current,edition:edition)
+            // Whole-route successes are counted as verified by the passport. Preserve other-service
+            // witnesses in the partial resolver, where each interval has its own evidence class.
+            guard !result.common else { throw DataError.invalid("该段只有其他客车的经由，分段显示为参考。") }
             if let prior=all.last,let trimmed=await NationalJourneyPaths.shared.trimmedPassportArrival(prior,departing:result.points,at:ev.table.stops[i].station,origin:ev.originDayForMatching) {
                 all[i-1]=trimmed.points;cutNotes.insert(trimmed.note)
             }
             all.append(result.points);witnesses.formUnion(result.sources)
-            usedCommon = usedCommon || result.common
             usedStation = usedStation || result.station
         }
         var route=RailTrackJourney.joinHistoricalLegs(ev,legs:all)
         route.source.note+=" 分段核对历史停站、方向和计价里程，并检查相邻站内轨迹是否衔接。地图按轨迹量距，计价里程另列。"
-        if usedCommon {route.source.note+=" 部分区间按多个路路通版本中一致的已知客车经由和实际轨道重建。"}
         if usedStation {route.source.note+=" 已比对站外轨迹；所示接入线不能确定当时的站台。"}
         for note in cutNotes.sorted() {route.source.note+=" "+note}
         if !witnesses.isEmpty {route.source.note+=" 经由版次："+witnesses.sorted().joined(separator:" / ")+"。"}
@@ -185,7 +182,7 @@ extension ExperienceStore {
             if let r=try await atlas.historicalRailFerry(leg) {
                 return (r.legs[0],["2026-03-20 / 03-28 两版排图、路路通经由和开行日历已核对。湛江西至海口含粤海铁路轮渡，海段按 3 月 1 日与 4 月 1 日相同的 OSM 航线绘制（© OpenStreetMap contributors，ODbL；陆段 GTFS：Jeremy Gao，CC BY 4.0）。不是当天船舶的实测轨迹"],false,false)
             }
-            if let (p,versions)=try await historicalPassengerRoutes.bracketedPlan(for:leg) {
+            if let (p,versions)=try await historicalPassengerRoutes.bracketedPlan(for:leg,rejectConflicts:true) {
                 // Both contemporary timetables and their corresponding topologies must agree.
                 // Do not use a present-day competing alignment if that earlier route has no geometry.
                 if let r=try await atlas.witnessedHistoricalJourney(leg,plan:p) {
@@ -250,18 +247,19 @@ extension ExperienceStore {
                 from:journey.from,to:journey.to,boarding:true,departure:journey.departure) else { throw error }
             train = found
         }
+        guard let selection=train.passengerRange(for: journey) else { throw DataError.invalid("请选择具体的上车和下车站次") }
         if train.routing == nil, train.routingIssue == nil, let known = trackJourneys.first(where: {
             $0.train == train.train && $0.serviceDate == train.serviceDate && $0.stations == train.stops.map(\.station)
         }) {
             try known.validate(for: train)
-            let section = try train.passengerSection(from: journey.from, to: journey.to)
-            var slice = try known.slice(from: journey.from, to: journey.to)
+            let section = try train.passengerSection(indices: selection)
+            var slice = try known.slice(indices: selection)
             slice.serviceDate = section.serviceDate
             return slice
         }
         let routed = try await routedTimetable(train, allowNetwork: online && retryMissing)
         do {
-            var full = routed
+            var full = routed, range = selection
             // A game can supply an already sliced public timetable. Verify its original trip
             // and stop times before resolving a narrower passenger interval.
             if train.id.hasPrefix("national:"), let cut = train.id.range(of: "/section/"),
@@ -269,16 +267,20 @@ extension ExperienceStore {
                let parent = try await NationalJourneyPaths.shared.timetable(train: train.train, date: train.serviceDate,
                     from: first, to: last, boarding: true, departure: RailTimetable.clock(Double(train.start * 60), includeSeconds: false)),
                parent.id == String(train.id[..<cut.lowerBound]),
-               let replay = try? parent.passengerSection(from: first, to: last),
-               replay.serviceDate == train.serviceDate, replay.stops == train.stops { full = parent }
-            if let result = try await NationalJourneyPaths.shared.journey(full,from:journey.from,to:journey.to) { return result }
+               let original = RailStationCall.ranges(in:parent.stops.map(\.station),from:first,to:last).first(where: {
+                   (try? parent.passengerSection(indices:$0)).map { $0.serviceDate == train.serviceDate && $0.stops == train.stops } == true
+               }) {
+                full = parent
+                range = (original.lowerBound+selection.lowerBound)...(original.lowerBound+selection.upperBound)
+            }
+            if let result = try await NationalJourneyPaths.shared.journey(full,indices:range) { return result }
         } catch {
             try Task.checkCancellation()
-            if let section = try? routed.passengerSection(from:journey.from,to:journey.to),
-               let saved = await cachedPassengerRoute(section, full: routed) { return saved }
+            if let section = try? routed.passengerSection(indices:selection),
+               let saved = await cachedPassengerRoute(section, full: routed, indices:selection) { return saved }
         }
-        let section = try routed.passengerSection(from: journey.from, to: journey.to)
-        if let saved = await cachedPassengerRoute(section, full: routed) { return saved }
+        let section = try routed.passengerSection(indices:selection)
+        if let saved = await cachedPassengerRoute(section, full: routed, indices:selection) { return saved }
         // Opening the map may have populated the shared tile cache. Retry the
         // bounded local matcher before reporting a missing passport route.
         if (!online || !retryMissing), let cached = try? await routeRepository.route(section, allowNetwork: false) {
@@ -291,11 +293,13 @@ extension ExperienceStore {
         return try await routeRepository.route(section, allowNetwork: online)
     }
 
-    private func cachedPassengerRoute(_ section: RailTimetable, full: RailTimetable) async -> RailTrackJourney? {
+    private func cachedPassengerRoute(_ section: RailTimetable, full: RailTimetable, indices: ClosedRange<Int>) async -> RailTrackJourney? {
         if let saved = await routeRepository.savedRoute(section) { return saved }
         // An earlier simulation may have cached the full run before a passenger chose their stops.
-        guard let saved = await routeRepository.savedRoute(full), let first = section.stops.first, let last = section.stops.last,
-              var portion = try? saved.slice(from: first.station, to: last.station) else { return nil }
+        var original = full
+        original.selectedSection = nil
+        guard let saved = await routeRepository.savedRoute(original),
+              var portion = try? saved.slice(indices: indices) else { return nil }
         portion.serviceDate = section.serviceDate
         return portion
     }

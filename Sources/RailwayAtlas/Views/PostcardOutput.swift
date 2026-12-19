@@ -96,23 +96,21 @@ enum PostcardRouteShare {
 
     static func url(_ entry: RailJourney) async throws -> URL {
         let store = NationalJourneyPaths.shared
-        guard let timetable = try await store.timetable(train:entry.train,date:entry.date,from:entry.from,to:entry.to,
-                                                         boarding:true,departure:entry.departure.isEmpty ? nil : entry.departure),
-              let path = try await store.journey(timetable,from:entry.from,to:entry.to),
-              path.stations.first == entry.from, path.stations.last == entry.to
+        guard let match = try await store.publicBoarding(train:entry.train,day:entry.date,from:entry.from,to:entry.to,
+                                                         departure:entry.departure.isEmpty ? nil : entry.departure),
+              let path = try await store.journey(match.table,indices:match.indices)
         else { throw DataError.invalid("公开车次库尚未收录这个区间。") }
+        let section = try match.table.passengerSection(indices:match.indices)
+        guard let first = section.stops.first, let last = section.stops.last, let minute = first.departure,
+              path.stations == section.stops.map(\.station) else { throw DataError.invalid("公开径路与时刻表不一致。") }
         if let source = entry.timetable {
-            let saved = try source.passengerSection(from:entry.from,to:entry.to)
-            let publicStops = try timetable.passengerSection(from:entry.from,to:entry.to)
-            guard saved.stops.map(\.station) == publicStops.stops.map(\.station),
-                  saved.stops.map(\.departure) == publicStops.stops.map(\.departure),
-                  saved.stops.map(\.arrival) == publicStops.stops.map(\.arrival)
+            guard let range = source.passengerRange(for:entry) else { throw DataError.invalid("本机时刻与公开排图不同。") }
+            let saved = try source.passengerSection(indices:range)
+            guard saved.serviceDate == section.serviceDate, saved.stops == section.stops
             else { throw DataError.invalid("本机时刻与公开排图不同。") }
         }
-        var fields = [("ride","1"),("train",entry.train),("day",entry.date),("from",entry.from),("to",entry.to)]
-        if !entry.departure.isEmpty { fields.append(("depart",entry.departure)) }
-        let identity = timetable.id.split(separator:":")
-        if identity.count == 3 && identity[0] == "national" { fields.append(("trip",String(identity[1]))) }
+        let fields = [("ride","1"),("train",match.table.train),("day",section.serviceDate),("from",first.station),("to",last.station),
+                      ("depart",String(format:"%02d:%02d", minute % 1440 / 60, minute % 60)), ("trip",match.trip)]
         let alphabet = CharacterSet(charactersIn:"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
         let hash = fields.map { "\($0.0)=\($0.1.addingPercentEncoding(withAllowedCharacters:alphabet) ?? "")" }.joined(separator:"&")
         guard let url = URL(string:"https://wongary.github.io/railway-atlas/#\(hash)") else { throw CocoaError(.fileReadCorruptFile) }
@@ -132,10 +130,13 @@ enum PostcardRouteShare {
         let white = CIImage(color:CIColor(red:1,green:1,blue:1)).cropped(to:quiet)
         let image = code.composited(over:white).transformed(by:CGAffineTransform(scaleX:6,y:6))
         // A small, one-off bitmap also has to render on a headless simulator.
-        return context.createCGImage(image, from:image.extent, format:.RGBA8, colorSpace:CGColorSpaceCreateDeviceRGB())
+        let space = CGColorSpaceCreateDeviceRGB()
+        return context.createCGImage(image, from:image.extent, format:.RGBA8, colorSpace:space)
+            ?? softwareContext.createCGImage(image, from:image.extent, format:.RGBA8, colorSpace:space)
     }
 
-    private static let context = CIContext(options:[.useSoftwareRenderer:true])
+    private static let context = CIContext()
+    private static let softwareContext = CIContext(options:[.useSoftwareRenderer:true])
     @MainActor private static var lastTicketCode: (text: String, image: CGImage?)?
     @MainActor static func ticketCode(_ text: String) -> CGImage? {
         if let cached = lastTicketCode, cached.text == text { return cached.image }

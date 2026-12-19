@@ -1,12 +1,28 @@
 import RailwayCore
 import SwiftUI
 
+struct LoadDirectorySectionsButton: View {
+    @ObservedObject var map: RailwayMapStore
+    var body: some View {
+        Button(map.refreshingDirectorySections ? "加载中…" : "加载区段") {
+            map.refreshDirectoryGaps()
+        }
+        .fixedSize()
+        .disabled(map.refreshingDirectorySections)
+        .accessibilityIdentifier("line-focus-load-sections")
+        .help("重新查找这条线缺少的区段轨迹")
+    }
+}
+
 struct InspectionStationSequence: View {
     let line: InspectionLine
     @ObservedObject var map: RailwayMapStore
+    var showsLoadButton = true
     @State private var expanded = true
     var body: some View {
         DisclosureGroup("全线 \(line.stops.count) 个站所", isExpanded: $expanded) {
+            if showsLoadButton, map.lineFocus?.directory == true { LoadDirectorySectionsButton(map: map) }
+            if let status = map.lineFocus?.overviewStatus { Text(status).foregroundStyle(.secondary) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(line.stops.enumerated()), id: \.offset) { i, stop in
@@ -268,6 +284,7 @@ struct JourneyInspectorPanel: View {
 
     private func showMap() {
         #if os(macOS)
+        AtlasWorkspaceMode.show(.map)
         openWindow(id: "main-map")
         #else
         dismiss()

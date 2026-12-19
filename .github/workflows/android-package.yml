@@ -13,6 +13,10 @@ jobs:
     timeout-minutes: 24
     steps:
       - uses: actions/checkout@v4
+      - name: Check release verifier and requested source
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B Mobile/check-release-payload.py
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
       - uses: gradle/actions/setup-gradle@v4
@@ -41,7 +45,8 @@ jobs:
             --v2-signing-enabled true \
             --v3-signing-enabled true \
             --out "$apk" "$unsigned"
-          "$tools/aapt" dump badging "$apk" | head -n 12
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/atlas-badging.txt"
+          sed -n '1,12p' "$RUNNER_TEMP/atlas-badging.txt"
           "$tools/zipalign" -c 4 "$apk"
           unzip -p "$apk" assets/index.html | cmp Web/index.html -
           unzip -p "$apk" assets/station-directory/section-router.js | cmp Web/station-directory/section-router.js -
@@ -51,6 +56,14 @@ jobs:
           unzip -p "$apk" assets/data/world-stations/index.json | cmp Web/data/world-stations/index.json -
           unzip -p "$apk" assets/data/metro/macao.json | cmp Web/data/metro/macao.json -
           unzip -p "$apk" assets/vendor/sqlite/sqlite3.wasm | cmp Web/vendor/sqlite/sqlite3.wasm -
+          python3 Mobile/verify-release-payload.py --kind android --commit "$GITHUB_SHA" \
+            --aapt "$tools/aapt" --apksigner "$tools/apksigner" --archive "$apk" --out android-payload.json
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: android-payload-receipt
+          path: android-payload.json
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
           name: android-signed-test
@@ -62,3 +75,41 @@ jobs:
           path: Mobile/Android/app/build/outputs/apk/release/app-release-unsigned.apk
           compression-level: 0
           if-no-files-found: error
+      - name: Prepare local signing request against the previous public APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download web-v0.9.0-r23 -R "$GITHUB_REPOSITORY" -p 'Railway-Atlas-0.9.0-Android.apk' -D "$RUNNER_TEMP/old"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$RUNNER_TEMP/old/Railway-Atlas-0.9.0-Android.apk" > "$RUNNER_TEMP/old-cert"
+          old=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/old-cert")
+          [[ "$old" =~ ^[a-fA-F0-9]{64}$ ]]
+          python3 -B Mobile/release-apk-v2.py receipt Mobile/Android/app/build/outputs/apk/release/app-release-unsigned.apk signing-request.json --source "$GITHUB_SHA" --cert-fingerprint "$old"
+      - uses: actions/upload-artifact@v4
+        with: {name: android-signing-request, path: signing-request.json, if-no-files-found: error}
+  offline-map:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: android-signed-test, path: apk}
+      - name: Configure emulator
+        run: |
+          sudo chmod a+rw /dev/kvm
+          python3 -m pip install uiautomator2==3.2.10
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          script: |
+            adb install apk/app-release.apk
+            python3 Mobile/android-cnrail-smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-cnrail-ui
+          path: android-cnrail-receipts/

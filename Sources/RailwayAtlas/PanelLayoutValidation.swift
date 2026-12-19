@@ -349,9 +349,13 @@ enum PanelLayoutValidation {
             notes += try await validateOpacityInk(store: store, assistant: assistant, directory: evidence)
             // The supplementary fixture must not affect the application's map.
             try await observe("identity-after-opacity-fixture")
-            let sections = MapContextFiles.sections("陇海线")
-            let stops = Set(sections.flatMap { [$0.from, $0.to] })
-            store.focusDirectoryLine("陇海线", names: stops.sorted(), fit: true)
+            guard let full = try InspectionDirectory.bundled.get().byTitle["陇海线"] else { throw DataError.invalid("缺少陇海线目录") }
+            store.focusDirectoryLine(full.title, names: full.stops.map(\.name), fit: true)
+            let target = ContinuousClock.now.advanced(by:.seconds(5))
+            while store.lineFocus?.overviewStatus?.hasPrefix("全线已补全") != true && .now < target {
+                try await Task.sleep(for:.milliseconds(10))
+            }
+            try require(store.lineFocus?.overviewStatus?.hasPrefix("全线已补全") == true, "陇海线未在 5 秒内补全")
             let coordinates = (store.lineFocus?.paths ?? []).flatMap { $0 }.map { store.alignment.display($0).location }
             try require(coordinates.count > 100, "Longhai full-line fixture missing")
             for (left, right) in combinations {

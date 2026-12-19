@@ -5,6 +5,94 @@ import SwiftUI
 
 @MainActor
 enum DatedTrainLookupValidation {
+    /// Uses the public G6976 timetable and a temporary passport containing only test rides.
+    static func repeatedCalls(model: ExperienceStore, directory: URL) async throws {
+        func check(_ ok: Bool, _ message: String) throws {
+            guard ok else { throw DataError.invalid(message) }
+        }
+        guard let resources = Bundle.main.resourceURL else { throw DataError.invalid("缺少测试资源") }
+        let history = model.historicalPassengerRoutes
+        func search(_ station: String, resources root: URL) async throws -> [DatedTrainHit] {
+            let query = try DatedTrainQuery(train:"G6976",day:"2026-05-07",boardingAt:station)
+            return try await PassportTimetableSearch.run(query,resources:root,paths:.shared,archived:model.library.archived,
+                current:model.library.lulu,history:history).hits.filter { $0.kind == .calendar }
+        }
+        let all = try await search("",resources:resources)
+        let cacheOnly = try await search("",resources:directory)
+        let airport = try await search("青岛机场",resources:resources), hongdao = try await search("红岛",resources:resources)
+        guard all.count == 1, let table=all.first?.table else { throw DataError.invalid("五月排图缺失或重复") }
+        let names = ["青岛北","青岛机场","高密北","潍坊北","章丘北","济南东","济南西","曲阜东","蒙山","临沂北","厉家寨","日照西","青岛西","青岛北"]
+        try check(table.stops.map(\.stationKey)==names && table.stops.last?.station=="青  岛北" && table.start==870 && table.end==1224,"五月站序或票源拼写有误")
+        try check(cacheOnly.count==1 && cacheOnly.first?.table.stops == table.stops && airport.count==1 && hongdao.isEmpty,"本地排图回退或上车站条件错误")
+        let full = try PassportActivity.segment(table,indices:0...13)
+        let part = try PassportActivity.segment(table,indices:2...7)
+        let route = try await model.passengerRoute(full,allowNetwork:false), segment = try await model.passengerRoute(part,allowNetwork:false)
+        try route.validate(for: table)
+        let pin = await NationalJourneyPaths.shared.stationPin("高密北")
+        try check(route.legs.count==13 && route.stations.map(RailStationCall.key)==names && route.source.title.contains("参考轨迹") &&
+            route.source.retrievedOn=="2026-11-24" && route.source.note.contains("2026-04-15") &&
+            RailTrackJourney.metres(route.legs[0][0],route.legs[12].last!)<=120 &&
+            pin.map { RailTrackJourney.metres(route.legs[1].last!,$0)<=220 } == true &&
+            segment.legs==Array(route.legs[2..<7]),"五月环线、轨迹标识或区间切分有误")
+        guard let map = model.map else { throw DataError.invalid("找不到护照主地图") }
+        map.showFootprint(route.legs)
+        try check(map.lineFocus?.inspectionLayers.first?.parts == route.legs, "主地图缺少环线路段")
+        let preview = JourneyContextMap(legs: route.legs, from: full.from, to: full.to,
+            ink: .railwayAccent, paper: .railwayCanvas, stations: route.stations)
+            .frame(width: 620, height: 300).background(Color.railwayCanvas)
+        let renderer = ImageRenderer(content: preview)
+        guard let image = renderer.cgImage,
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+            throw DataError.invalid("区间路线图未能绘制")
+        }
+        try png.write(to: directory.appendingPathComponent("G6976-map.png"), options: .atomic)
+        let boardDay = "2026-12-07"
+        let qingdao = try await StationTravelCatalog.shared.rows(at: "青  岛北", on: boardDay).filter { $0.train == "G6976" }
+        let red = try await StationTravelCatalog.shared.rows(at: "红岛", on: boardDay).filter { $0.train == "G6976" }
+        guard qingdao.count == 2, red.count == 1, let board = red.first,
+              qingdao.first?.index == 0, qingdao.last?.index == board.stops.count - 1,
+              board.stops[board.index].departure == 14 * 60 + 52 else {
+            throw DataError.invalid("站表漏收同一车站的两次停靠，或红岛开点不符")
+        }
+        let rideBounds = board.index...(board.stops.count - 1)
+        let (boardSection, boardTrack) = try await board.resolve(rideBounds)
+        let boardCard = try PassportActivity.segment(board.evidence, indices: rideBounds)
+        try check(boardSection.stops.count == 14 && boardTrack.legs.count == 13 &&
+            boardCard.timetable?.selectedSection == rideBounds && boardCard.to == "青岛北", "红岛站表的路线或明信片区间错位")
+        var synthetic=table
+        synthetic.id="repeat-check"; synthetic.train="X999999"; synthetic.serviceDate="2026-05-07"
+        synthetic.stops=[.init("甲站",arrival:nil,departure:1430),.init("乙站",arrival:1434,departure:1435),
+            .init("甲　站",arrival:1446,departure:1448),.init("乙  站",arrival:1456,departure:1458),.init("丙站",arrival:1466,departure:nil)]
+        let first=try PassportActivity.segment(synthetic,indices:0...1)
+        let long=try PassportActivity.segment(synthetic,indices:0...3)
+        let night=try PassportActivity.segment(synthetic,indices:2...4)
+        try check(first.date=="2026-05-07" && night.date=="2026-05-08" && night.departure=="00:08" &&
+            PassportSectionRequest(long)?.limits==0...3 && PassportActivity.pending(long,source:"待核对").timetable?.selectedSection==0...3 &&
+            synthetic.stopLabel(at:2,withTime:true).contains("第 2 次") &&
+            RailStationCall.key("New York")=="New York" && (try? synthetic.passengerSection(from:"甲站",to:"乙站"))==nil,
+            "跨日停站或同名区间错误")
+        let archive=RailJourneyArchive(journeys:[full,first,long,night])
+        let file=directory.appendingPathComponent("repeat-fixtures.railwaydb")
+        _ = try RailwayPassportDatabase.replaceJourneys(archive.journeys,at:file)
+        let restored=try RailwayPassportDatabase.readJourneys(at:file), json=try RailJourneyArchive.decode(archive.encode())
+        try check(RailwayPassportDatabase.sameJourneys(restored,archive.journeys) && json.journeys==archive.journeys &&
+            first.duplicateKey != long.duplicateKey && PassportDuplicates.review([long],existing:[first]).isEmpty &&
+            full.validationMessage==nil && RailJourney(date:"2026-05-07",train:"G6976",from:"青岛北",to:"青岛北").validationMessage != nil,
+            "环线区间或停次未通过护照往返核对")
+        // 合成输入：日期和时分只用于检验夏季外圈的方向，不表示实际乘车。
+        let july = RailJourney(date:"2023-07-21",train:"G6976",from:"红岛",to:"青岛北",departure:"14:50")
+        let suggested=try await NationalJourneyPaths.shared.passportRideOptions(july)
+        try check(suggested.automatic != nil && suggested.referenceStations.first=="红岛" &&
+            suggested.referenceStations.contains("曲阜东") && suggested.referenceStations.last=="青岛北","2023 年红岛上车应沿外圈回青岛北")
+        let report: [String:Any] = ["train":table.train,"day":table.serviceDate,"calls":names,"sourceTerminal":table.stops.last!.station,
+            "start":table.start,"end":table.end,"originHits":all.count,"cacheOnlyHits":cacheOnly.count,"airportHits":airport.count,"hongdaoHits":hongdao.count,
+            "legs":route.legs.count,"mapEdition":route.source.retrievedOn,"mapMetres":Int(route.distance.rounded()),
+            "mainMapLegs":route.legs.count,"mapPreview":"G6976-map.png",
+            "stationBoardDay":boardDay,"qingdaoBoardVisits":qingdao.map(\.index),"hongdaoBoardLegs":boardTrack.legs.count,
+            "partialLegs":segment.legs.count,"syntheticNight":night.date+" "+night.departure,"passportRoundTrip":true,
+            "july2023OuterReference":suggested.referenceStations]
+        try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:directory.appendingPathComponent("repeat-check.json"),options:.atomic)
+    }
     struct Sample: Codable {
         var train: String, day: String, station: String
         var milliseconds: Int, calendar: Int, conditional: Int, reference: Int

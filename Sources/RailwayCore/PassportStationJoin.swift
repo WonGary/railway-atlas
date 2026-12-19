@@ -3,6 +3,50 @@ import Foundation
 /// Align two *already verified* stop intervals if their station cuts overlap on the
 /// same directed track. Remove duplicate metres only; never draw a connector.
 public enum PassportStationJoin {
+    /// A through railway may be split at different station markers. Follow a short
+    /// portion of a single mapped rail only when both tangents agree.
+    public static func stationRail(_ shape:[Coordinate], incoming:[Coordinate], outgoing:[Coordinate],
+                                   pin:Coordinate) -> [Coordinate]? {
+        let m=RailTrackJourney.metres
+        guard pin.isValid,shape.count>=2,let a=incoming.last,let b=outgoing.first,
+              (120...800).contains(m(a,b)),m(pin,a)<800,m(pin,b)<800,
+              let u=incoming.reversed().first(where:{m($0,a)>80}),
+              let v=outgoing.first(where:{m($0,b)>80}) else{return nil}
+        let cosLat=cos(pin.latitude * .pi/180)
+        func direction(_ p:Coordinate,_ q:Coordinate) -> (Double,Double) {
+            let x=(q.longitude-p.longitude)*cosLat,y=q.latitude-p.latitude
+            let scale=max(1e-12,hypot(x,y))
+            return (x/scale,y/scale)
+        }
+        func dot(_ p:(Double,Double),_ q:(Double,Double))->Double {p.0*q.0+p.1*q.1}
+        let axis=direction(a,b)
+        guard dot(direction(u,a),axis)>0.85,dot(axis,direction(b,v))>0.85 else{return nil}
+        func cut(_ at:Coordinate)->(Double,Coordinate)? {
+            var best:(Double,Coordinate)?,error=40.0
+            for i in 1..<shape.count {
+                let p=shape[i-1],q=shape[i]
+                let dx=(q.longitude-p.longitude)*cosLat,dy=q.latitude-p.latitude
+                let denominator=dx*dx+dy*dy
+                guard denominator>0 else{continue}
+                let f=min(1,max(0,((at.longitude-p.longitude)*cosLat*dx+(at.latitude-p.latitude)*dy)/denominator))
+                let point=Coordinate(p.latitude+f*dy,p.longitude+f*(q.longitude-p.longitude))
+                let distance=m(at,point)
+                if distance<error {best=(Double(i-1)+f,point);error=distance}
+            }
+            return best
+        }
+        guard let (start,p)=cut(a),let (end,q)=cut(b),abs(end-start)>0.00001,
+              dot(direction(p,q),axis)>0.94 else{return nil}
+        let lo=Int(floor(min(start,end)))+1,hi=Int(ceil(max(start,end)))
+        var middle=Array(shape[lo..<hi])
+        if end<start {middle.reverse()}
+        let points=[a]+middle+[b]
+        guard RailTrackJourney.length(points)<m(a,b)*1.12,
+              points.allSatisfy({m($0,pin)<850}),
+              zip(points,points.dropFirst()).allSatisfy({m($0,$1)<15 || dot(direction($0,$1),axis)>0.7})
+        else{return nil}
+        return points
+    }
     private static let range = 260.0, crossTrack = 9.0
     private struct Window {
         let vertices: [Coordinate], s: [Double]

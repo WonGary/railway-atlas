@@ -23,7 +23,7 @@ enum ConfigurationChecks {
         try check(value.rendering.stationRadiusMultiplier == 1.5 && value.rendering.railwayWidthScale == 1
                   && value.interface.uiScale == 1
                   && value.map.standardBasemapSource == "apple"
-                  && value.map.satelliteBasemapSource == "apple"
+                  && value.map.satelliteBasemapSource == "esri"
                   && value.map.customStandardTileTemplate.isEmpty,
                   "partial configuration fills omitted fields with defaults")
         try check(value.interface.panelSize == .medium && !value.interface.inspectorVisible
@@ -96,6 +96,12 @@ enum ConfigurationChecks {
         try check(restored.assistant.webSearch && restored.layers.categories == ["speed350", "speed300"]
                   && restored.layers.hiddenRoutes == ["metro:seoul:2"], "search and per-class/per-line switches survive JSON round trip")
         var basemaps = value
+        for source in ["apple", "esri", "gaode", "custom"] {
+            basemaps.map.satelliteBasemapSource = source
+            basemaps.map.customSatelliteTileTemplate = "https://example.org/{z}/{y}/{x}"
+            try check(try AtlasConfiguration.decode(basemaps.encoded()).map.satelliteBasemapSource == source,
+                      "satellite choice round-trips: " + source)
+        }
         basemaps.map.standardBasemapSource = "openStreetMap"
         basemaps.map.satelliteBasemapSource = "gaode"
         basemaps.map.customStandardTileTemplate = "https://tiles.example.test/{z}/{x}/{y}.png"
@@ -129,6 +135,7 @@ enum ConfigurationChecks {
             ("invalid compatible token type", #"{"assistant":{"compatible":{"deepseek":{"maxOutputTokens":"3000"}}}}"#),
             ("invalid endpoint", #"{"assistant":{"endpoint":"http://example.test/v1/responses"}}"#),
             ("invalid standard basemap source", #"{"map":{"standardBasemapSource":"unknownProvider"}}"#),
+            ("satellite imagery used as a street source", #"{"map":{"standardBasemapSource":"esri"}}"#),
             ("vector street source used as satellite", #"{"map":{"satelliteBasemapSource":"versaTiles"}}"#),
             ("credentials in custom tile authority", #"{"map":{"customStandardTileTemplate":"https://me:secret@tiles.example.test/{z}/{x}/{y}"}}"#),
             ("invalid satellite basemap source", #"{"map":{"satelliteBasemapSource":"openStreetMap"}}"#),

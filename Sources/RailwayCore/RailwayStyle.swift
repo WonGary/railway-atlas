@@ -334,7 +334,7 @@ public struct RailAppearance: Hashable, Sendable {
         self.isUrbanLifecycle = isUrbanLifecycle
     }
     /// Rebuild a colour-adjusted appearance without losing lifecycle-specific
-    /// rendering facts such as the grey-white urban construction dash.
+    /// rendering facts such as the urban construction dash.
     public func replacingColors(_ colors: [RailColor]) -> Self {
         Self(category: category, colors: colors, isUrbanLifecycle: isUrbanLifecycle)
     }
@@ -347,7 +347,7 @@ public struct RailAppearance: Hashable, Sendable {
         let scale = max(1, 4.4 / max(0.1, strokes[0].width))
         let uncoloured = category == .unknown || (category == .urban && colors.isEmpty)
         return strokes.enumerated().map { index, stroke in
-            RailStroke(color: index == 0 && uncoloured ? settings.focusInk : stroke.color,
+            RailStroke(color: index == 0 && (uncoloured || isUrbanLifecycle) ? settings.focusInk : stroke.color,
                        width: stroke.width * scale, dash: stroke.dash, phase: stroke.phase)
         }
     }
@@ -355,21 +355,23 @@ public struct RailAppearance: Hashable, Sendable {
     public func lineWidth(zoom: Double, settings: RailRenderSettings = RailRenderSettings()) -> Double {
         let width = zoom < 6 ? (category == .speed350 || category == .speed300 ? 1.15 : 0.65) :
             zoom < 9 ? category.lineWidth * 0.65 : category.lineWidth
-        return width * (category == .urban ? settings.metroWidthScale : settings.railwayWidthScale)
+        let urban = category == .urban || isUrbanLifecycle
+        let density = zoom < 12 ? (urban ? 0.92 : category == .unknown || category == .branch ? 0.68 : 0.83) : 1
+        return width * density * (urban ? settings.metroWidthScale : settings.railwayWidthScale)
     }
 
     public func strokes(zoom: Double, settings: RailRenderSettings = RailRenderSettings()) -> [RailStroke] {
         // At continental scale, keep the colour, simplify only the symbol.
         let width = lineWidth(zoom: zoom, settings: settings)
         if category == .construction && isUrbanLifecycle {
-            let casing = RailStroke(color: RailColor("#B7BEC5")!, width: width, dash: [7, 4])
-            let highlight = RailStroke(color: RailColor("#F5F7F7")!,
-                                        width: max(0.55, width * 0.52), dash: [7, 4])
-            return [casing, highlight]
+            if zoom < 12 {
+                return [RailStroke(color: RailColor("#899CA9")!, width: width * 0.56, dash: [5, 6])]
+            }
+            return [RailStroke(color: RailColor("#899CA9")!, width: width * 0.82, dash: [7, 5])]
         }
         guard category == .urban else {
             let rail = RailStroke(color: category.color, width: width, dash: category.dash)
-            guard settings.railwayPattern, zoom >= 7, category.dash.isEmpty else { return [rail] }
+            guard settings.railwayPattern, zoom >= 12, category.dash.isEmpty else { return [rail] }
             // Colour casing with an inset light dash: solid / hollow rectangles,
             // never perpendicular sleepers. Both strokes have the same envelope.
             return [rail, RailStroke(color: RailColor("#F4F5F3")!, width: max(0.5, width * 0.48),

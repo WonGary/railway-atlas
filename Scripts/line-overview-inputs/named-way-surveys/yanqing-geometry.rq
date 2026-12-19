@@ -1,0 +1,8 @@
+PREFIX k: <https://www.openstreetmap.org/wiki/Key:>
+PREFIX osm: <https://www.openstreetmap.org/>
+PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+SELECT DISTINCT ?way ?n ?wkt WHERE {
+  VALUES ?n { "延庆线" "延庆支线" "京张高铁延庆支线" "京张高速铁路延庆支线" "京张客专延庆支线" "京包客专延庆支线" }
+  ?way a osm:way; k:railway "rail"; k:name ?n; geo:hasGeometry/geo:asWKT ?wkt.
+  FILTER NOT EXISTS { ?way k:service ?service }
+} LIMIT 160

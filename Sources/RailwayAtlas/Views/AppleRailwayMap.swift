@@ -83,9 +83,10 @@ struct AppleRailwayMap: PlatformMapRepresentable {
         let labelContrastChanged = coordinator.lightStationLabels != lightLabels
         coordinator.lightStationLabels = lightLabels
         coordinator.updateBasemap(map,
-                                  source: store.activeBasemapSource,
+                                  source: store.displayedBasemapSource,
                                   style: store.basemapStyle,
-                                  template: store.activeBasemapTemplate, dark: colorScheme == .dark)
+                                  template: store.activeBasemapTemplate, labelSource: store.vectorLabelSource,
+                                  dark: colorScheme == .dark)
         if coordinator.shade == nil {
             let shade = Coordinator.shadePolygon("basemap-shade")
             coordinator.shade = shade
@@ -361,7 +362,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             var next: [String: FocusPiece] = [:]
             var firstDetailInk: MKMultiPolyline?
             let rim = RailStroke(color: RailColor("#FFFFFF")!, width: 7)
-            func sync(_ key: String, _ paths: [[Coordinate]], _ strokes: [RailStroke]) {
+            func sync(_ key: String, _ paths: [[Coordinate]], _ strokes: [RailStroke], inspection: InspectionInk? = nil) {
                 guard !paths.isEmpty else { return }
                 if !changed, let piece = old[key], piece.paths == paths, piece.overlays.count == strokes.count {
                     for (overlay, stroke) in zip(piece.overlays, strokes) where styles[ObjectIdentifier(overlay)] != stroke {
@@ -379,7 +380,9 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                 var overlays: [MKMultiPolyline] = []
                 for (i,stroke) in strokes.enumerated() {
                     let multi = MKMultiPolyline(parts)
-                    multi.title = key.hasPrefix("inspection/") && i > 0 ? key : (i == 0 ? "focus-rim" : "focus-rail")
+                    // Overlay identity is independent of the cache key (which includes colour and width).
+                    if let inspection, i > 0 { multi.title = "inspection/\(inspection.rawValue)" }
+                    else { multi.title = i == 0 ? "focus-rim" : "focus-rail" }
                     styles[ObjectIdentifier(multi)] = stroke
                     if i == 0, key != "directory", let firstDetailInk { map.insertOverlay(multi, below: firstDetailInk) }
                     else { map.addOverlay(multi, level: .aboveLabels) }
@@ -389,8 +392,8 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                 next[key] = FocusPiece(paths: paths, overlays: overlays)
             }
             sync("directory", focus.paths, [rim,RailStroke(color: focus.pathColor ?? store.renderSettings.focusInk, width: 4.4)])
-            for layer in focus.inspectionLayers {
-                sync("inspection/" + layer.ink.rawValue, layer.parts, [rim, layer.ink.stroke])
+            for (i, layer) in focus.inspectionLayers.enumerated() {
+                sync("inspection/\(i)/\(layer.ink.rawValue)/\(layer.stroke.color.hex)/\(layer.stroke.width)", layer.parts, [rim, layer.stroke], inspection: layer.ink)
             }
             for line in store.focusedLines(focus) {
                 sync(line.id,[line.coordinates],[rim]+store.appearance(line).focusStrokes(zoom: store.displayZoom, settings: store.renderSettings))
@@ -426,8 +429,13 @@ struct AppleRailwayMap: PlatformMapRepresentable {
         var retirementTask: Task<Void, Never>?
         var geometry: [String: ([[Coordinate]], MapAlignment, [MKPolyline])] = [:]
         var stations: [String: StationAnnotation] = [:]
+        #if os(iOS)
+        let satelliteStack = SatelliteBasemapStack()
+        #else
         var basemapOverlay: BasemapTileOverlay?
+        let satelliteLabels = SatellitePlaceLabels()
         var basemapKey = ""
+        #endif
         var shade: MKPolygon?
         var overlayOrder: [ObjectIdentifier] = []
         var lastViewport: MKCoordinateRegion?
@@ -497,22 +505,46 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             self.onMapAction = onMapAction
         }
 
-        func updateBasemap(_ map: MKMapView, source: BasemapSource, style: BasemapStyle, template: String?, dark: Bool) {
-            let key = "\(style.rawValue)|\(source.rawValue)|\(template ?? "")|\(source.isVector && dark)"
-            let mapType = source == .apple ? style.mapType : MKMapType.standard
-            if map.mapType != mapType { map.mapType = mapType }
-            guard key != basemapKey else { return }
-            basemapKey = key
-
-            let previous = basemapOverlay
-            if source.isVector || template != nil {
-                let next = BasemapTileOverlay(template: template, source:source, dark:dark)
-                basemapOverlay = next
-                map.addOverlay(next, level:.aboveRoads)
-            } else {
-                basemapOverlay = nil
+        func updateBasemap(_ map: MKMapView, source: BasemapSource, style: BasemapStyle, template: String?,
+                           labelSource: SatelliteLabelSource?, dark: Bool) {
+            #if os(iOS)
+            satelliteStack.update(map, source: source, style: style, template: template,
+                                  customDatum: store.alignment, dark: dark, preferredLabels: store.satelliteLabelSource)
+            #else
+            let external = source.isVector || template != nil
+            let imagery = external && style != .standard
+            let mapType: MKMapType = imagery || labelSource != nil ? .satellite : style.mapType
+            if mapType == .standard && source == .apple {
+                if (map.preferredConfiguration as? MKStandardMapConfiguration)?.emphasisStyle != .muted {
+                    let quiet = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
+                    quiet.pointOfInterestFilter = .excludingAll
+                    map.preferredConfiguration = quiet
+                }
+            } else if mapType == .hybrid {
+                if !(map.preferredConfiguration is MKHybridMapConfiguration) {
+                    let hybrid = MKHybridMapConfiguration(elevationStyle: .flat)
+                    hybrid.pointOfInterestFilter = .excludingAll
+                    map.preferredConfiguration = hybrid
+                }
+            } else if map.mapType != mapType {
+                map.mapType = mapType
             }
-            if let previous { map.removeOverlay(previous) }
+            // Preserve the image on a satellite/hybrid switch. Always insert below
+            // the app's shade, track, station-detail and focus overlays.
+            let key = "\(source.rawValue)|\(template ?? "")|\(imagery)|\(source.isVector && dark)"
+            if key != basemapKey {
+                basemapKey = key
+                let previous = basemapOverlay
+                if external {
+                    let next = BasemapTileOverlay(template: template, source: source, dark: dark)
+                    basemapOverlay = next
+                    map.insertOverlay(next, at: 0, level: imagery ? .aboveLabels : .aboveRoads)
+                } else { basemapOverlay = nil }
+                if let previous { map.removeOverlay(previous) }
+            }
+            let grid = SatelliteLayers(source, style, template, customDatum: store.alignment)
+            satelliteLabels.configure(source: labelSource, alignment: grid.labelDatum ?? source.defaultAlignment, map: map)
+            #endif
         }
 
         func retire(_ overlays: [MKMultiPolyline], immediately: Bool, on map: MKMapView) {
@@ -545,6 +577,9 @@ struct AppleRailwayMap: PlatformMapRepresentable {
 
         weak var featureTap: MapFeatureTap?
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
+            #if !os(iOS)
+            satelliteLabels.visibleRegionChanged(mapView)
+            #endif
             if mapView.hasLineFramingGesture { featureTap?.cancelTracking() }
             if !cameraUpdatePending, mapView.hasLineFramingGesture { store.releaseLineFit() }
             if store.journeyPlayer.mode == .train, store.journeyPlayer.follow,
@@ -552,6 +587,9 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             updateViewport(mapView, final: false)
         }
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            #if !os(iOS)
+            satelliteLabels.visibleRegionChanged(mapView)
+            #endif
             updateViewport(mapView, final: true)
             scheduleStationLabels(mapView)
         }
@@ -593,6 +631,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             }
         }
         func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
+            if let frame = overlay as? SatelliteLabelFrame { return SatelliteLabelRenderer(overlay: frame) }
             if let polygon = overlay as? MKPolygon, polygon === shade || polygon === focusVeil {
                 let renderer = MKPolygonRenderer(polygon: polygon)
                 renderer.shouldRasterize = false
@@ -601,7 +640,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                 renderer.alpha = polygon === shade ? store.basemapDarkness : 0.50
                 return renderer
             }
-            if let tile = overlay as? BasemapTileOverlay {
+            if let tile = overlay as? MKTileOverlay {
                 return MKTileOverlayRenderer(tileOverlay: tile)
             }
             if let kind = layoutKinds[ObjectIdentifier(overlay)] {
@@ -799,21 +838,37 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                 symbols.append((annotation, view, stationAppearance(annotation.station)))
             }
             symbols.sort {
+                let selected=store.selection?.id
+                if ($0.0.station.id == selected) != ($1.0.station.id == selected) {
+                    return $0.0.station.id == selected
+                }
                 if let focus = store.lineFocus {
                     let left = focus.includes($0.0.station), right = focus.includes($1.0.station)
                     if left != right { return left }
                 }
+                if $0.2.doubleRing != $1.2.doubleRing { return $0.2.doubleRing }
                 if $0.2.radius == $1.2.radius { return $0.0.station.id < $1.0.station.id }
                 return $0.2.radius > $1.2.radius
             }
+            let overview = zoom < 12 && symbols.count >= 30
+            var anchors = [CGPoint]()
+            let minSpacing: CGFloat = zoom < 10.5 ? 110 : 76
             for (annotation, view, appearance) in symbols {
                 let point = map.convert(annotation.coordinate, toPointTo: map)
                 let scale = store.uiScale
-                let rect = CGRect(x: point.x + 10 * scale, y: point.y - 11 * scale, width: 160 * scale, height: 22 * scale)
                 let member = store.lineFocus?.includes(annotation.station) == true
-                let label = store.showsLabels && (member || RailDisplayPolicy.labelVisible(appearance.kind, zoom: zoom))
-                    && map.bounds.contains(point) && !occupied.contains { $0.intersects(rect) }
-                if label { occupied.append(rect) }
+                let selected = annotation.station.id == store.selection?.id
+                let wantsLabel = map.bounds.contains(point)
+                    && (selected || store.showsLabels && (member || RailDisplayPolicy.labelVisible(appearance.kind, zoom: zoom)))
+                var label=false
+                if wantsLabel && (!overview || member || selected || !anchors.contains(where: {
+                    hypot(point.x - $0.x, point.y - $0.y) < minSpacing * scale
+                })) {
+                    let rect=StationSymbol.titleBounds(annotation.station.name,style:appearance,scale:scale)
+                        .offsetBy(dx:point.x,dy:point.y).insetBy(dx:-4*scale,dy:-2*scale)
+                    label = (selected || map.bounds.contains(rect)) && !occupied.contains { $0.intersects(rect) }
+                    if label {occupied.append(rect); anchors.append(point)}
+                }
                 configure(view, station: annotation.station, label: label, appearance: appearance)
             }
             for annotation in map.annotations where annotation is PlatformNumberAnnotation || annotation is ExperienceTrainAnnotation {

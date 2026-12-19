@@ -22,13 +22,6 @@ import java.io.OutputStream;
 import java.util.Collections;
 import org.json.JSONObject;
 import java.io.File;
-import java.util.regex.*;
-import android.provider.MediaStore;
-import androidx.core.content.FileProvider;
-import com.google.mlkit.vision.common.InputImage;
-import com.google.mlkit.vision.text.TextRecognition;
-import com.google.mlkit.vision.text.TextRecognizer;
-import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions;
 
 public final class AtlasActivity extends Activity {
     private static final String ORIGIN = "https://appassets.androidplatform.net";
@@ -47,62 +40,40 @@ public final class AtlasActivity extends Activity {
     private JavaScriptReplyProxy archiveReply;
     private static final int PHOTO=3, ALBUM=4;
     private File cameraFile;
+    private boolean recognizing;
     private void ticketSource(String mode) {
+        if(recognizing || cameraFile!=null) { notice("请等这张票识别完。");return; }
         try {
             if ("photo".equals(mode)) {
                 File dir=new File(getCacheDir(),"ticket-camera"); dir.mkdirs();
                 cameraFile=File.createTempFile("scan-", ".jpg",dir);
-                Uri uri=FileProvider.getUriForFile(this,getPackageName()+".ticketcamera",cameraFile);
-                startActivityForResult(new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT,uri)
-                    .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_READ_URI_PERMISSION),PHOTO);
+                startActivityForResult(new Intent(this,TicketCameraActivity.class).putExtra("file",cameraFile.getName()),PHOTO);
             } else if ("album".equals(mode)) startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),ALBUM);
         } catch(Exception e){ if(cameraFile!=null)cameraFile.delete(); cameraFile=null;notice("无法打开相机或照片。"); }
     }
-    private static String field(String text,String expression) {
-        Matcher m=Pattern.compile(expression).matcher(text);return m.find()?m.group(1):"";
-    }
     private void recognize(Uri uri, File temporary) {
-        TextRecognizer reader=TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build());
-        try {
-            reader.process(InputImage.fromFilePath(this,uri)).addOnSuccessListener(result->{
-                try {
-                    String s=java.text.Normalizer.normalize(result.getText(),java.text.Normalizer.Form.NFKC);
-                    JSONObject r=new JSONObject(),t=new JSONObject();
-                    Matcher stations=Pattern.compile("([\\p{IsHan}]{1,9})站(?!售|码)").matcher(s);
-                    r.put("from",stations.find()?stations.group(1):"");r.put("to",stations.find()?stations.group(1):"");
-                    r.put("train",field(s,"(?<![A-Za-z0-9])([GDCZTKYSL]\\d{1,4})(?![A-Za-z0-9])"));
-                    Matcher d=Pattern.compile("((?:19|20)\\d{2})\\s*[年./-]\\s*(\\d{1,2})\\s*[月./-]\\s*(\\d{1,2})").matcher(s);
-                    r.put("date",d.find()?String.format(java.util.Locale.ROOT,"%s-%02d-%02d",d.group(1),Integer.parseInt(d.group(2)),Integer.parseInt(d.group(3))):"");
-                    r.put("departure",field(s,"(?<!\\d)([012]?\\d:[0-5]\\d)"));
-                    t.put("fare",field(s,"[¥￥]\\s*(\\d+(?:\\.\\d{1,2})?)"));
-                    String coach = "(?:加[ \\t]*)?[0-9]{1,3}";
-                    t.put("coach",field(s,"("+coach+")[ \\t]*车").replaceAll("[ \\t]",""));
-                    String seat = field(s,coach+"[ \\t]*车(?:厢)?[ \\t]*([0-9]{1,4}(?:[ \\t]*号[ \\t]*(?:[上中下]铺?|[A-Za-z](?![A-Za-z0-9]))|[ \\t]*[A-Za-z][ \\t]*号?|[ \\t]*[上中下]铺?|[ \\t]*号)?)").replaceAll("[ \\t]","");
-                    Matcher converted = Pattern.compile("([0-9]{1,3})号([A-Za-z])").matcher(seat);
-                    if (converted.matches()) {
-                        seat = String.format(java.util.Locale.ROOT,"%03d%s",Integer.parseInt(converted.group(1)),
-                                converted.group(2).toLowerCase(java.util.Locale.ROOT));
-                    }
-                    t.put("seat",seat);
-                    t.put("seatClass",field(s,"(硬卧代硬座|软卧代软座|动卧代二等座|软卧代二等座|卧代[一二]等座|新空调[硬软]座|商务座|特等座|一等座|二等座|硬座|软座|硬卧|软卧|无座)"));
-                    String number=field(s,"(?<![A-Za-z0-9])([A-Z]\\d{6})(?![A-Za-z0-9])");
-                    String serial=field(s,"(?<![0-9])((?:\\d\\s?){14}[A-Z](?:\\s?\\d){6})(?![0-9A-Z])").replaceAll("\\s","");
-                    if(!number.isEmpty())t.put("printedNumber",number);
-                    if(!serial.isEmpty())t.put("printedSerial",serial);
-                    r.put("ticket",t);
-                    if (r.optString("date").isEmpty() && r.optString("from").isEmpty() && r.optString("train").isEmpty()) {notice("没有读出纸票，请换一张清晰照片。");return;}
-                    if(!isDestroyed() && main.getUrl()!=null && main.getUrl().startsWith(START))
-                        main.evaluateJavascript("reviewPaperTicket("+r.toString()+")",null);
-                } catch(Exception e){ notice("未能读取票面字段。"); }
-            }).addOnFailureListener(e->notice("无法识别这张照片。")).addOnCompleteListener(task->{
-                reader.close(); if(temporary!=null)temporary.delete();
-            });
-        } catch(Exception e){reader.close();if(temporary!=null)temporary.delete();notice("无法打开票面照片。");}
+        recognizing=true;
+        notice("正在本机识别票面…");
+        new Thread(()->{
+            try {
+                JSONObject observations=PaperPhotoReader.read(getContentResolver(),uri);
+                String json=JSONObject.quote(observations.toString()).replace("\u2028","\\u2028").replace("\u2029","\\u2029");
+                runOnUiThread(()->{
+                    if(!isDestroyed() && START.equals(Uri.parse(String.valueOf(main.getUrl())).buildUpon().fragment(null).encodedQuery(null).build().toString()))
+                        main.evaluateJavascript("reviewPaperTicket(RailwayPaperScan.read(JSON.parse("+json+")))",null);
+                });
+            } catch(Exception e) { runOnUiThread(()->{if(!isDestroyed()) notice("无法读取照片，请重拍或换一张清晰照片。");}); }
+            finally { if(temporary!=null) temporary.delete(); runOnUiThread(()->recognizing=false); }
+        },"paper-photo-reader").start();
     }
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if(saved!=null) {
+            String file=saved.getString("ticket-camera-file");
+            if(file!=null && file.matches("scan-[\\w-]+\\.jpg")) cameraFile=new File(new File(getCacheDir(),"ticket-camera"),file);
+        }
         assets = new WebViewAssetLoader.Builder().addPathHandler("/atlas/",
                 new WebViewAssetLoader.AssetsPathHandler(this)).build();
         frame = new FrameLayout(this);
@@ -143,8 +114,24 @@ public final class AtlasActivity extends Activity {
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
                 Uri url = req.getUrl();
-                if ("https".equals(url.getScheme()) && WebViewAssetLoader.DEFAULT_DOMAIN.equals(url.getHost())
-                        && "/atlas/index.html".equals(url.getPath())) return false;
+                boolean bundled = ORIGIN.equals(url.getScheme() + "://" + url.getEncodedAuthority());
+                String path = url.getEncodedPath();
+                if (bundled && ("/atlas/index.html".equals(path)
+                        || "/atlas/station-directory/rail-offline/index.html".equals(path))) return false;
+                if (bundled) {
+                    if (!req.isForMainFrame()) return true;
+                    // Only the shipped pages may navigate inside the app. Never forward
+                    // local queries or fragments to the external download destination.
+                    if ("/atlas/guide/index.html".equals(path) || "/atlas/guide/features.html".equals(path)
+                            || "/atlas/guide/points.html".equals(path) || "/atlas/release/index.html".equals(path)
+                            || "/atlas/ticket/index.html".equals(path)) return false;
+                    if ("/atlas/ticket/".equals(path)) {
+                        v.loadUrl(ORIGIN + "/atlas/ticket/index.html");
+                        return true;
+                    }
+                    if (!req.hasGesture() || !"/atlas/guide/railway-passport-points-1.4.1.zip".equals(path)) return true;
+                    url = Uri.parse("https://wongary.github.io/railway-atlas/guide/railway-passport-points-1.4.1.zip");
+                }
                 if (req.isForMainFrame() && ("https".equals(url.getScheme()) || "http".equals(url.getScheme()))) {
                     try { startActivity(new Intent(Intent.ACTION_VIEW,url)); }
                     catch (ActivityNotFoundException e) { notice("手机上没有可打开链接的浏览器。"); }
@@ -290,7 +277,10 @@ public final class AtlasActivity extends Activity {
         else main.evaluateJavascript("typeof closeTopMapPanel === 'function' && closeTopMapPanel()",
                 result -> { if (!"true".equals(result)) finish(); });
     }
-    @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); main.saveState(out); }
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out); main.saveState(out);
+        if(cameraFile!=null) out.putString("ticket-camera-file",cameraFile.getName());
+    }
     @Override protected void onDestroy() {
         discardArchive();
         if (popup != null) closePopup(popup);

@@ -62,8 +62,15 @@ final class StationBoardUITests: XCTestCase {
                 ($0["nationalOverview"] == "true" && number($0, "lines") > 1_000))
         }
         tap(app.buttons["map-open-sidebar"], in: app)
+        let sidebarClose=app.buttons["sidebar-close"]
+        XCTAssertTrue(sidebarClose.waitForExistence(timeout: 10),app.debugDescription)
         let search = app.textFields["搜索城市、车站、线路"]
-        tap(search, in: app)
+        XCTAssertTrue(search.waitForExistence(timeout: 10),app.debugDescription)
+        for _ in 0..<3 {
+            search.tap()
+            if app.keyboards.firstMatch.waitForExistence(timeout: 3) { break }
+        }
+        XCTAssertTrue(app.keyboards.firstMatch.exists,app.debugDescription)
         search.typeText("beijing\n")
         tap(app.buttons["sidebar-close"], in: app)
         let city = try await wait("02-beijing") {
@@ -128,6 +135,40 @@ final class StationBoardUITests: XCTestCase {
     }
 
     @MainActor
+    func testHybridCreditsInManualOnly() throws {
+        continueAfterFailure=false
+        let app=XCUIApplication()
+        let folder=try XCTUnwrap(ProcessInfo.processInfo.environment["ATLAS_STATION_TEST_DIR"])
+        app.launchArguments=["--ui-smoke",folder+"/credits-"+UUID().uuidString,"--hybrid-guide-check","-AppleLanguages","(zh-Hans)"]
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        let launcher=app.buttons["map-open-sidebar"]
+        XCTAssertTrue(launcher.waitForExistence(timeout:20))
+        func checkMap(){
+            XCTAssertFalse(app.descendants(matching:.any)["basemap-credit-line"].exists)
+            XCTAssertFalse(app.links.matching(NSPredicate(format:"label CONTAINS 'Vantor' OR label CONTAINS 'OpenMapTiles'")).firstMatch.exists)
+        }
+        checkMap()
+        let shot=XCTAttachment(screenshot:XCUIScreen.main.screenshot())
+        shot.name="satellite-labels-no-credit-strip";shot.lifetime = .keepAlways;add(shot)
+        tap(app.buttons["collapse-map-launcher"],in:app)
+        checkMap()
+        tap(app.buttons["restore-map-launcher"],in:app)
+        tap(app.buttons["map-toolbar-settings"],in:app)
+        tap(app.buttons["atlas-guide-open"],in:app)
+        let topic=app.buttons["地图来源与版权"]
+        XCTAssertTrue(topic.waitForExistence(timeout:15),app.debugDescription)
+        for _ in 0..<4 where !topic.isHittable {app.swipeUp()}
+        tap(topic,in:app)
+        let source=app.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS 'Vantor'")).firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout:10),app.debugDescription)
+        tap(app.buttons["atlas-guide-close"],in:app)
+        tap(app.buttons["完成"],in:app)
+        XCTAssertTrue(launcher.waitForExistence(timeout:10))
+        checkMap()
+    }
+
+    @MainActor
     func testMapFillsScreenAndGlassButtonsRemainUsable() async throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -178,9 +219,9 @@ final class StationBoardUITests: XCTestCase {
         tap(app.buttons["map-zoom-in"], in: app)
         tap(app.buttons["map-zoom-out"], in: app)
         tap(app.buttons["map-fit"], in: app)
-        tap(app.buttons["map-mode"], in: app)
-        // The status card behind the menu also has a button with this label.
-        tap(app.collectionViews.buttons["隐藏状态卡"], in: app)
+        let dismissStatus = app.buttons["map-status-dismiss"]
+        tap(dismissStatus, in: app)
+        XCTAssertTrue(dismissStatus.waitForNonExistence(timeout: 5))
         tap(gear, in: app)
         let master = app.sliders["opacity-surfaceGroupOpacity"]
         XCTAssertTrue(master.waitForExistence(timeout: 10) && master.isHittable)
@@ -205,7 +246,8 @@ final class StationBoardUITests: XCTestCase {
         checkMap()
         capture("map-landscape")
         tap(app.buttons["map-mode"], in: app)
-        tap(app.collectionViews.buttons["显示状态卡"], in: app)
+        tap(app.buttons["显示状态卡"].firstMatch, in: app)
+        XCTAssertTrue(dismissStatus.waitForExistence(timeout: 5))
         app.terminate()
         XCUIDevice.shared.orientation = .portrait
         app.launch()
@@ -295,7 +337,7 @@ final class StationBoardUITests: XCTestCase {
             XCTAssertLessThan(ask.frame.minY, entry.frame.minY)
             if train == "D174" {
                 tap(ask, in: app, scrolling: inspector)
-                XCTAssertTrue(app.buttons["gpt-send"].waitForExistence(timeout: 10))
+                XCTAssertTrue(app.buttons["gpt-send"].waitForExistence(timeout: 10), app.debugDescription)
                 tap(app.buttons["关闭"], in: app)
             }
             tap(entry, in: app, scrolling: inspector)
@@ -305,7 +347,7 @@ final class StationBoardUITests: XCTestCase {
                 let lines = app.buttons["station-board-lines"]
                 let line = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "station-board-line-")).firstMatch
                 tap(lines, in: app)
-                XCTAssertTrue(line.waitForExistence(timeout: 10))
+                XCTAssertTrue(line.waitForExistence(timeout: 10), app.debugDescription)
                 tap(lines, in: app)
                 XCTAssertFalse(line.exists)
             }

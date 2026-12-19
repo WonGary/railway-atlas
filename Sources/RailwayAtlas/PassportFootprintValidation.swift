@@ -7,6 +7,160 @@ import SwiftUI
 
 @MainActor
 enum PassportFootprintValidation {
+    #if os(macOS)
+    /// Explicit test entry. Only constructs public schedule examples in memory, with an isolated library.
+    static func publicRoutes(_ input:URL,output:URL) async throws {
+        struct Example:Decodable {let date,train,from,to,departure:String}
+        let fixtures=try JSONDecoder().decode([Example].self,from:Data(contentsOf:input))
+        guard (1...12).contains(fixtures.count) else {throw DataError.invalid("公开样例数量异常")}
+        let store=ExperienceStore(directory:output.appendingPathComponent("isolated"))
+        if let i = CommandLine.arguments.firstIndex(of:"--passport-local-summary"),
+           CommandLine.arguments.indices.contains(i+1) {
+            struct Archive: Decodable { let journeys: [RailJourney] }
+            let data = try Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[i+1]))
+            let rides = try JSONDecoder().decode(Archive.self,from:data).journeys.filter(\.isPersonalTravel)
+            let result = try await store.passportFootprint(rides)
+            let missing = result.missing
+            let queue=PassportReviewBatch(missing)
+            let queued=Set(queue.items.map{$0.missing.id})
+            let complete=Set(result.mapRides.filter{!$0.partial}.map(\.id))
+            guard queued.isDisjoint(with:complete),queued==Set(result.unresolved.map(\.id)),
+                  queued.count+complete.count==result.confirmed.count else{
+                throw DataError.invalid("已接通的行程仍在缺口队列，或遗漏了缺段")
+            }
+            let coverages = missing.compactMap { $0.coverage }
+            let openJoins = coverages.reduce(0) { count, c in
+                count + (c.brokenJoins.count - c.overviewJoinIndices.count)
+            }
+            let gaps = coverages.reduce(0) { $0 + $1.gaps.count }
+            var counts: [String:Int] = [
+                "rides":rides.count,"mapped":result.mapRides.count,
+                "reviewRides":queued.count,"complete":complete.count,
+                "whole":result.sections.count,"partial":result.mapRides.filter(\.partial).count,
+                "noTable":missing.filter{$0.timetable == nil}.count,
+                "noCoverage":missing.filter{$0.coverage == nil}.count,
+                "error":missing.filter{$0.coverageIssue != nil}.count,
+                "gaps":gaps,"openJoins":openJoins,
+                "verifiedMetres":Int((result.metres-result.inferredMetres).rounded())
+            ]
+            let atlas = NationalJourneyPaths.shared
+            func countPins(_ a:String,_ b:String) async throws -> Int {
+                let first=try await atlas.referencePin(a)
+                let last=try await atlas.referencePin(b)
+                return [first,last].compactMap{$0}.count
+            }
+            for row in result.unresolved {
+                guard let c=row.coverage, let ev=row.timetable else {
+                    let options=try? await PassportLineAtlas.rideOptions(row.journey)
+                    let n=try await countPins(row.journey.from,row.journey.to)
+                    counts["wholePins/\(n)",default:0]+=1
+                    counts["wholeOptions/\(min(options?.options.count ?? 0,3))",default:0]+=1
+                    let ids = PassportLineAtlas.sharedLines([row.journey.from,row.journey.to],train:row.journey.train)
+                    counts["wholeShared/\(min(ids.count,2))",default:0]+=1
+                    continue
+                }
+                for gap in c.gaps {
+                    let pins=try await countPins(gap.from,gap.to)
+                    counts["gapPins/\(pins)",default:0]+=1
+                    let kind=ev.referenceOnly ? "ref":ev.kilometres.isEmpty ? "timed":"dated"
+                    let raw=try await atlas.mapAlternatives(from:gap.from,to:gap.to)
+                    let n=c.eligibleChoices[gap.id]?.count
+                    let key=n.map{"plan\(min($0,3))"} ?? "raw\(min(raw.count,3))"
+                    counts["gap/\(kind)/\(key)",default:0]+=1
+                    if gap.reason.contains("不同") { counts["disagreement",default:0]+=1 }
+                    let ids=PassportLineAtlas.sharedLines([gap.from,gap.to],train:row.journey.train)
+                    let m=ev.corridorDistance ? "corridor":(ev.referenceOnly ? "ref":"fare")
+                    counts["blocked/\(m)/\(min(ids.count,2))/\(min(raw.count,2))",default:0]+=1
+                }
+                for i in c.brokenJoinIndices where !c.overviewJoinIndices.contains(i) {
+                    let d=c.overviewJoinMetres(at:i) ?? .infinity
+                    let band=d<180 ? "near":d<800 ? "station":"far"
+                    let sides=c.inferred.filter{$0.id==i || $0.id==i-1}
+                    counts["join/\(band)/\(sides.count)",default:0]+=1
+                    let ids=PassportLineAtlas.sharedLines(Array(c.stopNames[i-1...i+1]),train:row.journey.train)
+                    let phys=sides.filter{$0.choice.hasPrefix("physical-rail/")}.count
+                    counts["endpoints/\(band)/\(phys)/\(min(ids.count,2))",default:0]+=1
+                }
+            }
+            try JSONSerialization.data(withJSONObject:counts,options:.sortedKeys)
+                .write(to:output.appendingPathComponent("route-counts.json"),options:.atomic)
+        }
+        var rows=[[String:Any]]()
+        for spec in fixtures {
+            var ticket=RailJourney(date:spec.date,train:spec.train,from:spec.from,to:spec.to,departure:spec.departure,status:.travelled,source:"公开排图测试")
+            ticket.setPassenger(.mine)
+            var row:[String:Any]=["train":spec.train,"date":spec.date,"from":spec.from,"to":spec.to,
+                "bundle":Bundle.main.bundleURL.path,"build":Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? ""]
+            row["localTimetableEdition"]=store.library.lulu?.edition ?? ""
+            // Use the same whole/partial/manual selection as the passport panel; never
+            // inject a precomputed fixture route into the map that we are testing.
+            let snapshot=try await store.passportFootprint([ticket])
+            let whole=try? await store.passengerRoute(ticket,allowNetwork:false)
+            if let whole {row["fullRouteMetres"]=whole.distance}
+            if let evidence=try await store.historicalPassengerRoutes.evidence(for:ticket),
+               let cov=try await store.passportPartialRoute(ticket,evidence:evidence) {
+                row["matched"]=cov.matched;row["total"]=cov.total;row["inferred"]=cov.inferred.count
+                row["routeNotes"]=cov.routeNotes
+                row["gaps"]=cov.gaps.map(\.id);row["brokenJoins"]=cov.brokenJoins
+                row["stationSeams"]=cov.stationSeams.map{["station":$0.station,"metres":$0.metres] as [String:Any]}
+                row["stationNotes"]=cov.stationSeams.map{["station":$0.station,"text":cov.stationNotes[$0.stopIndex] ?? ""]}
+                row["overviewJoins"]=cov.stationSeams.filter{cov.overviewJoinIndices.contains($0.stopIndex)}.map{["station":$0.station,"gapMetres":cov.overviewJoinMetres(at:$0.stopIndex) ?? -1] as [String:Any]}
+                var legs=[[String:Any]]()
+                for i in 0..<cov.total {
+                    var entry:[String:Any]=["index":i,"from":cov.stopNames[i],"to":cov.stopNames[i+1]]
+                    if let g=cov.gaps.first(where:{$0.id==i}) {entry["status"]="gap";entry["reason"]=g.reason}
+                    else if let p=cov.inferred.first(where:{$0.id==i}) {entry["status"]="reference";entry["source"]=p.source;entry["vertices"]=p.points.count;entry["metres"]=p.metres}
+                    else if let run=cov.runs.first(where:{$0.id<=i && i<$0.id+$0.count}) {entry["status"]="verified";entry["source"]=run.sources.joined(separator:" / ");entry["vertices"]=run.legs[i-run.id].count;entry["metres"]=RailTrackJourney.length(run.legs[i-run.id])}
+                    legs.append(entry)
+                }
+                row["legs"]=legs
+                row["stampEligibleMetres"]=max(0,snapshot.metres-snapshot.inferredMetres)
+                row["kilometreStamps"]=snapshot.stamps.map(\.id).filter{$0.hasPrefix("km/")}
+                row["footprintBucket"]=snapshot.sections.first.map{$0.assembled ? "assembled":"whole"} ?? "partial"
+                let map=RailwayMapStore()
+                let rides=snapshot.mapRides
+                row["overviewJourneys"]=rides.count
+                row["overviewPartial"]=rides.first?.partial ?? false
+                row["overviewVerified"]=rides.flatMap(\.verifiedLegs).count
+                row["overviewReference"]=rides.flatMap(\.referenceLegs).count
+                row["countedFootprintMetres"]=snapshot.metres
+                map.showFootprint(rides.flatMap(\.verifiedLegs),references:rides.flatMap(\.referenceLegs))
+                row["mapLayers"]=map.lineFocus?.inspectionLayers.map {[
+                    "ink":$0.ink.rawValue,"legs":$0.parts.count,"dashed":!$0.ink.stroke.dash.isEmpty] as [String:Any]} ?? []
+                let view=PassportPartialRouteView(coverage:cov).padding(12).frame(width:620)
+                    .background(Color.white).environment(\.colorScheme,.light)
+                let render=ImageRenderer(content:view);render.scale=1
+                if let image=render.nsImage,let tiff=image.tiffRepresentation,
+                   let png=NSBitmapImageRep(data:tiff)?.representation(using:.png,properties:[:]){
+                    try png.write(to:output.appendingPathComponent("public-route-\(rows.count).png"),options:.atomic)
+                } else {throw DataError.invalid("分段核对视图未生成：\(spec.train)")}
+            } else if whole != nil {
+                row["footprintBucket"]="whole";row["overviewJourneys"]=snapshot.mapRides.count
+                row["overviewVerified"]=snapshot.mapRides.flatMap(\.verifiedLegs).count
+                row["overviewReference"]=snapshot.mapRides.flatMap(\.referenceLegs).count
+                row["stampEligibleMetres"]=snapshot.metres-snapshot.inferredMetres
+            } else {row["unavailable"]=true}
+            rows.append(row)
+            try JSONSerialization.data(withJSONObject:rows,options:[.prettyPrinted,.sortedKeys]).write(to:output.appendingPathComponent("public-routes.json"),options:.atomic)
+        }
+        guard let resources=Bundle.main.resourceURL else{throw DataError.invalid("缺少包内数据目录")}
+        let a=try DatedTrainLookup.publishedReferences(.init(train:"T97",day:"2010-11-29"),resources:resources)
+        let b=try DatedTrainLookup.publishedCalendar(.init(train:"G337",day:"2026-11-24"),resources:resources)
+        let c=try DatedTrainLookup.publishedCalendar(.init(train:"G337",day:"2010-11-29"),resources:resources)
+        let h=try DatedTrainLookup.publishedCalendar(.init(train:"G1",day:"2016-03-10"),resources:resources)
+        let inactive=try DatedTrainLookup.publishedCalendar(.init(train:"G1",day:"2016-02-08"),resources:resources)
+        let snap=try DatedTrainLookup.publishedReferences(.init(train:"D1",day:"2016-03-10"),resources:resources)
+        let next=try DatedTrainLookup.publishedCalendar(.init(train:"D1",day:"2016-03-11"),resources:resources)
+        let known=a.contains{$0.kind == .reference && $0.table.stops.first?.station=="北京西" && $0.table.stops.last?.station=="九龙"}
+        let current=b.contains{$0.kind == .calendar && $0.table.stops.first?.station=="北京西" && $0.table.stops.last?.station=="南昌西"}
+        let workbook=h.contains{$0.kind == .calendar && $0.table.stops.map(\.station)==["北京南","南京南","上海虹桥"] && $0.table.start==540 && $0.table.end==828}
+        let ref=snap.contains{$0.kind == .reference && $0.table.stops.map(\.station)==["北京","唐山北","北戴河","沈阳"]}
+        let result:[String:Any]=["T97-2010-reference":known,"G337-2026-calendar":current,"G337-2010-no-calendar":c.isEmpty,
+                                "G1-2016-dated":workbook,"G1-2016-excluded":inactive.isEmpty,"D1-2016-reference":ref,"D1-no-extrapolation":next.isEmpty]
+        try JSONSerialization.data(withJSONObject:result,options:.sortedKeys).write(to:output.appendingPathComponent("public-archive-check.json"),options:.atomic)
+        guard known,current,c.isEmpty,workbook,inactive.isEmpty,ref,next.isEmpty else{throw DataError.invalid("时刻档案的固定正反例不符")}
+    }
+    #endif
     static let flag = "--passport-footprints-check"
     private struct Receipt: Encodable {
         var status = "FAIL"
@@ -153,6 +307,12 @@ enum PassportFootprintValidation {
 
         var expanded = try PassportActivity.segment(train, from: "海石湾", to: "平安驿")
         expanded.id = confirmed.id; expanded.status = .travelled
+        if CommandLine.arguments.contains("--wide-ledger") {
+            var paper = PassportTicket()
+            paper.paperKind = "报销凭证"; paper.coach = "02"; paper.seat = "08F"
+            paper.seatClass = "二等座"; paper.fare = "28.5"; paper.printedNumber = "A000001"
+            expanded.ticket = paper
+        }
         try require(passport.save(expanded), "编辑上车站失败")
         let edited = try await load(passport.journeys, reuse: measured)
         try require(abs(edited.metres - path.distance) < 0.01 && edited.sections.first?.legs.count == 2, "修改区间后仍显示旧足迹")
@@ -221,7 +381,7 @@ enum PassportFootprintValidation {
     private static func capturePassport(_ model: ExperienceStore, _ passport: JourneyStore, directory: URL) async throws {
         let host = NSHostingView(rootView: ScrollView { RailwayPassportView().padding(18) }.background(.background)
             .environmentObject(model).environmentObject(passport))
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 830, height: 940),
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: CommandLine.arguments.contains("--wide-ledger") ? 1026 : 830, height: 940),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
         defer { window.close() }

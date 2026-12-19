@@ -46,10 +46,11 @@ struct PassengerArchiveSheets: Codable {
         var matches=[(evidence:HistoricalPassengerRoutes.Evidence, gap:Int)]()
         guard let tripDay=PublicPassengerCalendar.day(ride.date) else{return nil}
         for s in sheets where !numbers.isDisjoint(with:s.codes) {
-            let pairs=s.calls.indices.filter{s.calls[$0].station==ride.from}.flatMap{a in s.calls.indices.filter{$0>a && s.calls[$0].station==ride.to}.map{(a,$0)}}
-            guard pairs.count==1,let (a,b)=pairs.first,let dep=s.calls[a].departure,
-                  ride.departure.isEmpty || ticketTime==dep%1440,
+            let ranges=RailStationCall.ranges(in: s.calls.map(\.station), from: ride.from, to: ride.to)
+                .filter { r in s.calls[r.lowerBound].departure.map { ride.departure.isEmpty || ticketTime == $0 % 1440 } == true }
+            guard ranges.count==1,let range=ranges.first,let dep=s.calls[range.lowerBound].departure,
                   let origin=RailCivilDate.addingDays(-(dep/1440),to:ride.date) else{continue}
+            let a=range.lowerBound,b=range.upperBound
             let reference=s.kind=="reference"
             if reference {
                 guard ticketTime != nil, s.edition.prefix(4)==origin.prefix(4) else{continue}

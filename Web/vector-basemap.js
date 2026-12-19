@@ -17,20 +17,20 @@ const AtlasVectorBasemap = (() => {
   let darkTheme = false;
 
   const light = {
-    ocean: "#cbdfe4", water: "#c7dfe4", waterLine: "#a8cbd2",
-    land: "#f0f0e9", park: "#e1e9de", forest: "#d9e4d8", farmland: "#e9eadd",
-    residential: "#e9e9e3", industrial: "#e5e6e0",
-    roadCasing: "#d4d6cf", road: "#f7f7f2",
-    motorway: "#ded9cb", primary: "#e7e1d4", secondary: "#f3efe6",
-    boundary: "#b6b8af", label: "#56645f", labelHalo: "rgba(250,251,246,.92)"
+    ocean: "#d6e5e9", water: "#cbdfe6", waterLine: "#9ebdc9",
+    land: "#f3f3ef", park: "#e9eee7", forest: "#e2ebe2", farmland: "#eeeee6",
+    residential: "#eaeae7", industrial: "#e7e8e7",
+    roadCasing: "#dadddc", road: "#fafaf7",
+    motorway: "#cccfd1", primary: "#d7d9db", secondary: "#e1e2e1",
+    boundary: "#b4bbbe", label: "#58686f", labelHalo: "rgba(243,243,239,.80)"
   };
   const dark = {
-    ocean: "#172a35", water: "#203541", waterLine: "#38515d",
-    land: "#222b2e", park: "#2a3834", forest: "#2c3d35", farmland: "#303833",
-    residential: "#293134", industrial: "#2b3336",
-    roadCasing: "#263033", road: "#3b474a",
-    motorway: "#5e605a", primary: "#555a55", secondary: "#484f4d",
-    boundary: "#535e60", label: "#aab7b5", labelHalo: "rgba(28,36,39,.95)"
+    ocean: "#182a37", water: "#213747", waterLine: "#3f5b6b",
+    land: "#20282f", park: "#27343a", forest: "#2a393e", farmland: "#292f33",
+    residential: "#292f35", industrial: "#2c3339",
+    roadCasing: "#232a31", road: "#3a444b",
+    motorway: "#4c5a64", primary: "#43515b", secondary: "#3c4851",
+    boundary: "#49575e", label: "#a5b5bd", labelHalo: "rgba(32,40,47,.80)"
   };
 
   function palette() {
@@ -38,8 +38,8 @@ const AtlasVectorBasemap = (() => {
   }
 
   function nameOf(properties = {}) {
-    return properties["name:zh-Hans"] || properties["name_zh-Hans"] || properties["name:zh"] ||
-      properties.name_zh || properties.name || properties["name:en"] || properties.name_en || "";
+    return properties.name || properties["name:zh-Hans"] || properties["name_zh-Hans"] ||
+      properties["name:zh"] || properties.name_zh || properties["name:en"] || properties.name_en || "";
   }
 
   function kindOf(layerName, properties = {}) {
@@ -88,9 +88,15 @@ const AtlasVectorBasemap = (() => {
       return { color: colors.waterLine, width: Math.max(0.7, (zoom - 4) * 0.14), casing: 0 };
     }
     if (layerName === "boundary" || layerName === "boundaries") {
-      return { color: colors.boundary, width: 0.8, casing: 0, dash: [4, 4] };
+      return { color: colors.boundary, width: zoom < 12 ? .55 : .75, casing: 0, dash: [2, 4] };
     }
-    if (/motorway|trunk/.test(kind)) return { color: colors.motorway, width: Math.min(4.1, 1.5 + (zoom - 5) * 0.22), casing: 1.4 };
+    if (zoom < 13) {
+      if (/motorway|trunk/.test(kind)) return {color:colors.motorway,width:zoom<8?.65:1.15,casing:0};
+      if (/primary/.test(kind)) return {color:colors.primary,width:.85,casing:0};
+      if (zoom >= 11 && /secondary|tertiary/.test(kind)) return {color:colors.secondary,width:.55,casing:0};
+      return null;
+    }
+    if (/motorway|trunk/.test(kind)) return { color: colors.motorway, width: Math.min(3, 1.6 + (zoom - 13) * 0.18), casing: .5 };
     if (/primary/.test(kind)) return { color: colors.primary, width: Math.min(3.4, 1.2 + (zoom - 5) * 0.19), casing: 1.1 };
     if (/secondary|tertiary/.test(kind)) return { color: colors.secondary, width: Math.min(2.6, 0.9 + (zoom - 6) * 0.15), casing: 0.8 };
     return { color: colors.road, width: Math.max(0.5, Math.min(2.2, 0.55 + (zoom - 7) * 0.12)), casing: 0.45 };
@@ -146,8 +152,8 @@ const AtlasVectorBasemap = (() => {
     if (layerName.startsWith("place")) {
       const kind = kindOf(layerName, properties);
       if (/^(country|state|capital|state_capital|city)$/.test(kind)) return zoom >= 4;
-      if (kind === "town") return zoom >= 8;
-      return zoom >= 12;
+      if (kind === "town") return zoom >= 10;
+      return zoom >= 13;
     }
     if (layerName.startsWith("water")) return zoom >= 10;
     const major = /^(motorway|trunk|primary|secondary|tertiary)$/.test(roadKind(properties));
@@ -225,7 +231,8 @@ const AtlasVectorBasemap = (() => {
     for (const record of tile.lines) {
       if (!visible(record)) continue;
       const {name, feature} = record;
-      drawLine(context, feature, size / feature.extent, lineStyle(name, feature.properties, colors, coords.z));
+      const style=lineStyle(name, feature.properties, colors, coords.z);
+      if(style) drawLine(context, feature, size / feature.extent, style);
     }
     context.restore();
 
@@ -251,7 +258,7 @@ const AtlasVectorBasemap = (() => {
           box.right > left && box.left < right)) continue;
       drawLabel(context, text, point, coords.z, important);
       placed.push({left, right, y:point.y});
-      if (placed.length >= (coords.z >= 15 ? 5 : 3)) break;
+      if (placed.length >= (coords.z >= 15 ? 5 : coords.z >= 12 ? 3 : 2)) break;
     }
   }
 

@@ -12,7 +12,7 @@ const screenshots = process.env.RAILWAY_PANEL_SCREENSHOTS;
 const surfaces = [
   ["panel","panelBackgroundOpacity"], ["inspector","inspectorBackgroundOpacity"], ["assistant","assistantOpacity"],
   ["topbar","topbarOpacity"], ["playback","playbackOpacity"], ["legend","legendOpacity"], ["zoom","zoomOpacity"],
-  ["coordinates","coordinatesOpacity"], ["scale","scaleOpacity"], ["status","statusOpacity"], ["credits","creditsOpacity"],
+  ["coordinates","coordinatesOpacity"], ["scale","scaleOpacity"], ["status","statusOpacity"],
   ["info","infoOpacity"], ["lineFocus","lineFocusOpacity"], ["history","historyOpacity"], ["stationDialog","stationDialogOpacity"],
   ["chatHistory","chatHistoryOpacity"], ["favoriteEditor","favoriteEditorOpacity"], ["notice","noticeOpacity"],
   ["mapError","mapErrorOpacity"], ["toast","toastOpacity"], ["shelf","shelfOpacity"]
@@ -225,7 +225,7 @@ async function exercise({browser,url}, phone, opacityOnly = false) {
     await board.locator("[data-directory-group=lines] > summary").click();
     const line = board.locator("summary").filter({hasText:/^京九线 ·/});
     if (phone) await line.tap(); else await line.click();
-    const showLine = board.getByRole("button",{name:/地图查看沿线站点/});
+    const showLine = board.getByRole("button",{name:/地图查看全线/});
     if (phone) await showLine.tap(); else await showLine.click();
     await page.waitForFunction(()=>LineFocus.active?.title==="京九线" && LineFocus.active.parts.length>0);
     await fold("lineFocusBar"); await restore("lineFocusBar");
@@ -263,9 +263,9 @@ async function exercise({browser,url}, phone, opacityOnly = false) {
     await $("#pref-mode").selectOption("online");
     await press('[data-view="layers"]'); await $("#baseLayer").selectOption("osm");
     await closeWorkspace();
-    await fold("basemapCreditLine"); await restore("basemapCreditLine");
-    assert.equal(await $("#basemapCreditLine a").first().getAttribute("href"),"https://www.openstreetmap.org/copyright");
-    assert.equal(folded.size,20);
+    assert.equal(await $("#basemapCreditLine").count(),0);
+    assert.equal(await $("a[href='./guide/index.html#credits']").count(),1);
+    assert.equal(folded.size,19);
     assert.deepEqual(errors,[]);
     console.log(`${size.width}×${size.height}: ${surfaces.length} independent sliders, three modes, persistence/import, actual ${phone?"touch pan/taps":"mouse drag/clicks"}, ${folded.size} fold/restore targets: ${[...folded].join(", ")}`);
   } finally { await context.close(); }

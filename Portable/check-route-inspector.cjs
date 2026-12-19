@@ -107,6 +107,7 @@ async function runUI({browser, devices, url, testHooks},phone) {
     await inspector.locator("[data-leg]").filter({hasText:"太原 → 忻州"}).click();
     await inspector.getByRole("button",{name:/北同蒲线全线/}).click();
     await page.waitForFunction(()=>LineFocus.active?.parts.length>0 && document.querySelector("#infoContent .rail-sequence"));
+    if (await page.locator('#infoPanel[data-line-sheet="compact"]').count()) await page.click("#lineStationSheet");
     const physicalStops=await page.locator("#infoContent .rail-sequence li").count();
     assert.ok(physicalStops>10);
     await page.locator("#infoContent .rail-sequence button").filter({hasText:/^忻州$/}).click();

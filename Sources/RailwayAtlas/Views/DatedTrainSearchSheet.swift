@@ -65,6 +65,9 @@ struct DatedTrainSearchSheet: View {
             Divider()
             if busy { ProgressView("正在查本机时刻库…").controlSize(.small) }
             if let message { Text(message).font(.callout).foregroundStyle(.secondary) }
+            Link("历年时刻档案：查版次、停站或下载离线库",
+                 destination: URL(string:"https://wongary.github.io/railway-atlas/data/train-history/")!)
+                .font(.callout)
             if !Self.hasBundledCalendar {
                 Link("查网页版历史排图（按始发日）", destination: URL(string: "https://wongary.github.io/railway-atlas/#datedTimetable")!)
                     .font(.callout)
@@ -144,7 +147,7 @@ struct DatedTrainSearchSheet: View {
             task = Task {
                 do {
                     let response = try await PassportTimetableSearch.run(q, resources: root, paths: .shared, archived: library.archived,
-                        current: library.lulu, saved: library.archive?.timetables ?? [])
+                        current: library.lulu, saved: library.archive?.timetables ?? [], history: model.historicalPassengerRoutes, crtransfer: library.crtransfer)
                     guard !Task.isCancelled, ticket == generation else { return }
                     result = response; selected = response.hits.first?.id; busy = false
                 } catch {
@@ -162,7 +165,7 @@ struct DatedTrainSearchSheet: View {
         }
     }
     private func direction(_ h: DatedTrainHit) -> String {
-        "\(h.table.stops.first?.station ?? "—") → \(h.table.stops.last?.station ?? "—")"
+        "\(h.table.stops.first?.stationKey ?? "—") → \(h.table.stops.last?.stationKey ?? "—")"
     }
     @ViewBuilder private func detail(_ h: DatedTrainHit) -> some View {
         Text("\(h.table.train)　\(direction(h))").font(.headline).textSelection(.enabled)
@@ -175,7 +178,7 @@ struct DatedTrainSearchSheet: View {
             ForEach(Array(h.table.stops.enumerated()), id: \.offset) { i, stop in
                 GridRow {
                     Text("\(i+1)").foregroundStyle(.secondary)
-                    Text(stop.station)
+                    Text(h.table.stopLabel(at: i))
                     Text(DatedTrainQuery.clock(stop.arrival)); Text(DatedTrainQuery.clock(stop.departure))
                 }
             }
