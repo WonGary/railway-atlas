@@ -4,6 +4,7 @@ import re
 import subprocess
 import time
 from html.parser import HTMLParser
+import plistlib
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -80,12 +81,30 @@ def main():
     package = shell("dumpsys", "package", PACKAGE)
     if not re.search(r"(?m)^\s*versionName=" + re.escape(version) + r"\s*$", package):
         raise RuntimeError(f"Installed Android package does not report version {version}")
-    find(version, (badge.title,) if badge.title else ())
+    major, minor, patch = map(int, version.split("."))
+    build = int(plistlib.loads((root / "Config/Info.plist").read_bytes())["CFBundleVersion"])
+    code = (major * 1_000_000 + minor * 1_000 + patch) * 100 + build
+    if not re.search(r"(?m)^\s*versionCode=" + str(code) + r"\b", package):
+        raise RuntimeError(f"Installed Android package does not report versionCode {code}")
+    if shell("settings", "get", "global", "airplane_mode_on") != "1":
+        raise RuntimeError("Expected the emulator to remain offline")
+    print(f"Installed {version} ({code}) with airplane mode on.", flush=True)
+    find("搜索车站")
+    find("全国")
     # r21 起顶栏按钮统一叫“面板”；手机上面板标题并入标签行，改认设置页的分组名。
     tap("打开面板", ("打开图层与工作区",))
     find("底图与站点", ("地图底图",))  # 分组标题会连同当前值一起读出，改认分组里的“地图底图”
     tap("设置")
     find("地图模式", ("地图设置",))
+    # Below 901 CSS pixels the compact header deliberately hides #versionBadge.
+    # Exercise the phone UI first, then verify the same installed APK's wide header.
+    try:
+        shell("wm", "size", "1600x2240")
+        shell("wm", "density", "240")
+        find(version, (badge.title,) if badge.title else ())
+    finally:
+        shell("wm", "density", "reset")
+        shell("wm", "size", "reset")
     print("Opened the offline map, layers and settings in the installed APK on Android 15.")
 
 
