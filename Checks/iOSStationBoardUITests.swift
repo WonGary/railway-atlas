@@ -24,7 +24,7 @@ final class StationBoardUITests: XCTestCase {
         }
         shot("compact-ride")
         tap(app.buttons["ride-details"],in:app)
-        tap(app.buttons["完成"].firstMatch,in:app)
+        tap(app.buttons["close-ride-details"].firstMatch,in:app)
         if isPad {
             tap(app.buttons["ask-map"],in:app)
             let menu=app.buttons["tablet-chat-layout"].firstMatch

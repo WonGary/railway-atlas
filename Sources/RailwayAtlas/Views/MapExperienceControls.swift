@@ -89,6 +89,12 @@ struct MapExperienceControls: View {
 
 #if os(iOS)
 /// Keep the map visible during a ride. Full details are a separate, user-opened sheet.
+private struct AtlasRideTouchStyle: ButtonStyle {
+    func makeBody(configuration:Configuration) -> some View {
+        configuration.label.contentShape(Rectangle()).opacity(configuration.isPressed ? 0.55 : 1)
+    }
+}
+
 struct MobileRideBar: View {
     @ObservedObject var player: RailMapPlayback
     let height: CGFloat
@@ -112,9 +118,9 @@ struct MobileRideBar: View {
                             .lineLimit(1).minimumScaleFactor(0.72)
                     }
                     Spacer(minLength: 0)
-                    Button(action: collapse) { Image(systemName:"chevron.down").frame(width:38,height:38) }
+                    Button(action: collapse) { Image(systemName:"chevron.down").frame(width:44,height:44).contentShape(Rectangle()) }
                         .accessibilityLabel("收起播放栏").atlasMapActionID("collapse-map-player")
-                    Button { player.stop() } label: { Image(systemName:"xmark.circle.fill").frame(width:38,height:38) }
+                    Button { player.stop() } label: { Image(systemName:"xmark.circle.fill").frame(width:44,height:44).contentShape(Rectangle()) }
                         .accessibilityLabel("退出地图漫游")
                 }
                 if !short {
@@ -134,18 +140,18 @@ struct MobileRideBar: View {
                         Picker("倍速",selection:$player.speed) {
                             ForEach([1.0,10,60,120,300,900],id:\.self) { Text("\(Int($0))×").tag($0) }
                         }
-                    } label: { Text("\(Int(player.speed))×").frame(minWidth:52,minHeight:40) }
+                    } label: { Text("\(Int(player.speed))×").frame(minWidth:52,minHeight:44).contentShape(Rectangle()) }
                     if short { scrubber } else { Text(player.liveSpeed).font(.caption.monospacedDigit()).frame(maxWidth:.infinity) }
                     Button { if player.follow { player.browse() } else { player.resumeFollowing() } } label: {
                         Label("跟随",systemImage:player.follow ? "location.fill" : "location")
                             .fixedSize().padding(.horizontal,8).frame(height:36)
-                            .background(player.follow ? Color.accentColor.opacity(0.16) : .clear,in:Capsule())
+                            .background(player.follow ? Color.accentColor.opacity(0.16) : .clear,in:Capsule()).contentShape(Rectangle())
                     }.accessibilityLabel("跟随列车").accessibilityValue(player.follow ? "开启" : "关闭")
-                    Button { detail = true } label: { Label("详情",systemImage:"ellipsis.circle").fixedSize().frame(minHeight:40) }
+                    Button { detail = true } label: { Label("详情",systemImage:"ellipsis.circle").fixedSize().frame(minWidth:56,minHeight:44).contentShape(Rectangle()) }
                         .accessibilityIdentifier("ride-details")
                 }.font(.system(size:14,weight:.medium))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AtlasRideTouchStyle())
             .padding(.horizontal,12).padding(.vertical,short ? 2 : 6)
             .frame(maxWidth:430)
             .atlasMapControl(.playback,radius:18)
@@ -165,7 +171,7 @@ struct MobileRideBar: View {
                             Text("\(train.serviceDate) · 按时刻模拟，非实时定位").font(.caption)
                         }.padding()
                     }.navigationTitle(train.train).navigationBarTitleDisplayMode(.inline)
-                        .toolbar { Button("完成") { detail=false } }
+                        .toolbar { Button("完成") { detail=false }.accessibilityIdentifier("close-ride-details") }
                 }.presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
             }
         }

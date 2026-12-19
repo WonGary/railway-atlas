@@ -344,7 +344,7 @@ struct MapScreen: View {
                             visibility.set(.playback, true)
                         } label: {
                             Label("显示播放栏", systemImage: "chevron.up")
-                                .atlasPadding(.horizontal, 12).atlasPadding(.vertical, 8)
+                                .atlasPadding(.horizontal, 12).atlasPadding(.vertical, 8).frame(minHeight:44).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .atlasMapControl(.playback, radius: 12 * uiScale)

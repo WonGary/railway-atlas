@@ -51,13 +51,11 @@ struct TabletMapWorkspace: View {
                     VStack(spacing:0) {
                         HStack(spacing:8) {
                             Menu {
-                                Picker("问答布局", selection:$dock) {
-                                    Label("靠左", systemImage:"sidebar.left").tag("left")
-                                    Label("靠右", systemImage:"sidebar.right").tag("right")
-                                    Label("浮窗", systemImage:"rectangle.on.rectangle").tag("float")
-                                }
+                                Button("靠左",systemImage:"sidebar.left") { dock="left" }
+                                Button("靠右",systemImage:"sidebar.right") { dock="right" }
+                                Button("浮窗",systemImage:"rectangle.on.rectangle") { dock="float" }
                                 Button("恢复默认大小和位置") { width=465; height=610; x=0.85; y=0.45 }
-                            } label: { Image(systemName:"rectangle.3.group").frame(width:44,height:44) }
+                            } label: { Image(systemName:"rectangle.3.group").frame(width:44,height:44).contentShape(Rectangle()) }
                             .accessibilityLabel("问答布局").accessibilityIdentifier("tablet-chat-layout")
                             HStack {
                                 Text("地图问答").font(.headline)
@@ -71,7 +69,7 @@ struct TabletMapWorkspace: View {
                                         x=min(1,max(0,x+v.translation.width/max(freeX,1)))
                                         y=min(1,max(0,y+v.translation.height/max(freeY,1)))
                                     })
-                            Button { store.showAssistant=false } label: { Image(systemName:"xmark").frame(width:44,height:44) }
+                            Button { store.showAssistant=false } label: { Image(systemName:"xmark").frame(width:44,height:44).contentShape(Rectangle()) }
                                 .accessibilityLabel("关闭问答").accessibilityIdentifier("tablet-chat-close")
                         }.padding(.horizontal,6)
                         Divider()
