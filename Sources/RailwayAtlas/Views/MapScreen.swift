@@ -210,6 +210,7 @@ struct MapScreen: View {
                                 Button(isShowing(.status) ? "隐藏状态卡" : "显示状态卡") {
                                     visibility.set(.status, !isShowing(.status))
                                 }
+                                .accessibilityIdentifier("map-status-menu-toggle")
                                 Button("状态卡回到右上角") { store.statusOffset = .zero; visibility.set(.status, true) }
                             }
                             .atlasMapActionID("map-mode")
@@ -438,8 +439,12 @@ struct MapScreen: View {
                 Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
                 Text(store.activeName).atlasFont(.subheadline.weight(.semibold)).lineLimit(1)
                 Spacer()
-                Button { visibility.set(.status, false) } label: { Image(systemName: "xmark").atlasFont(.caption2) }
-                    .buttonStyle(.plain).help("隐藏状态卡").accessibilityLabel("隐藏状态卡")
+                Button { visibility.set(.status, false) } label: {
+                    Image(systemName: "xmark").atlasFont(.caption2).frame(width: 18, height: 18).contentShape(Rectangle())
+                }
+                    .frame(minWidth: 36, minHeight: 36)
+                    .contentShape(Rectangle()).buttonStyle(.plain)
+                    .help("隐藏状态卡").accessibilityLabel("隐藏状态卡")
             }
             .frame(height: 24 * uiScale)
             .contentShape(Rectangle())
@@ -547,7 +552,7 @@ struct OfflineRailwayMap: View {
         GeometryReader { geometry in
             let projection = RailProjection(region: store.region, size: geometry.size, drag: drag, magnification: magnification)
             Canvas { context, size in
-                let background = scheme == .dark ? Color(red: 32/255, green: 40/255, blue: 47/255) : Color(red: 243/255, green: 243/255, blue: 239/255)
+                let background = scheme == .dark ? Color(red: 0.09, green: 0.12, blue: 0.15) : Color.railwayCanvas
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(background))
                 drawGrid(context: &context, size: size, projection: projection)
                 if store.mapMode == .cached && store.region.span.longitudeDelta > 2 && store.showsLabels {
@@ -639,23 +644,20 @@ struct OfflineRailwayMap: View {
                     }
                     context.draw(context.resolve(glyph.foregroundStyle(ink)), at: number.point)
                 }
-                var labels = numbers.map(\.frame), anchors = [CGPoint]()
+                var labels = numbers.map(\.frame)
                 var dots: [PaintedFeatures.Dot] = []
-                let stations = (store.historyMapActive ? [] : store.visibleStations).map { ($0, store.stationAppearance($0)) }.sorted { a, b in
-                    let left = a.0.id == store.selection?.id, right = b.0.id == store.selection?.id
-                    if left != right { return left }
-                    if let focus, focus.includes(a.0) != focus.includes(b.0) { return focus.includes(a.0) }
-                    if a.1.doubleRing != b.1.doubleRing { return a.1.doubleRing }
-                    return a.0.id < b.0.id
+                let stations = (store.historyMapActive ? [] : store.visibleStations).sorted {
+                    if let focus, focus.includes($0) != focus.includes($1) { return focus.includes($0) }
+                    return ($0.id == store.selection?.id ? 0 : 1) < ($1.id == store.selection?.id ? 0 : 1)
                 }
-                let spacing: CGFloat = store.displayZoom < 10.5 ? 110 : 76
-                for (station, style) in stations {
+                for station in stations {
                     var context = context
                     let member = focus?.includes(station) == true
                     if focus != nil && !member { context.opacity = 0.25 }
                     let point = projection.screen(station.coordinate)
                     guard CGRect(origin: .zero, size: size).insetBy(dx: -20, dy: -20).contains(point) else { continue }
                     let selected = station.id == store.selection?.id
+                    let style = store.stationAppearance(station)
                     let radius = style.radius
                     dots.append(.init(station: station, center: point, style: style, member: member, dimmed: focus != nil && !member))
                     let dot = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
@@ -672,9 +674,7 @@ struct OfflineRailwayMap: View {
                                                          width: radius * 0.9, height: radius * 0.9))
                         context.stroke(inner, with: .color(style.filled ? .white : .secondary), lineWidth: style.ringWidth * 0.5)
                     }
-                    guard (selected || store.showsLabels && (member || RailDisplayPolicy.labelVisible(style.kind, zoom: store.displayZoom))),
-                        selected || member || store.displayZoom >= 12 || stations.count < 30 ||
-                            !anchors.contains(where: { hypot(point.x - $0.x, point.y - $0.y) < spacing * uiScale }) else { continue }
+                    guard store.showsLabels && (member || RailDisplayPolicy.labelVisible(station, zoom: store.displayZoom) || selected) else { continue }
                     let text = context.resolve(Text(station.name)
                         .atlasFont(StationLabelStyle.font(style.kind, selected: selected), scale: uiScale)
                         .foregroundStyle(scheme == .dark ? Color.white.opacity(0.85) : Color(red: 0.21, green: 0.28, blue: 0.30)))
@@ -685,7 +685,7 @@ struct OfflineRailwayMap: View {
                     guard let rect=positions.map({CGRect(x:$0,y:point.y-11*uiScale,width:width,height:22*uiScale)})
                         .first(where:{ candidate in bounds.contains(candidate) &&
                             !labels.contains(where:{$0.intersects(candidate.insetBy(dx:-3,dy:-2))}) }) else{continue}
-                    labels.append(rect); anchors.append(point)
+                    labels.append(rect)
                     dots[dots.count-1].label = CGRect(x: rect.minX + 4*uiScale, y: rect.midY-textSize.height/2,
                                                      width: textSize.width, height: textSize.height)
                     context.draw(text, at: CGPoint(x: rect.minX + 4 * uiScale, y: rect.midY), anchor: .leading)

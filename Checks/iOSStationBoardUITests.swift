@@ -64,6 +64,8 @@ final class StationBoardUITests: XCTestCase {
         tap(app.buttons["map-open-sidebar"], in: app)
         let search = app.textFields["搜索城市、车站、线路"]
         tap(search, in: app)
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { tap(search, in: app) }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         search.typeText("beijing\n")
         tap(app.buttons["sidebar-close"], in: app)
         let city = try await wait("02-beijing") {
@@ -214,7 +216,7 @@ final class StationBoardUITests: XCTestCase {
         tap(app.buttons["map-fit"], in: app)
         tap(app.buttons["map-mode"], in: app)
         // The status card behind the menu also has a button with this label.
-        tap(app.collectionViews.buttons["隐藏状态卡"], in: app)
+        tap(app.buttons["map-status-menu-toggle"], in: app)
         tap(gear, in: app)
         let master = app.sliders["opacity-surfaceGroupOpacity"]
         XCTAssertTrue(master.waitForExistence(timeout: 10) && master.isHittable)
