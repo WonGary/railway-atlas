@@ -60,7 +60,9 @@ enum JourneyInspectionValidation {
             try await press("inspection-leg-\(leg.id)", label: "\(leg.from) → \(leg.to)", window)
             try await press("inspection-show-leg", label: "主地图查看此区间", window)
             try await until("区间图层") { map.lineFocus?.inspectionLayers.first?.parts == [leg.points] && mainFront }
-            window.makeKeyAndOrderFront(nil)
+            _ = try await simulationWindow()
+            try await press("inspection-quality", label: "逐段质量", window)
+            try await press("inspection-leg-\(leg.id)", label: "\(leg.from) → \(leg.to)", window)
             try await press("inspection-line-\(physical.title)", label: "\(physical.title)全线", window)
             #else
             map.showInspectionLayers([.init(ink: .first, parts: [leg.points])], title: "\(leg.from) → \(leg.to)", owner: table.id)
@@ -85,8 +87,6 @@ enum JourneyInspectionValidation {
             try await press("inspection-station-\(first.name)", label: "", main)
             try await until("主图车站定位") { map.selection?.name == first.name && map.lineFocus?.title == physical.title }
             record.station = first.name
-            window.makeKeyAndOrderFront(nil)
-            try await press("inspection-compare", label: "比较两趟车的径路", window)
             #else
             map.select(RailwayMapStore.item(station))
             guard map.selection?.name == station.name else { throw DataError.invalid("全线站所无法定位") }
@@ -105,7 +105,8 @@ enum JourneyInspectionValidation {
                     throw DataError.invalid("双向几何分类不符 \(keys)")
                 }
                 #if os(macOS)
-                window.makeKeyAndOrderFront(nil)
+                _ = try await simulationWindow()
+                try await press("inspection-compare", label: "比较两趟车的径路", window)
                 try await enter("inspection-second-train", placeholder: "比较车次", value: number, window)
                 try await press("inspection-show-comparison", label: "在主地图比较", window)
                 try await until("主地图打开 \(number)") { mainFront && map.lineFocus?.title == "D174 / \(number)" }
@@ -161,10 +162,16 @@ enum JourneyInspectionValidation {
         #if os(macOS)
         guard let window = mainWindow else { throw DataError.invalid("没有主地图窗口") }
         window.contentView?.layoutSubtreeIfNeeded(); window.displayIfNeeded()
-        let filename = "D174-\(number)"
-        _ = try await OnlineUIValidation.capture(filename, directory: directory, window: window)
-        guard let image = NSBitmapImageRep(data: try Data(contentsOf: directory.appendingPathComponent(filename + ".png")))?.cgImage
+        // The offline Canvas is rendered by the view itself. A locked desktop can
+        // transform and dim the composited window, changing the sampled colours.
+        guard let view = window.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            throw DataError.invalid("主地图窗口无法截图")
+        }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        guard let image = rep.cgImage, let png = rep.representation(using: .png, properties: [:])
         else { throw DataError.invalid("地图截图编码失败") }
+        try png.write(to: directory.appendingPathComponent("D174-\(number).png"), options: .atomic)
         #else
         let file = directory.appendingPathComponent("D174-\(number).png")
         if CommandLine.arguments.contains("--simulator-display-capture") {
@@ -217,7 +224,7 @@ enum JourneyInspectionValidation {
     private static var mainWindow: NSWindow? { NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue == "main-map" } }
     private static var mainFront: Bool {
         let front = NSApp.keyWindow ?? NSApp.orderedWindows.first { $0.isVisible && $0.canBecomeMain }
-        return front === mainWindow && front != nil
+        return front === mainWindow && front != nil && UserDefaults.standard.string(forKey: AtlasWorkspaceMode.key) == AtlasWorkspaceMode.map
     }
     private static func simulationWindow() async throws -> NSWindow {
         guard let menu = NSApp.mainMenu?.item(withTitle: "漫游")?.submenu else { throw DataError.invalid("漫游菜单缺失") }

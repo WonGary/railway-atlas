@@ -34,7 +34,7 @@ ROLES={
     "ios":("iPhone / iPad IPA","iOS / iPadOS 17 及以上。供自行重签安装，不是 TestFlight 邀请。"),
     "pwa":("网页 / PWA 离线包","适合自行部署；在线地图不用下载。请用 HTTPS 或回环地址打开。"),
     "archive":("iOS 开发者归档","xcarchive 用于开发者导出或签名，不能直接安装到手机。"),
-    "points":("12306 积分助手","桌面 Edge 扩展，导出可导入的 CSV。座位和铺位不能自动填写。"),
+    "points":("12306 积分助手","支持桌面 Edge、Chrome 和 Chromium，可导出 CSV。座位和铺位不能自动填写。"),
     "sums":("校验清单","发行附件的 SHA256SUMS.txt；也可展开各下载项核对 GitHub 给出的 SHA-256。")}
 
 def render():
@@ -68,7 +68,18 @@ def render():
     assert re.fullmatch("[0-9a-f]{40}",rel["commit"])
     ts=datetime.fromisoformat(rel["published"].replace("Z","+00:00")).date().isoformat()
     download=repo+"/releases/download/"+tag+"/"
+    # A package cannot embed the digest of its own final archive.
+    bundled = public and not rel["title"].startswith(candidate["version"])
+    if bundled:
+        permalink=repo+"/releases/latest"
+        download=permalink+"/download/"
+        archive=repo+"/blob/main/"
+        rel["title"]=short
+        ts=candidate["asOf"]
     def asset(k):
+        if bundled:
+            title,notes=ROLES[k]
+            return f'<article class="asset" id="pkg-{k}" data-role="{k}"><h3>{link(permalink,title)}</h3><p>{esc(notes)}</p></article>'
         a=assets[k]; title,notes=ROLES[k]; name=a["file"]; size=a["bytes"]; digest=a["sha256"]
         if not re.fullmatch(r"[\w.-]+",name,re.ASCII) or not re.fullmatch("[0-9a-f]{64}",digest) or not isinstance(size,int) or size<=0: raise ValueError(name)
         size_label=f"{size/1048576:.1f} MiB" if size>=1048576 else f"{size:,} B"
@@ -79,10 +90,10 @@ def render():
 <section id="versions"><h2>选哪个版本？</h2><p class="notice"><strong>{esc(status_text)}</strong> {esc(downloads_text)}</p>
 <p>选自己的平台，查看打开方式和已知限制。</p><nav class="platform-links" aria-label="按平台查看">{platform_links}</nav>
 <p>{link(permalink,"查看 "+rel["title"]+" 发行说明")} · {link(repo+"/releases","其他已发布版本与更新记录")}</p></section>
-<section id="downloads"><h2>下载 {esc(rel["title"])}</h2><p>发布于 {ts}。不想安装时直接打开地图。已经有行程的用户请先看{link("../guide/index.html#backup","备份与恢复")}。</p>
+<section id="downloads"><h2>下载 {esc(rel["title"])}</h2><p>{("构建于" if bundled else "发布于")} {ts}。不想安装时直接打开地图。已经有行程的用户请先看{link("../guide/index.html#backup","备份与恢复")}。</p>
 <div class="assets">{"".join(asset(k) for k in ["mac","macweb","win-x64","win-arm","android","ios","pwa"])}</div></section>
 <section id="tools"><h2>工具与开发者文件</h2><div class="assets">{"".join(asset(k) for k in ["points","archive","sums"])}</div>
-<p>{link(archive+"BrowserExtensions/12306-points/README.md","安装和使用积分助手")} · {link(archive+"Mobile/README.md","开发者签名说明")} · {link("catalog.json","机器可读的发行清单")}</p></section>
+<p>{link(archive+"BrowserExtensions/12306-points/README.md","安装和使用积分助手")} · {link(archive+"Mobile/README.md","开发者签名说明")} · {link(permalink,"在线校验清单") if bundled else link("catalog.json","机器可读的发行清单")}</p></section>
 <section id="sources"><h2>数据、隐私与反馈</h2><p>铁路、城市轨道及站区几何主要来自 OpenStreetMap。各地覆盖和更新日期不同，排图不代表当天实际开行。</p>
 <p>{link("../licenses/NOTICE.txt","地图资料署名")} · {link("../licenses/components.txt","软件与数据许可")} · {link("../guide/index.html#privacy","联网与本地资料说明")}</p>
 <p>报告缺站、坐标偏移或安装问题，请附平台、版本、线路或站名和复现步骤；不用上传个人护照、完整车票或密钥。

@@ -362,7 +362,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             var next: [String: FocusPiece] = [:]
             var firstDetailInk: MKMultiPolyline?
             let rim = RailStroke(color: RailColor("#FFFFFF")!, width: 7)
-            func sync(_ key: String, _ paths: [[Coordinate]], _ strokes: [RailStroke]) {
+            func sync(_ key: String, _ paths: [[Coordinate]], _ strokes: [RailStroke], inspection: InspectionInk? = nil) {
                 guard !paths.isEmpty else { return }
                 if !changed, let piece = old[key], piece.paths == paths, piece.overlays.count == strokes.count {
                     for (overlay, stroke) in zip(piece.overlays, strokes) where styles[ObjectIdentifier(overlay)] != stroke {
@@ -380,7 +380,9 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                 var overlays: [MKMultiPolyline] = []
                 for (i,stroke) in strokes.enumerated() {
                     let multi = MKMultiPolyline(parts)
-                    multi.title = key.hasPrefix("inspection/") && i > 0 ? key : (i == 0 ? "focus-rim" : "focus-rail")
+                    // Overlay identity is independent of the cache key (which includes colour and width).
+                    if let inspection, i > 0 { multi.title = "inspection/\(inspection.rawValue)" }
+                    else { multi.title = i == 0 ? "focus-rim" : "focus-rail" }
                     styles[ObjectIdentifier(multi)] = stroke
                     if i == 0, key != "directory", let firstDetailInk { map.insertOverlay(multi, below: firstDetailInk) }
                     else { map.addOverlay(multi, level: .aboveLabels) }
@@ -391,7 +393,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             }
             sync("directory", focus.paths, [rim,RailStroke(color: focus.pathColor ?? store.renderSettings.focusInk, width: 4.4)])
             for (i, layer) in focus.inspectionLayers.enumerated() {
-                sync("inspection/\(i)/\(layer.ink.rawValue)/\(layer.stroke.color.hex)/\(layer.stroke.width)", layer.parts, [rim, layer.stroke])
+                sync("inspection/\(i)/\(layer.ink.rawValue)/\(layer.stroke.color.hex)/\(layer.stroke.width)", layer.parts, [rim, layer.stroke], inspection: layer.ink)
             }
             for line in store.focusedLines(focus) {
                 sync(line.id,[line.coordinates],[rim]+store.appearance(line).focusStrokes(zoom: store.displayZoom, settings: store.renderSettings))

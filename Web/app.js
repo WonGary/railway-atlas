@@ -2865,6 +2865,7 @@ function renderPassport(refreshMaps = true) {
         <span class="ride-line"><b>${escapeHTML(journey.train || "车次未记")}</b> <time>${escapeHTML(journey.date)}</time> <strong>${escapeHTML(journey.departure || "")}</strong> ${journeyStatus(journey.status)}</span>
         <strong>${escapeHTML(journey.from)} → ${escapeHTML(journey.to)}</strong>
         ${["printedNumber","printedSerial"].filter(k => journey.ticket?.[k]).map(k => '<span class="journey-detail ride-number">' + (k === "printedNumber" ? "上票号 " : "下票号 ") + escapeHTML(journey.ticket[k]) + '</span>').join("")}
+        <span class="journey-detail">${escapeHTML([journey.ticket?.paperKind,journey.ticket?.printedMarks,journey.ticket?.paperUsage].filter(Boolean).join(" · "))}</span>
         <span class="journey-detail">${escapeHTML(({journey:"沿线旅行",manual:"手动录入",import:"文件导入"})[journey.source] || journey.source || "早期记录")}</span>
         ${journey.ticket ? `<span class="journey-detail">${escapeHTML(passportTicketLabel(journey.ticket))}</span>` : ""}
         ${journey.note ? `<span class="journey-detail">${escapeHTML(journey.note)}</span>` : ""}

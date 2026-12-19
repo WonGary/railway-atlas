@@ -70,6 +70,11 @@ struct RailwayPassportView: View {
     @AppStorage("passportShowsDetailedRides") private var detailedRides = false
     @AppStorage("passportShowsTicketPreview") private var showingTicketPreview = false
     @State private var ticketPreview: RailJourney?
+    @State private var afterPreview: (() -> Void)?
+    private func closePreview(then action: @escaping () -> Void) {
+        afterPreview = action
+        ticketPreview = nil
+    }
     @State private var ownershipScope = OwnerScope.all
     private enum OwnerScope: String, CaseIterable {
         case all = "全部归属", redemption = "积分兑换票", unknown = "归属待核对", other = "非本人", mine = "已确认本人"
@@ -257,7 +262,9 @@ struct RailwayPassportView: View {
         .sheet(item: $routeJourney) { journey in
             PassengerRouteView(journey: journey).environmentObject(model)
         }
-        .sheet(item: $ticketPreview) { journey in
+        .sheet(item: $ticketPreview, onDismiss: {
+            let action = afterPreview; afterPreview = nil; action?()
+        }) { journey in
             VStack(spacing: 10) {
                 HStack {
                     Text("行程详情").font(.headline)
@@ -569,12 +576,12 @@ struct RailwayPassportView: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         PassportFlow {
-            Button("编辑") { ticketPreview = nil; editing = EditTarget(journey: journey) }.disabled(passport.readOnly)
-            Button("查看乘车路线") { ticketPreview = nil; previewRide(journey) }
+            Button("编辑") { closePreview { editing = EditTarget(journey: journey) } }.disabled(passport.readOnly)
+            Button("查看乘车路线") { closePreview { previewRide(journey) } }
             if !journey.train.isEmpty && RailCivilDate.valid(journey.date) {
-                Button("查时刻") { ticketPreview = nil; lookup = TrainSearchSeed(ride: journey) }
+                Button("查时刻") { closePreview { lookup = TrainSearchSeed(ride: journey) } }
             }
-            Button("制成明信片") { ticketPreview = nil; model.makePostcard(journey) }
+            Button("制成明信片") { closePreview { model.makePostcard(journey) } }
         }.buttonStyle(.bordered)
     }
 
@@ -595,7 +602,8 @@ struct RailwayPassportView: View {
                             Text("在电脑上的 Edge、Chrome 或 Chromium 安装扩展，在 12306 官网展开积分明细。点「导出护照导入文件」，再用「导入票据」选取 CSV。")
                             Text("座位号、铺位不能自动填写。可对照手机 12306 手填，也可留空。")
                                 .fontWeight(.medium)
-                            Link("下载 Edge 扩展 ZIP", destination: URL(string: "https://github.com/WonGary/railway-atlas/releases/download/web-v0.9.0-r2/railway-passport-points-1.4.1.zip")!)
+                            Link("下载积分助手 ZIP", destination: URL(string: "https://wongary.github.io/railway-atlas/guide/railway-passport-points-1.4.1.zip")!)
+                            Link("GitHub 备用下载", destination: URL(string: "https://github.com/WonGary/railway-atlas/releases/download/web-v0.9.0-r2/railway-passport-points-1.4.1.zip")!)
                             Link("安装和使用说明", destination: URL(string: "https://wongary.github.io/railway-atlas/guide/points.html")!)
                         }.font(.callout).padding(.top, 6)
                     }.accessibilityIdentifier("passport-points-helper")
@@ -809,12 +817,16 @@ private struct PassportTicketThumbnail: View {
         let id = NSString(string: journey.id.uuidString + String(key.finalize()))
         if let data = Self.cache.object(forKey: id) { return data as Data }
         var ticket = RailwayPostcardTicket.forJourney(journey)
+        ticket.linkNumbers(false)
+        ticket.manualSerial = journey.ticket?.printedSerial ?? ""
+        ticket.ticketNumber = journey.ticket?.printedNumber ?? ""
+        if ticket.manualSerial.isEmpty { ticket.printStationName = "" }
         if journey.ticket == nil { ticket.seatClass = ""; ticket.coachNumber = ""; ticket.seatNumber = "" }
         if journey.ticket?.paperKind?.isEmpty != false { ticket.selectKind(.ride) }
         let face = ReferenceTicketFace(blue: true, receipt: ticket.kind == .receipt,
             ticket: ticket, journey: journey, shareCode: nil)
             .overlay(alignment: .topTrailing) {
-                Text("纪念票根 · 无效凭证").font(.system(size: 14, weight: .medium))
+                Text("纪念票根 · 不可乘车或报销").font(.system(size: 14, weight: .medium))
                     .foregroundStyle(.black.opacity(0.68)).padding(6).background(.white.opacity(0.8))
                     .padding(6)
             }.environment(\.colorScheme, .light)

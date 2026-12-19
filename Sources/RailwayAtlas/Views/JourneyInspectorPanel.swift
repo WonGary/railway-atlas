@@ -284,6 +284,7 @@ struct JourneyInspectorPanel: View {
 
     private func showMap() {
         #if os(macOS)
+        AtlasWorkspaceMode.show(.map)
         openWindow(id: "main-map")
         #else
         dismiss()

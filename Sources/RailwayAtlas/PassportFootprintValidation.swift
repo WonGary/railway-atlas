@@ -307,6 +307,12 @@ enum PassportFootprintValidation {
 
         var expanded = try PassportActivity.segment(train, from: "海石湾", to: "平安驿")
         expanded.id = confirmed.id; expanded.status = .travelled
+        if CommandLine.arguments.contains("--wide-ledger") {
+            var paper = PassportTicket()
+            paper.paperKind = "报销凭证"; paper.coach = "02"; paper.seat = "08F"
+            paper.seatClass = "二等座"; paper.fare = "28.5"; paper.printedNumber = "A000001"
+            expanded.ticket = paper
+        }
         try require(passport.save(expanded), "编辑上车站失败")
         let edited = try await load(passport.journeys, reuse: measured)
         try require(abs(edited.metres - path.distance) < 0.01 && edited.sections.first?.legs.count == 2, "修改区间后仍显示旧足迹")
@@ -375,7 +381,7 @@ enum PassportFootprintValidation {
     private static func capturePassport(_ model: ExperienceStore, _ passport: JourneyStore, directory: URL) async throws {
         let host = NSHostingView(rootView: ScrollView { RailwayPassportView().padding(18) }.background(.background)
             .environmentObject(model).environmentObject(passport))
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 830, height: 940),
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: CommandLine.arguments.contains("--wide-ledger") ? 1026 : 830, height: 940),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
         defer { window.close() }

@@ -1,6 +1,6 @@
 # 铁道漫游 Railway Atlas
 
-**1.1.0 stable · build 34**　[使用手册](Web/guide/index.html) · [平台区别](Web/guide/features.html) · [稳定版下载](https://github.com/WonGary/railway-atlas/releases/latest)
+**1.1.0 stable · build 35**　[使用手册](Web/guide/index.html) · [平台区别](Web/guide/features.html) · [稳定版下载](https://github.com/WonGary/railway-atlas/releases/latest)
 
 地图来源与版权收在「设置 → 使用手册」中。切换卫星影像和地名时，主地图不再插入多列署名栏。
 

@@ -731,6 +731,8 @@ struct AtlasAssistantView: View {
                     guard followRevision != 0 else { return }
                     await Task.yield()
                     guard !Task.isCancelled, followsReply else { return }
+                    let metrics = previousReplyMetrics
+                    guard metrics.top + metrics.height > viewport.size.height + 1 else { return }
                     proxy.scrollTo(replyEnd, anchor: .bottom)
                 }
                 .overlay(alignment: .bottomTrailing) {

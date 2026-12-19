@@ -91,7 +91,7 @@ enum AssistantSubmissionValidation {
                 let before=log.documentVisibleRect.minY
                 assistant.injectPreviewChunk(chunk)
                 try await settle()
-                try check(abs(log.documentVisibleRect.minY-before)<5 && gap()>100,"pause after scroll")
+                try check(abs(log.documentVisibleRect.minY-before)<5 && gap()>100,"pause after scroll before=\(before) after=\(log.documentVisibleRect.minY) gap=\(gap())")
                 jump(log.documentView!.frame.height-clip.bounds.height)
                 try await settle()
                 assistant.injectPreviewChunk(chunk)
