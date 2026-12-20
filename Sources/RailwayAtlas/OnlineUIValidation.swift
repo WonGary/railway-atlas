@@ -721,7 +721,8 @@ enum OnlineUIValidation {
         store.changeMode(.apple); store.panelVisible = false; store.inspectorVisible = false
         store.showsStations = true; store.automaticDetail = false; store.networks.insert(.railway)
         var verified: [String] = []
-        for (name, count) in [("北京西",350),("虎门",132),("杜家坎所",0)] {
+        for (name, count) in [("成都西",78),("成都龙泉驿",32),("北京西",350),("虎门",132),("杜家坎所",0)] {
+            let day = name.hasPrefix("成都") ? "2026-12-20" : "2026-11-24"
             guard let station = NationalDirectoryPins.all.first(where: { $0.name == name }) else {
                 throw DataError.invalid("缺少全国站点 \(name)")
             }
@@ -749,7 +750,7 @@ enum OnlineUIValidation {
                 guard store.selection?.name == name, let web = child(root,WKWebView.self),
                       let text = try? await web.evaluateJavaScript("""
                     (() => { const d=document.querySelector('input[type=date]'); if (!d) return '';
-                      if(d.value!=='2026-11-24'){d.value='2026-11-24';d.dispatchEvent(new Event('change'));}
+                      if(d.value!=='\(day)'){d.value='\(day)';d.dispatchEvent(new Event('change'));}
                       const box=document.querySelector('[data-directory-group=trains]');
                       if(box && !box.open) box.firstElementChild.click();
                       return document.body.innerText; })()
@@ -765,9 +766,11 @@ enum OnlineUIValidation {
                     [...document.querySelectorAll('button')].find(b=>b.textContent==='末页').click();
                     if(!document.body.innerText.includes('第 12 / 12 页')) return false;
                     filter.value='G337';filter.dispatchEvent(new Event('input'));
-                    [...document.querySelectorAll('summary')].find(s=>s.textContent.startsWith('G337')).click();
+                    const train=[...document.querySelectorAll('summary')].find(s=>s.textContent.startsWith('G337'));
+                    train.click();
                     await new Promise(r=>setTimeout(r,120));
-                    if(!document.body.innerText.includes('7 个停站')) return false;
+                    const stops=[...train.parentNode.querySelectorAll('.rail-sequence li span')].map(el=>el.textContent);
+                    if(stops.join('/')!=='北京西/石家庄/郑州东/武汉/黄石北/庐山/南昌西') return false;
                     select.value='original';select.dispatchEvent(new Event('change'));
                     document.querySelector('[data-directory-group=lines] > summary').click();
                     [...document.querySelectorAll('summary')].find(s=>s.textContent.includes('京西联络线')).click();
