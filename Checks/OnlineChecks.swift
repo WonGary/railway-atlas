@@ -194,6 +194,23 @@ enum OnlineChecks {
 
         TileProtocol.state.configure(data: Data(), status: 503)
         let lowRepo = RailwayTileRepository(directory: root.appendingPathComponent("low"), session: session)
+        let blocked=RailwayTileRepository(directory:root.appendingPathComponent("denied"),session:session)
+        TileProtocol.state.configure(data:Data(),status:403)
+        let initial=TileProtocol.state.requestCount
+        for _ in 0..<2 {
+            do {
+                _=try await blocked.routingTile(key)
+                throw DataError.invalid("403 was accepted")
+            } catch {
+                try check(error.localizedDescription.contains("403"),"403 identifies a denied provider")
+            }
+        }
+        try check(TileProtocol.state.requestCount==initial+1,"403 suppresses repeated routing requests")
+        await blocked.retrySources()
+        TileProtocol.state.configure(data:fixture,status:200)
+        let recovered=try await blocked.routingTile(key)
+        try check(!recovered.cached && TileProtocol.state.requestCount==initial+2,"manual retry after provider restoration")
+        TileProtocol.state.configure(data:Data(),status:503)
         let beforeLow = TileProtocol.state.requestCount
         var lowRejected = false
         do { _ = try await lowRepo.load(RailTileKey(layer: .overview, tile: RailTile(z: 4, x: 12, y: 6))) }
