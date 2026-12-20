@@ -32,6 +32,18 @@ def line_rows(source):
     return result
 
 
+def normalize_calls(stops):
+    """Keep the same service-day clock as the dated route index."""
+    for i in range(1,len(stops)-1):
+        _,arrival,departure=stops[i]
+        if arrival > departure and stops[i-1][2] < arrival-1440 <= departure:
+            stops[i][1]=arrival-1440
+        if stops[i][1]>departure or stops[i][1]<=stops[i-1][2]:
+            raise ValueError(f"Invalid time order at call {i}")
+    if stops[-1][1]<=stops[-2][2]:
+        raise ValueError("Invalid arrival at terminus")
+
+
 def build(archive, line_file, edition):
     def rows(name):
         return csv.DictReader(io.TextIOWrapper(archive.open(name + ".txt"), encoding="utf-8-sig"))
@@ -67,6 +79,7 @@ def build(archive, line_file, edition):
         stops = [stop for _, stop in sorted(calls.pop(row["trip_id"]))]
         if len(stops) < 2:
             raise ValueError(f"Missing stops for {row['trip_id']}")
+        normalize_calls(stops)
         trains.append([row["trip_short_name"], calendar_ids[row["service_id"]], stops, row["trip_id"]])
     if calls:
         raise ValueError("Stop times reference unknown trips")

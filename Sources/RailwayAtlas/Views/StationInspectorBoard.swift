@@ -97,57 +97,63 @@ struct StationInspectorBoard: View {
         self.focusedLine = nil
     }
 
-    private func handle(_ event: StationBoardAction) {
+    private func handle(_ event: StationBoardAction) async throws -> String {
         if event.mode == "line" {
             if let title = event.line, let names = event.names {
                 focusedLine = title
                 map.focusDirectoryLine(title, names: Array(names.prefix(1000)), fit: event.fit == true, serviceDay:event.date)
             }
-            return
+            return ""
         }
         if event.mode == "endLine" {
             endLine(event.line)
-            return
+            return ""
         }
-        guard let number=event.train, let date=event.date, let stops=event.stops,
-              let from=event.from, let to=event.to, from >= 0, from < to, to < stops.count else { return }
+        guard ["journey","postcard"].contains(event.mode),let number=event.train, let date=event.date, let stops=event.stops,
+              let from=event.from, let to=event.to, from >= 0, from < to, to < stops.count else { throw DataError.invalid("车次区间或时刻不完整") }
         let model=map.journeyWorkspace
         var timetable=RailTimetable(id:event.trip.map { "national:\($0):\(date)" } ?? "board:\(number):\(date):\(stops[0].station)",train:number,serviceDate:date,
             source:.init(title:"车站排图",url:"https://github.com/wensimehrp/chinese-railway-gtfs",retrievedOn:date),stops:stops)
         timetable.routing = event.routing
-        Task { @MainActor in
-            do {
-                try timetable.validate()
-                await model.load()
-                let draft = try PassportActivity.segment(timetable, indices: from...to)
-                if event.mode=="postcard" {
-                    model.postcardDraft=draft; model.tab = .postcard
-                    AtlasWorkspaceMode.show(.experiences)
-                } else if event.mode=="journey" {
-                    let section = try timetable.passengerSection(indices: from...to)
-                    let route: RailTrackJourney
-                    if let trip = event.trip, event.routing == nil {
-                        let result = try await NationalJourneyPaths.shared.relaySection(train: number,
-                            origin: date, trip: trip, indices: from...to)
-                        guard result.0.stops.elementsEqual(section.stops, by: { $0.sameCall(as: $1) }) else {
-                            throw DataError.invalid("站表与径路库的停站不一致")
-                        }
-                        route = result.1
-                    } else {
-                        route = try await model.passengerRoute(draft)
-                    }
-                    try map.journeyPlayer.start(section,route:route)
-                    AtlasWorkspaceMode.show(.map)
-                    openWindow(id:"main-map")
-                }
-                message=nil
-            } catch { message=error.localizedDescription }
+        if let id=event.serviceID {
+            guard event.trip==nil,event.routing==nil,let library=model.library.lulu,library.edition==event.edition,
+                  let service=library.services.first(where:{$0.id==id}),service.train==number,
+                  service.stops.elementsEqual(stops,by:{$0.sameCall(as:$1)}) else {
+                throw DataError.invalid("本机时刻库和站卡不一致，请重新读取本机时刻库。")
+            }
+            timetable=try library.timetable(service,on:date)
         }
+        try timetable.validate()
+        await model.load()
+        let draft = try PassportActivity.segment(timetable, indices: from...to)
+        if event.mode=="postcard" {
+            model.postcardDraft=draft; model.tab = .postcard
+            AtlasWorkspaceMode.show(.experiences)
+        } else if event.mode=="journey" {
+            let section = try timetable.passengerSection(indices: from...to)
+            let route: RailTrackJourney
+            if let trip = event.trip, event.routing == nil {
+                let result = try await NationalJourneyPaths.shared.relaySection(train: number,
+                    origin: date, trip: trip, indices: from...to)
+                guard result.0.stops.elementsEqual(section.stops, by: { $0.sameCall(as: $1) }) else {
+                    throw DataError.invalid("站表与径路库的停站不一致")
+                }
+                route = result.1
+            } else {
+                route = try await model.passengerRoute(draft)
+            }
+            try map.journeyPlayer.start(section,route:route)
+            AtlasWorkspaceMode.show(.map)
+            openWindow(id:"main-map")
+        }
+        message=nil
+        return event.mode=="postcard" ? "已打开明信片" : "已开始播放 "+number
     }
 }
 
 struct StationBoardAction: Decodable {
     var mode: String
+    var serviceID:Int?, edition:String?
     var line: String?, fit: Bool?
     var train: String?, date: String?, station: String?, names: [String]?, stops: [RailTimetable.Stop]?
     var from: Int?, to: Int?, trip: String?, routing: LuluRoutePlan?
@@ -156,16 +162,16 @@ struct StationBoardAction: Decodable {
 struct StationInspectorWeb: NSViewRepresentable {
     let name: String
     let revision: Int
-    var action: (StationBoardAction) -> Void = { _ in }
+    let action: @MainActor (StationBoardAction) async throws -> String
     let report: (String?) -> Void
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
         var selection: String
         var revision = 0
         var ready = false
         var request: Task<Void, Never>?
         let report: (String?) -> Void
-        let action: (StationBoardAction) -> Void
+        let action: @MainActor (StationBoardAction) async throws -> String
         let page: URL?
 
         init(_ parent: StationInspectorWeb) {
@@ -186,11 +192,18 @@ struct StationInspectorWeb: NSViewRepresentable {
                 }
             #endif
         }
-        func userContentController(_ controller: WKUserContentController, didReceive msg: WKScriptMessage) {
+        func userContentController(_ controller: WKUserContentController, didReceive msg: WKScriptMessage,
+                                   replyHandler: @escaping @MainActor (Any?, String?) -> Void) {
             guard msg.frameInfo.isMainFrame, msg.frameInfo.request.url?.standardizedFileURL==page?.standardizedFileURL,
                   JSONSerialization.isValidJSONObject(msg.body), let data=try? JSONSerialization.data(withJSONObject:msg.body),
-                  data.count<150_000, let event=try? JSONDecoder().decode(StationBoardAction.self,from:data) else { return }
-            action(event)
+                  data.count<150_000, let event=try? JSONDecoder().decode(StationBoardAction.self,from:data) else {
+                replyHandler(nil,"站卡无法读取这份车次资料，请重新载入站表。")
+                return
+            }
+            Task { @MainActor in
+                do {replyHandler(try await action(event),nil)}
+                catch {replyHandler(nil,error.localizedDescription)}
+            }
         }
         func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
             ready = true
@@ -252,7 +265,7 @@ struct StationInspectorWeb: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
-        config.userContentController.add(context.coordinator,name:"stationAction")
+        config.userContentController.addScriptMessageHandler(context.coordinator,contentWorld:.page,name:"stationAction")
         config.websiteDataStore = .nonPersistent()
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator

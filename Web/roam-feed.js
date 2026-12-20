@@ -51,6 +51,14 @@
         Number.isInteger(calendar) && d.calendars[calendar] && stops.length>=2 && stops.length<=512 &&
         stops.every(([n,a,b])=>Number.isInteger(n) && d.names[n] && Number.isInteger(a) && Number.isInteger(b) &&
           a>=0 && b>=0 && a<=43200 && b<=43200));
+      // Older station snapshots sometimes put a pre-midnight arrival on
+      // the departure day. Correct only a uniquely bounded one-day error.
+      for(let i=1;i<stops.length;i++){
+        const call=stops[i],previous=stops[i-1][2];
+        if(i+1<stops.length && call[1]>call[2] && previous<call[1]-1440 && call[1]-1440<=call[2])
+          call[1]-=1440;
+        check(call[1]>previous && (i+1===stops.length || call[1]<=call[2]));
+      }
       seen.add(trip);
     }
   }

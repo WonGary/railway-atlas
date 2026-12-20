@@ -36,6 +36,15 @@ for(const [name,[old,p,id]] of Object.entries(fixes)){
 }
 const base="Web/station-directory/paths/", index=json(base+"index.json");
 assert.deepEqual(index.names,feed.names);
+const callsByTrip=new Map();
+for(const [number,calendar,calls,trip] of directory.trains) {
+  assert.ok(!callsByTrip.has(trip),trip);
+  for(let i=1;i<calls.length;i++) {
+    assert.ok(calls[i][1]>calls[i-1][2],number+" "+trip+" invalid running time");
+    if(i<calls.length-1)assert.ok(calls[i][1]<=calls[i][2],number+" "+trip+" departure before arrival");
+  }
+  callsByTrip.set(trip,{calendar,calls:calls.map(([id,a,b],i)=>[id,i?a:null,i+1<calls.length?b:null])});
+}
 const endpoints=new Map();
 let count=0;
 function ends(text){
@@ -69,6 +78,9 @@ for(const file of new Set(Object.values(index.groups))){
   assert.ok(file.endsWith("-"+createHash("sha256").update(bytes).digest("hex").slice(0,12)+".json"),file);
   const group=JSON.parse(bytes),cache=new Map();
   for(const rows of Object.values(group.trains))for(const row of rows){
+    const matched=callsByTrip.get(row.id);
+    assert.equal(row.c,matched?.calendar,"Calendar drift "+row.id);
+    assert.deepEqual(row.s,matched.calls,"Board / route call mismatch "+row.id);
     row.p.forEach((j,i)=>{
       if(j<0)return;
       if(!cache.has(j))cache.set(j,ends(group.paths[j]));

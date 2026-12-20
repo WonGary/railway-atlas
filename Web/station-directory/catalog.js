@@ -55,7 +55,7 @@ const StationCatalog = (() => {
         const stops=train[2], [,arr,dep]=stops[i];
         const dates=calendars[train[1]];
         if (!dates) continue;
-        for (const origin of onDay(date,arr,dep,d=>dates.has(d.replaceAll("-","")))) {
+        for (const origin of onDay(date,i ? arr : null,i+1<stops.length ? dep : null,d=>dates.has(d.replaceAll("-","")))) {
           items.push({number:train[0],from:data.names[stops[0][0]],to:data.names[stops.at(-1)[0]],
             arr:i ? arr : null, dep:i+1<stops.length ? dep : null, origin, index:i, detail:()=>unpack(train)});
         }
@@ -77,7 +77,7 @@ const StationCatalog = (() => {
     }
     const planFor = row => row.routing || RailLibrary.plan(row,index);
     function detail(row, plan) {
-      return {number:row.train, id:row.id, stops:row.stops.map(s=>[s.station,s.arrival,s.departure]),
+      return {number:row.train, id:row.id, local:true, edition:index.edition, stops:row.stops.map(s=>[s.station,s.arrival,s.departure]),
         plan:plan || planFor(row)};
     }
     function board(name,date) {

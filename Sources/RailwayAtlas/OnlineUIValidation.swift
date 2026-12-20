@@ -99,6 +99,112 @@ enum OnlineUIValidation {
             window?.setContentSize(NSSize(width: 1240, height: 820))
             window?.center()
             window?.title = "铁道漫游 · 本地验证"
+            if arguments.contains("--full-ride-check"),let window,let root=window.contentView {
+                let local=arguments.contains("--local-board")
+                let midnight=arguments.contains("--xian"),boardHere=arguments.contains("--board-here")
+                let station=midnight ? "西安":arguments.contains("--west") ? "成都西":"成都龙泉驿"
+                let player=store.journeyPlayer
+                func record(_ s:String) {
+                    let f=directory.appendingPathComponent("click.log")
+                    try? (( (try? String(contentsOf:f,encoding:.utf8)) ?? "")+s+"\n").write(to:f,atomically:true,encoding:.utf8)
+                }
+                func board(_ view:NSView)->WKWebView?{
+                    if let w=view as? WKWebView,w.url?.lastPathComponent=="native.html"{return w}
+                    return view.subviews.lazy.compactMap{board($0)}.first
+                }
+                guard let pin=NationalDirectoryPins.byName[station] else{throw DataError.invalid("无车站")}
+                store.panelVisible=false
+                store.select(RailwayMapStore.item(pin))
+                guard let selectionID=store.selection?.id else{throw DataError.invalid("无选中项")}
+                try await Task.sleep(for:.milliseconds(600))
+                try await toggleStationDirectory(for:selectionID,in:root)
+                for _ in 0..<80 where board(root)==nil{try await Task.sleep(for:.milliseconds(100))}
+                guard let web=board(root) else{throw DataError.invalid("无站卡")}
+                for _ in 0..<80 {
+                    if (try? await web.evaluateJavaScript("!!document.querySelector('input[type=date]')") as? Bool)==true{break}
+                    try await Task.sleep(for:.milliseconds(100))
+                }
+                if local {
+                    let file=directory.appendingPathComponent("experiences/TimetableLibrary/lulutong.json")
+                    let archive=try String(contentsOf:file,encoding:.utf8)
+                    _=try await web.callAsyncJavaScript("nativeStation(name, archive)",arguments:["name":station,"archive":archive],in:nil,contentWorld:.page)
+                }
+                let info=try await web.callAsyncJavaScript("""
+                if(testMismatch)atlasRailDirectory.trains.find(r=>r[0]==="V546")[3]="760000V54699";
+                const wait=ms=>new Promise(ok=>setTimeout(ok,ms));
+                const d=document.querySelector("input[type=date]");
+                d.value=day;d.dispatchEvent(new Event("change"));
+                const box=document.querySelector("[data-directory-group=trains]");
+                if(!box.open)box.querySelector("summary").click();
+                await wait(250);
+                const q=box.querySelector("input[type=search]");q.value="V546";q.dispatchEvent(new Event("input"));
+                const rows=[...box.querySelectorAll('summary')].filter(s=>s.textContent.startsWith('V546'));
+                const row=rows.find(s=>s.parentNode.dataset.origin==="2026-12-20")||rows[0];
+                if(!row)throw Error('V546 missing');
+                row.click();await wait(300);
+                const btn=[...row.parentNode.querySelectorAll('button')].find(b=>b.textContent===title);
+                if(!btn)throw Error('no ride action');
+                btn.scrollIntoView({block:'center'});await wait(200);
+                const rect=btn.getBoundingClientRect();
+                const result=[document.querySelector("select").value,row.innerText,btn.disabled,rect.x,rect.y,rect.width,rect.height,document.elementFromPoint(rect.x+4,rect.y+4)?.tagName];
+                window.testClicks=[];
+                for (const t of ["mousedown","mouseup","click"])document.addEventListener(t,e=>testClicks.push([t,e.clientX,e.clientY,e.target.tagName,e.target.textContent.slice(0,14)]),true);
+                if(!physical)btn.click();
+                return JSON.stringify(result);
+                """,arguments:["testMismatch":arguments.contains("--bad-trip"),"day":midnight ? "2026-12-21":"2026-12-20",
+                     "title":boardHere ? "从本站上车":"看列车全程","physical":arguments.contains("--mouse")],in:nil,contentWorld:.page)
+                record(String(describing:info))
+                if arguments.contains("--mouse"),let text=info as? String,
+                   let a=try JSONSerialization.jsonObject(with:Data(text.utf8)) as? [Any],a.count==8,
+                   let x=a[3] as? Double,let y=a[4] as? Double,let width=a[5] as? Double,let height=a[6] as? Double {
+                    let target=NSPoint(x:x+width/2,y:web.isFlipped ? y+height/2 : web.bounds.height-y-height/2)
+                    web.scrollToVisible(NSRect(origin:target,size:NSSize(width:1,height:1)))
+                    try await Task.sleep(for:.milliseconds(250))
+                    let point=web.convert(target,to:nil)
+                    guard root.hitTest(point) is WKWebView else {throw DataError.invalid("站卡按钮未显示在可点击区域")}
+                    window.makeKeyAndOrderFront(nil)
+                    window.makeFirstResponder(web)
+                    NSApp.activate()
+                    try await Task.sleep(for:.milliseconds(350))
+                    for type:NSEvent.EventType in [.leftMouseDown,.leftMouseUp] {
+                        guard let e=NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
+                            windowNumber:window.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:type == .leftMouseDown ? 1:0)
+                        else {throw DataError.invalid("无法发送点击")}
+                        NSApp.postEvent(e,atStart:false)
+                        try await Task.sleep(for:.milliseconds(100))
+                    }
+                }
+                for _ in 0..<(arguments.contains("--bad-trip") ? 25:150) where player.timetable==nil{try await Task.sleep(for:.milliseconds(100))}
+                record("train=\(player.timetable?.train ?? "-") stops=\(player.timetable?.stops.count ?? 0) legs=\(store.experienceLines.filter{!$0.reference}.count) playing=\(player.playing)")
+                let message=try? await web.evaluateJavaScript("document.querySelector('[data-ride-status]:not([hidden])')?.textContent ?? ''")
+                record("status=\(String(describing:message))")
+                let clicks=try? await web.evaluateJavaScript("JSON.stringify(testClicks)")
+                record("events=\(String(describing:clicks))")
+                if arguments.contains("--bad-trip") {
+                    guard player.timetable==nil,let msg=message as? String,msg.contains("全国径路库没有这份排图") else{
+                        throw DataError.invalid("不一致的车次标识未正确提示")
+                    }
+                    record("PASS");NSApp.terminate(nil);return
+                }
+                guard let tt=player.timetable else{throw DataError.invalid("点击后没有时刻表")}
+                record("first=\(tt.stops.first?.station ?? "-") date=\(tt.serviceDate) departure=\(tt.start) last=\(tt.stops.last?.station ?? "-") arrival=\(tt.end)")
+                let count=boardHere ? (midnight ? 28:43) : 44
+                guard tt.stops.count==count,store.experienceLines.filter({!$0.reference}).count==count-1,
+                      tt.stops.first?.station==(boardHere ? station:"成都龙泉驿"),tt.stops.last?.station=="佳木斯",player.playing,
+                      tt.start==(boardHere ? (midnight ? 5:478):361),tt.serviceDate==(boardHere && midnight ? "2026-12-21":"2026-12-20") else{
+                    throw DataError.invalid("播放区间或跨日日期不符合预期")
+                }
+                guard tt.end==(boardHere && midnight ? 2486:3926),
+                      tt.train==(local ? "V546/V547":"V546") else{throw DataError.invalid("末站时刻或车次错误")}
+                if !boardHere {
+                    guard tt.stops[16].station=="西安",tt.stops[16].arrival==1403,tt.stops[16].departure==1445 else{
+                        throw DataError.invalid("西安跨日时刻错误")
+                    }
+                }
+                record("PASS")
+                _=try? await capture("after",directory:directory,window:window)
+                NSApp.terminate(nil);return
+            }
             if arguments.contains("--update-center-check"),let window {
                 guard let menu=NSApp.mainMenu?.items.first?.submenu else{throw DataError.invalid("未加载应用菜单")}
                 menu.update()

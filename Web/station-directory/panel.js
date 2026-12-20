@@ -64,6 +64,23 @@ const StationPanel = (() => {
       panel.append(node("p",`${data.number}　${StationCatalog.stationKey(data.stops[0][0])} → ${StationCatalog.stationKey(data.stops.at(-1)[0])} · ${data.stops.length} 次停站`));
       if (options.trainAction && origin) {
         const last = data.stops.length - 1;
+        const progress=node("small");progress.setAttribute("role","status");
+        progress.dataset.rideStatus="";progress.hidden=true;
+        function action(title,mode,start,end){
+          const control=button(title,async()=>{
+            const buttons=panel.querySelectorAll("button[data-ride-action]");
+            buttons.forEach(b=>b.disabled=true);
+            progress.hidden=false;progress.textContent="正在核对时刻与径路…";
+            try{
+              const result=await options.trainAction(data,origin,mode,station,start,end());
+              progress.textContent=typeof result==="string"?result:"";
+              progress.hidden=!progress.textContent;
+            }catch(e){progress.textContent=e.message||"无法读取径路，请重试。";}
+            finally{buttons.forEach(b=>b.disabled=false)}
+          });
+          control.dataset.rideAction=mode;
+          return control;
+        }
         if (Number.isInteger(callIndex) && callIndex >= 0 && callIndex < last && data.stops[callIndex][2] != null) {
           const end = node("select");
           end.setAttribute("aria-label","下车站");
@@ -76,10 +93,10 @@ const StationPanel = (() => {
           end.value = String(last);
           const label = node("label","下车站 ");
           label.append(end);
-          panel.append(label, button("从本站上车", () => options.trainAction(data,origin,"journey",station,callIndex,Number(end.value))),
-            button("制作路线明信片", () => options.trainAction(data,origin,"postcard",station,callIndex,Number(end.value))));
+          panel.append(label, action("从本站上车","journey",callIndex,()=>Number(end.value)),
+            action("制作路线明信片","postcard",callIndex,()=>Number(end.value)));
         }
-        panel.append(button("看列车全程", () => options.trainAction(data,origin,"journey",station,0,last)));
+        panel.append(action("看列车全程","journey",0,()=>last),progress);
       }
       if (origin) panel.append(node("small",`始发日期 ${origin}，跨日停站以 +1日、+2日 标注。`));
       const list=node("ol",null,"rail-sequence");
@@ -243,6 +260,9 @@ const StationPanel = (() => {
               }
             }
           });
+          if(row.origin)box.dataset.origin=row.origin;
+          const crossesMidnight=!isOriginal && row.arr!=null && row.dep!=null && Math.floor(row.arr/1440)!==Math.floor(row.dep/1440);
+          if(crossesMidnight)box.firstChild.append(node("small",row.origin+" 始发"));
           box.firstChild.append(node("span",`${StationCatalog.stationKey(row.from)} → ${StationCatalog.stationKey(row.to)}`),node("small",timing));
         }
         if (pages>1) {
