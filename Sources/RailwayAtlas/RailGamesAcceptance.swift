@@ -35,7 +35,7 @@ enum RailGamesAcceptance {
         Fixture(game: .blind, train: "Z230", date: "2026-11-25", stops: ["海石湾", "乐都", "平安驿"]),
         Fixture(game: .detective, train: "G879", date: "2026-11-24", stops: []),
         Fixture(game: .puzzle, train: "C101", date: "2026-11-28", stops: ["哈尔滨", "高楞", "依兰", "佳木斯", "鹤立", "鹤岗"]),
-        Fixture(game: .daily, train: "G5133", date: "2026-11-28", stops: ["惠州南", "博罗", "广州新塘", "广州"])
+        Fixture(game: .daily, train: "G1216", date: "2026-11-28", stops: ["信阳东", "郑州东", "鹤壁东", "安阳东", "邢台东"])
     ]
 
     static func run(store: RailwayMapStore, showDiscovery: () -> Void) async {
@@ -210,11 +210,14 @@ enum RailGamesAcceptance {
       for (const s of order) click(s);
       click('核对站序'); expect('铁路拼图完成卡'); expect(order.join(' → '));
     } else if (id==='rail-daily') {
-      expect('2026-11-28'); expect('G5133'); expect('广州');
-      const tickets=p.querySelectorAll('.dispatch-ticket');
-      tickets[1].click(); tickets[3].click(); click('确定行程'); expect('已经开走');
-      tickets[0].click(); click('确定行程'); expect('选对了');
-      click('回放 G5133 · 惠州南 → 广州'); return true;
+      expect('2026-11-28'); expect('信阳东'); expect('邢台东'); expect('霸州西');
+      const tickets=[...p.querySelectorAll('.dispatch-ticket')];
+      const train=n=>tickets.find(b=>b.querySelector('b').textContent===n);
+      // G2056 arrives 16:18, after G958 departs at 14:23. G1216 arrives
+      // at 13:25 and leaves 58 minutes, above the required 15.
+      train('G2056').click(); train('G958').click(); click('确定行程'); expect('已经开走');
+      train('G1216').click(); expect('换乘 58 分钟'); click('确定行程'); expect('选对了');
+      click('回放 G1216 · 信阳东 → 邢台东'); return true;
     }
     click('在主地图沿线旅行');
     return true;

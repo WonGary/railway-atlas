@@ -45,11 +45,11 @@ async function exercise(browser,width){
  const daily=panel("rail-daily");
  await daily.locator(".dispatch-ticket").first().waitFor();
  await shots(p,"transfer-"+width);
- for(const [i,[x,y]] of [[0,0],[0,0],[1,1]].entries()){
+ for(const [i,[x,y]] of [[0,0],[1,1],[1,1]].entries()){
    const tickets=daily.locator(".dispatch-ticket");
    assert.equal(await tickets.count(),6);
    if(i===0){
-     await tickets.nth(1).click();await tickets.nth(3).click();await daily.getByText("确定行程").click();
+     await tickets.filter({hasText:"G2056"}).click();await tickets.filter({hasText:"G958"}).click();await daily.getByText("确定行程").click();
      assert.match(await daily.innerText(),/已经开走/);
    }
    await tickets.nth(x).click();await tickets.nth(3+y).click();await daily.getByText("确定行程").click();
