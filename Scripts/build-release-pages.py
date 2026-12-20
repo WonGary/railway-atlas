@@ -1,6 +1,6 @@
 """Render the release page, offline handbook and platform index from checked-in data. No network."""
 import argparse
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from html import escape
 import json
 from pathlib import Path
@@ -26,7 +26,7 @@ def page(title,body,active,js=""):
 '''
 
 ROLES={
-    "mac":("Mac 原生版","macOS-Native · SwiftUI 地图。解压后打开应用；此试用包未公证。"),
+    "mac":("Mac 原生版","支持 Apple 芯片和 Intel。解压后打开应用。此包未获 Apple 公证。"),
     "macweb":("Mac 便携版","macOS-universal · 浏览器界面。解压整个 ZIP，运行“打开铁道漫游.command”。"),
     "win-x64":("Windows x64","Intel / AMD 的 x64 设备。解压整个目录，运行 Railway-Atlas.exe。"),
     "win-arm":("Windows arm64","Windows on Arm 设备。解压整个目录，运行 Railway-Atlas.exe。"),
@@ -66,15 +66,15 @@ def render():
     archive=repo+"/blob/"+quote(rel["commit"],safe="")+"/"; assets={a["role"]:a for a in rel["assets"]}
     assert set(assets)==ROLES.keys() and len(assets)==len(rel["assets"])
     assert re.fullmatch("[0-9a-f]{40}",rel["commit"])
-    ts=datetime.fromisoformat(rel["published"].replace("Z","+00:00")).date().isoformat()
+    ts=datetime.fromisoformat(rel["published"].replace("Z","+00:00")).astimezone(timezone(timedelta(hours=8))).date().isoformat()
     download=repo+"/releases/download/"+tag+"/"
     # A package cannot embed the digest of its own final archive.
     bundled = public and rel["tag"] != f'web-v{candidate["version"]}-build{candidate["build"]}'
     if bundled:
-        permalink=repo+"/releases/latest"
+        permalink=repo+f'/releases/tag/web-v{candidate["version"]}-build{candidate["build"]}'
         download=permalink+"/download/"
         archive=repo+"/blob/main/"
-        rel["title"]=short
+        rel["title"]=short+" · 构建 "+candidate["build"]
         ts=candidate["asOf"]
     def asset(k):
         if bundled:
@@ -88,7 +88,7 @@ def render():
     release=f'''<div class="intro"><p class="eyebrow">铁路与城市轨道地图</p><h1>从一座车站，看整条线路。</h1><p>查铁路、地铁和站区细节，按日期找车次，把坐过的区间留在铁路护照里。</p>
 <div class="actions">{link("../index.html","打开地图","primary")}{link("../index.html#datedTimetable","按日期查车次")}{link("../ticket/index.html","制作纪念票")}</div></div>
 <section id="versions"><h2>选哪个版本？</h2><p class="notice"><strong>{esc(status_text)}</strong> {esc(downloads_text)}</p>
-<p>选自己的平台，查看打开方式和已知限制。</p><nav class="platform-links" aria-label="按平台查看">{platform_links}</nav>
+<p>{link("#downloads","跳到全平台下载")} · {link("../guide/points.html","积分助手安装说明")} · {link("https://mindresort.github.io/#rail","MindResort 个人主页")}</p><nav class="platform-links" aria-label="按平台查看">{platform_links}</nav>
 <p>{link(permalink,"查看 "+rel["title"]+" 发行说明")} · {link(repo+"/releases","其他已发布版本与更新记录")}</p></section>
 <section id="downloads"><h2>下载 {esc(rel["title"])}</h2><p>{("构建于" if bundled else "发布于")} {ts}。不想安装时直接打开地图。已经有行程的用户请先看{link("../guide/index.html#backup","备份与恢复")}。</p>
 <div class="assets">{"".join(asset(k) for k in ["mac","macweb","win-x64","win-arm","android","ios","pwa"])}</div></section>
@@ -120,7 +120,19 @@ def render():
 <p>卫星陆界 · 天地图 / <a href="https://dcxjegi.cn/portal/metadata/899cdd10-14f1-4cfa-8a97-c652f59e7b4e">干旱区生态与资源科学数据中心</a>（CC BY 4.0）。其他陆界参考 <a href="https://www.arcgis.com/home/item.html?id=ad0c649755114b3cb3be0091696129df">UN Map</a>，国名参考 <a href="https://unstats.un.org/unsd/methodology/m49/overview/?lang=zh">联合国 M49</a>。藏南地名取自民政部六批公告。完整链接见来源说明。</p>
 <p>底图与地名 · <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://versatiles.org/">VersaTiles</a></p>
 <p><a href="https://www.openrailwaymap.org/">OpenRailwayMap</a> · <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a> · <a href="../licenses/NOTICE.txt">完整来源说明</a></p></section>'''
-    if tag=="web-v1.1.2-build2" and not bundled:
+    if candidate["version"]=="1.1.2" and candidate["build"]=="3":
+        release=release.replace('<section id="versions">',f"""<section id="changes"><h2>1.1.2（3）更新内容</h2>
+<ul><li>在车站点开 V546 可以查看全程。修正 77 份排图中 78 处跨日到站时间。</li>
+<li>Mac 可从应用菜单检查更新。全国铁路可只更新已保存地区的细轨，城轨概览按城市更新。</li>
+<li>新增的每日自动更新默认关闭。启用后在线检查，保留原有离线资料。</li></ul>
+<p>{link(permalink,"完整更新日志")} · {link("../guide/index.html#download","安装与更新说明")}</p></section>
+<section id="versions">""")
+    if tag=="web-v1.1.2-build3" and not bundled:
+        hint=f'''<section id="updates"><h2>从 1.1.2（2）升级</h2>
+<p>Windows 和 Mac 便携版在设置中检查更新。Mac 原生版从旧版“设置 → 配置”更新，升级后可直接用“铁道漫游 → 检查更新…”。Android 请覆盖安装，iPhone 与 iPad 需自行重签。</p>
+<p>{link(download+"Railway-Atlas-1.1.2-Web-Update.zip","便携版增量包")} · {link(download+"desktop-update.json","桌面更新签名清单")} · {link(repo+"/releases/tag/web-v1.1.2-build2","保留的上一版")}</p></section>'''
+        release=release.replace('<section id="tools">',hint+'<section id="tools">')
+    elif tag=="web-v1.1.2-build2" and not bundled:
         overlay=link(download+"Railway-Atlas-1.1.2-Web-Update.zip","便携版增量包")
         signature=link(download+"desktop-update.json","桌面更新签名清单")
         hint=f'<section id="updates"><h2>从 1.1.2（1）更新</h2><p>Windows 和 Mac 便携版可在设置里检查更新，校验后重开。Mac 原生版在设置中获取完整应用。手机请下载新安装包。更新前请先备份护照。</p><p>{overlay} · {signature}</p></section>'
