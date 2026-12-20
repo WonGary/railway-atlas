@@ -97,13 +97,17 @@ withBrowser(async ({browser,url})=>{
   // Simulate the previous offline cache when an upgrade has no network.
   await page.evaluate(async()=>{
     const data=structuredClone(atlasRailDirectory);
-    data.coordinates[data.names.indexOf("成都龙泉驿")]=data.coordinates[data.names.indexOf("成都西")];
+    for(const [name,[old]] of Object.entries(atlasStationCorrections))
+      data.coordinates[data.names.indexOf(name)]=old;
     await (await caches.open("railway-atlas-roam-v1")).put(new URL("data/roam/index.json",location.href),new Response(JSON.stringify(data)));
   });
   await page.route("**/data/roam/**",r=>r.abort());
   await page.reload({waitUntil:"domcontentloaded"});
   await page.waitForFunction(()=>typeof StationMapBoard!=="undefined" && atlasRailDirectory.trains.length>10000);
   assert.deepEqual(await page.evaluate(()=>StationMapBoard.coordinate("成都龙泉驿")),stations[east]);
-  console.log("Legacy cached CEE repaired with stream unavailable");
+  const remaining=await page.evaluate(()=>Object.entries(atlasStationCorrections).filter(([name,[,correct]])=>
+    String(StationMapBoard.coordinate(name))!==String(correct)).map(([name])=>name));
+  assert.deepEqual(remaining,[]);
+  console.log("Legacy station coordinates restored with stream unavailable");
   assert.deepEqual(errors,[]);
 }).catch(e=>{console.error(e);process.exitCode=1});

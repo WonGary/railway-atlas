@@ -17,6 +17,9 @@ for (let i=0; i<count; i++) {
 }
 const index={schema:1, ...directory, count:trains.length, parts, version:digest(raw)};
 const encoding=digest(JSON.stringify([directory.names,directory.calendars]));
-writeFileSync(new URL("../../roam-encoding.js",output),'globalThis.atlasRoamEncoding = '+JSON.stringify(encoding)+';\n');
+const corrections=JSON.parse(readFileSync(new URL("station-coordinates.json",import.meta.url),"utf8"));
+writeFileSync(new URL("../../roam-encoding.js",output),
+  'globalThis.atlasRoamEncoding = '+JSON.stringify(encoding)+';\n'+
+  'globalThis.atlasStationCorrections = '+JSON.stringify(corrections)+';\n');
 writeFileSync(new URL("index.json",output),JSON.stringify(index));
 console.log(directory.edition, trains.length, directory.names.length, parts.length, index.version);

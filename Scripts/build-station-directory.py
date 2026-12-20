@@ -40,13 +40,18 @@ def build(archive, line_file, edition):
     names = [row["stop_name"] for row in stations]
     ids = {row["stop_id"]: i for i, row in enumerate(stations)}
     coordinates = [[float(r["stop_lat"]), float(r["stop_lon"])] if r["stop_lat"] and r["stop_lon"] else None for r in stations]
-    # GTFS 2026-11-24 and 2026-12-19 copied Chengdu West onto CEE.
-    # Leave future distinct coordinates alone. OSM railway node 14114209531.
-    if "CEE" in ids and "CMW" in ids:
-        east, west = ids["CEE"], ids["CMW"]
-        if (names[east], names[west]) == ("成都龙泉驿", "成都西") and (
-                coordinates[east] == coordinates[west] == [30.687915, 103.977504]):
-            coordinates[east] = [30.597457, 104.191493]
+    # Match only the known bad position. A new feed may have better survey data.
+    overrides = json.loads(Path(__file__).with_name("station-coordinates.json").read_text())
+    owners = {}
+    for i, name in enumerate(names):
+        if name in overrides:
+            old, corrected, _ = overrides[name]
+            if coordinates[i] == old:
+                coordinates[i] = corrected
+        if coordinates[i] is not None:
+            previous = owners.setdefault(tuple(coordinates[i]), name)
+            if previous != name:
+                raise ValueError(f"Two station names share coordinates: {previous}, {name}")
     calendars = defaultdict(list)
     for row in rows("calendar_dates"):
         if row["exception_type"] != "1":

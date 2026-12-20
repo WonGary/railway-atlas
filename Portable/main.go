@@ -25,7 +25,7 @@ import (
 	"unicode/utf8"
 )
 
-var bundledVersion = "1.1.2-1"
+var bundledVersion = "1.1.2-2"
 
 const feedHost = "cnrail.geogv.org"
 

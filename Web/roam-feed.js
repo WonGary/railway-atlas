@@ -31,11 +31,17 @@
   }
   async function validateEncoding(d) {
     await header(d);
-    // Archived feeds and offline caches may carry CMW's exact location for CEE.
-    const east=d.names.indexOf("成都龙泉驿"), west=d.names.indexOf("成都西");
-    if ([east,west].every(i=>d.coordinates[i]?.[0]===30.687915 && d.coordinates[i][1]===103.977504))
-      d.coordinates[east]=[30.597457,104.191493];
     check(await hash(JSON.stringify([d.names,d.calendars]))===globalThis.atlasRoamEncoding);
+    // Repair known feed errors before the first batch is shown, including cached data.
+    const owners=new Map(), corrections=globalThis.atlasStationCorrections;
+    d.names.forEach((name,i)=>{
+      const item=corrections?.[name];
+      if (Array.isArray(item) && d.coordinates[i].every((x,j)=>x===item[0][j]))
+        d.coordinates[i]=item[1].slice();
+      const key=d.coordinates[i].join(",");
+      check(!owners.has(key) || owners.get(key)===name);
+      owners.set(key,name);
+    });
   }
   function validateRows(d,rows,seen) {
     check(Array.isArray(rows) && rows.length && rows.length<=50000);

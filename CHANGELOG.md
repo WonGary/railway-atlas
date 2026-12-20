@@ -1,5 +1,21 @@
 # 更新记录
 
+## 1.1.2（2）
+
+- 修正成都西站被标为成都龙泉驿的问题。两站可分别点选，旧版网页缓存中的错误位置会在读取时纠正。
+- 核对全国 3,250 条客运站记录，修正 32 个站点的位置，包括安康西、伊春西、临清东、天桥和燕山。打包前自动检查异名站坐标重合、原生与网页站表差异，以及车站与已有轨迹端点的偏移。
+- 补齐成都龙泉驿始发和终到车次的相邻区间。V8、V546 经旗江、公兴、红牌楼绕到成都西，V508 经十陵、石板滩去蓬溪。修正长春至哈尔滨、白河东至安康等区间的轨迹衔接。
+
+### 已知限制
+
+按 2026 年 12 月 20 日排图，成都龙泉驿 32 趟车的本站相邻区间均可查询，其中 19 趟全程连续，其余 13 趟还缺外地区间。模拟轨迹供参考，V548 经榆次进入太原的线路名称仍待核对。站点坐标校正不改变乘车日期、票价或计价里程。
+
+### 更新方式
+
+Windows、Mac 便携版 1.1.2（1）可在设置中检查更新。Mac 原生版可在设置中获取新版应用，安装包未获 Apple 公证。Android 沿用原签名，iPhone 和 iPad 请下载 IPA 后自行重签。更新前请备份铁路护照。
+
+[在线地图](https://wongary.github.io/railway-atlas/) · [全平台下载](https://wongary.github.io/railway-atlas/release/) · [上一版](https://github.com/WonGary/railway-atlas/releases/tag/web-v1.1.2-build1)
+
 ## 1.1.2（1）
 
 [在线地图](https://wongary.github.io/railway-atlas/) · [使用手册](https://wongary.github.io/railway-atlas/guide/) · [全平台下载](https://wongary.github.io/railway-atlas/release/)
