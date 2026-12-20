@@ -50,7 +50,7 @@
     }
   }
   async function getDetail(){
-    if(!manifest||z<9){nearTiles=[];requestedKeys="";return}
+    if(!manifest||z<9){++detailEpoch;nearTiles=[];requestedKeys="";return}
     const [a,b]=world(0,0),[c,d]=world(W,H),keys=[];
     for(let j=Math.max(0,Math.floor(b*128));j<=Math.min(127,Math.floor(d*128));j++)for(let i=Math.max(0,Math.floor(a*128));i<=Math.min(127,Math.floor(c*128));i++)if(installed.cells[`${i}/${j}`])keys.push(`${i}/${j}`);
     const key=keys.join(";");if(key===requestedKeys)return;requestedKeys=key;const e=++detailEpoch;
@@ -106,10 +106,10 @@
   function updateProgress(){if(!manifest)return;const k=$("region").value,items=Object.entries(manifest.cells).filter(([,e])=>k==="all"||e.region===k),have=items.filter(([key,e])=>installed.cells[key]===e.sha256).length;
     $("progress").textContent=`${(items.reduce((s,[,e])=>s+e.bytes,0)/1e6).toFixed(1)} MB · 已保存 ${have}/${items.length} 个网格`; }
   $("region").onchange=updateProgress;
-  $("go").onclick=async()=>{const go=$("go");go.disabled=true;try{
+  $("go").onclick=async()=>{const go=$("go");go.disabled=true;$("railSyncCheck").disabled=$("railSyncApply").disabled=true;try{
     $("progress").textContent="正在校验并下载…";await api.install($("region").value,(n,t)=>{$("progress").textContent=`已校验 ${(n/1e6).toFixed(1)} / ${(t/1e6).toFixed(1)} MB`});
     installed=await api.active(true);requestedKeys="";updateProgress();queue();
-  }catch(e){$("progress").textContent=e.message+"。已安装的地区仍可用，再点下载可重试。"}finally{go.disabled=false}};
+  }catch(e){$("progress").textContent=e.message+"。已安装的地区仍可用，再点下载可重试。"}finally{go.disabled=false;$("railSyncCheck").disabled=$("railSyncApply").disabled=false}};
   new ResizeObserver(()=>queue()).observe(can);
   if(api.base.hostname==="appassets.androidplatform.net"){
     const publicPage=new URL("https://wongary.github.io/railway-atlas/station-directory/rail-offline/");
@@ -118,6 +118,13 @@
   (async()=>{[catalog,manifest,pins]=await Promise.all([api.catalog(),api.local("packs.json"),api.local("pins.json")]);
     rowsByID=new Map(catalog.lines.map(r=>[r[0],r]));const raw=await api.local("coarse.json");coarse=raw.map(([id,p])=>{const [s,w,n,e]=rowsByID.get(id)[4];return [id,[...xy(n,w),...xy(s,e)],linePaths(p)]});
     try{installed=await api.active()}catch(e){msg("细轨存储不可用："+e.message)}
+    window.addEventListener("atlas-rail-updated",async()=>{
+      const epoch=++detailEpoch;requestedKeys="";nearTiles=[];
+      const next=await api.active(true);
+      if(epoch!==detailEpoch)return;
+      installed=next;updateProgress();queue();
+    });
+    api.bindSync();
     const select=$("region");select.add(new Option("全国", "all"));for(const [k,v] of Object.entries(manifest.regions))select.add(new Option(v,k));
     $("edition").textContent=`${catalog.lines.length} 条线路或分段`;$("note").textContent="点线或搜索线路、车站";W=can.clientWidth;H=can.clientHeight;
     fit([18,73,54,135]);const target=decodeURIComponent(location.hash.slice(1));if(target)await show(target);

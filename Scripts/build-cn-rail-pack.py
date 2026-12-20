@@ -42,6 +42,21 @@ GP = 128 * 262144
 BUCKETS = 16
 def read(p): return json.loads(p.read_bytes())
 def compact(obj): return (json.dumps(obj, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+def revision_info(folder, version):
+    # The version is a content hash, not an ordered date. Keep the sequence
+    # stable for reproducible rebuilds and advance it on a changed data set.
+    names = ["catalog.json", "pins.json", "coarse.json"] + [f"shape-{i:02}.json" for i in range(BUCKETS)]
+    files = {}
+    for name in names:
+        data = (folder / name).read_bytes()
+        files[name] = dict(bytes=len(data), sha256=h(data))
+    path = folder / "packs.json"
+    old = read(path) if path.exists() else {}
+    revision = old.get("revision", 0)
+    if old.get("baseFiles") != files or old.get("version") != version:
+        revision += 1
+    return dict(revision=revision, baseFiles=files)
+
 def write(p, data):
     p.parent.mkdir(parents=True, exist_ok=True)
     if not p.exists() or p.read_bytes() != data: p.write_bytes(data)
@@ -225,6 +240,13 @@ def generate(members):
             if wid not in ganways:names.discard("甘泉线")
             if not names or r[4] in {"crossover","yard","siding"}: continue
             pts=[(cx*262144+x,cy*262144+y) for x,y in decode(r[9])]
+            # Way 1500307749 has an unusually long straight between adjacent
+            # OSM nodes 118 and 119 (zero-based). Preserve the exact projected
+            # segment in both map scales without relaxing the journey gap test.
+            if wid == 1500307749 and len(pts)==188:
+                a,b = pts[118:120]
+                if a==(96*262144+4891,48*262144+144754) and b==(96*262144+29514,48*262144+117727):
+                    pts[119:119]=[tuple(round(x+(y-x)*j/3) for x,y in zip(a,b)) for j in (1,2)]
             if len(pts)>1:
                 for title in names:by[title].append((wid,title,r[2],r[3],pts))
     rels=collections.defaultdict(list)
@@ -310,6 +332,7 @@ def generate(members):
     write(BASE/"catalog.json",compact({"schema":1,"version":version,"geometryDate":idx["geometryDate"],"memberReadDate":members["date"],"attribution":attrib,
         "lines":listing,"stations":reverse,"aliases":{"甘泉铁路":"甘泉线","京沪高速线":"京沪高铁","京沪高速铁路":"京沪高铁"},"buckets":BUCKETS}))
     write(BASE/"packs.json",compact({"schema":1,"version":version,"zoom":7,"extent":262144,"cells":manifest,"regions":regions,"geometryDate":idx["geometryDate"],
+        **revision_info(BASE, version),
         "source":idx["source"],"tagSource":idx["tagSource"],"inputSHA256":idx["inputSHA256"],"license":"ODbL-1.0","licenseURL":"https://opendatacommons.org/licenses/odbl/1-0/",
         "attribution":attrib,"attributionURL":"https://www.openstreetmap.org/copyright","layers":["rail"]}))
     extras=[]

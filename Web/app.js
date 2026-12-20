@@ -2414,10 +2414,29 @@ function setupLibrary() {
   const portable=location.origin==="http://127.0.0.1:18763";
   const mac=/Mac/.test(navigator.platform) && navigator.maxTouchPoints<2;
   if (!portable) sync.textContent=mac ? "从本机 App 同步路路通" : "选择路路通离线包";
-  async function install(file) {
+  const auto=$("luluAuto"),key="atlas-auto-lulu-v1";
+  let stop,restored=false;
+  if(portable){
+    $("luluAutoRow").hidden=false;auto.checked=localStorage.getItem(key)==="1";
+    const due=()=>{
+      if(!auto.checked || !RailOffline.onlineMode() || !navigator.onLine){stop?.abort();return}
+      if(!restored || document.hidden || sync.disabled || Date.now()-Number(localStorage.getItem(key+"-last"))<86400000)return;
+      localStorage.setItem(key+"-last",String(Date.now()));
+      stop=new AbortController();void install(null,stop.signal).finally(()=>{stop=null});
+    };
+    auto.onchange=()=>{localStorage.setItem(key,auto.checked?"1":"0");due()};
+    document.addEventListener("visibilitychange",due);
+    for(const e of ["online","offline","atlas-network-mode"])window.addEventListener(e,due);
+    setInterval(due,3600000);
+  }
+  async function install(file,signal) {
     input.disabled = sync.disabled = true;
     $("libraryStatus").textContent = file ? "正在检查时刻库…" : "正在从路路通读取时刻与径路资料…";
-    try { await RailLibrary.install(file || (!portable ? await RailLibrary.fromMac() : null)); render(); renderDirectory(); StationMapBoard.reload(); }
+    try {
+      await RailLibrary.install(file || (!portable ? await RailLibrary.fromMac() : null),signal);
+      if(file && portable){auto.checked=false;localStorage.removeItem(key)}
+      render();renderDirectory();StationMapBoard.reload();
+    }
     catch (error) { $("libraryStatus").textContent = `导入失败。${error.message}`; }
     finally { input.disabled = sync.disabled = false; }
   }
@@ -2427,7 +2446,10 @@ function setupLibrary() {
     if (file) install(file);
   };
   render();
-  RailLibrary.restore().then(()=>{render(); renderDirectory(); if(RailLibrary.current) StationMapBoard.reload();}).catch(() => {render();});
+  RailLibrary.restore().then(()=>{
+    restored=true;render();renderDirectory();if(RailLibrary.current)StationMapBoard.reload();
+    if(portable)window.dispatchEvent(new Event("atlas-network-mode"));
+  }).catch(()=>{render()});
 }
 
 async function loadData() {
@@ -3690,6 +3712,7 @@ async function start() {
     notice.hidden=true;
   }
   AtlasPrefs.restore();
+  if (!state.assistantWindow) globalThis.RailOffline?.bindSync();
   if (location.origin==="http://127.0.0.1:18763") setupDesktopUpdates();
   setupPanels();
   setupAssistant();

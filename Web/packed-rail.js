@@ -40,6 +40,15 @@ const PackedRail = (() => {
     const file = index.cells[key];
     const offline = await globalThis.RailOffline?.cell(key).catch(() => null);
     if (!offline && !file) return null;
+    if (!offline && typeof AtlasPrefs!=="undefined" && AtlasPrefs.value.mode!=="online") {
+      // The APK has no detail files. Never turn a missing offline cell into a remote request.
+      if(location.hostname==="appassets.androidplatform.net")return null;
+      if(location.hostname!=="localhost" && location.hostname!=="127.0.0.1"){
+        const cached=await globalThis.caches?.match(new URL(root+file,document.baseURI));
+        if(!cached)return null;
+        cells.set(file,cached.json());
+      }
+    }
     const span = index.extent/scale, left = (x%scale)*span, top = (y%scale)*span;
     const pad = span/64;
     const rows = (offline ?? await cell(file)).filter(r => r[7]>=left-pad && r[5]<=left+span+pad && r[8]>=top-pad && r[6]<=top+span+pad);

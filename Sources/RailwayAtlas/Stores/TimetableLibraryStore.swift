@@ -52,14 +52,26 @@ final class TimetableLibraryStore: ObservableObject {
                let value = try? JSONDecoder().decode(String.self, from: data) { updateURL = value }
         } catch { readOnly = true; message = "离线库损坏，已保留原文件：\(error.localizedDescription)" }
     }
-    func synchronizeLulu() async {
+    func synchronizeLulu(automatic:Bool=false) async {
         guard !busy else { return }
         busy = true; message = "正在读取路路通官网公开包并校验全库…"
         defer { busy = false }
         do {
             guard !readOnly else { throw DataError.invalid("原库只读，请先检查损坏文件") }
-            let next = try await LuluTimetableClient.download()
+            try Task.checkCancellation()
+            guard let next=try await LuluTimetableClient.download(ifChangedSince:automatic ? lulu?.packageETag:nil) else {
+                RailwayMapStore.completedSync(RailwayMapStore.luluAutoKey)
+                message="路路通已是当前版本";return
+            }
+            try Task.checkCancellation()
+            if automatic {
+                guard UserDefaults.standard.bool(forKey:RailwayMapStore.luluAutoKey) else{throw CancellationError()}
+                if let prior=lulu, next.edition<prior.edition || next.services.count*10<prior.services.count*9 {
+                    throw DataError.invalid("版本较旧或数据量异常，请手动检查")
+                }
+            }
             try saveLulu(next)
+            RailwayMapStore.completedSync(RailwayMapStore.luluAutoKey)
         } catch { message = "路路通同步失败，原库保留：\(error.localizedDescription)" }
     }
     private func saveLulu(_ next: LuluTimetableSnapshot) throws {
@@ -107,7 +119,10 @@ final class TimetableLibraryStore: ObservableObject {
             }.value
             guard !readOnly else { throw DataError.invalid("原库只读，请先检查损坏文件") }
             if let e = try await crtransfer.install(data) { message = "已保存 CRTransfer \(e.day) 版。可在「按日期查车次」中离线核对。" }
-            else if let next = try? LuluTimetableSnapshot.read(data) { try saveLulu(next) }
+            else if let next = try? LuluTimetableSnapshot.read(data) {
+                try saveLulu(next)
+                UserDefaults.standard.set(false,forKey:RailwayMapStore.luluAutoKey)
+            }
             else { try save(TimetableLibraryArchive.decode(data)) }
         } catch { message = "未导入，原库保留：\(error.localizedDescription)" }
     }

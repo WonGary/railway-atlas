@@ -1,6 +1,6 @@
 const VERSION = "1.1.2";
 if(typeof importScripts==="function")importScripts("station-directory/rail-offline/version.js");
-const SHELL = `railway-atlas-web-${VERSION}-2-${self.railOfflineEdition}-stable-catalog3`;
+const SHELL = `railway-atlas-web-${VERSION}-2-${self.railOfflineEdition}-stable-catalog3-sync1`;
 // Retain immutable track, station and timetable chunks. City projections are versioned below.
 const DETAILS = "railway-atlas-detail-0.7.0";
 const base = self.registration.scope;
@@ -99,6 +99,7 @@ self.addEventListener("fetch", event => {
   const pages={"":"index.html","index.html":"index.html","ticket/":"ticket/index.html","ticket/index.html":"ticket/index.html",
     "guide/":"guide/index.html","guide/index.html":"guide/index.html","guide/features.html":"guide/features.html",
     "release/":"release/index.html","release/index.html":"release/index.html"};
+  if (request.cache==="no-store" && (path.startsWith("station-directory/rail-offline/") || path.startsWith("data/rail/"))) return;
   if (request.mode === "navigate" && Object.hasOwn(pages,path)) {
     event.respondWith((async () => {
       const cache = await caches.open(SHELL);

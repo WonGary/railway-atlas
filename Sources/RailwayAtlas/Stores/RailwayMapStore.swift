@@ -39,9 +39,96 @@ final class RailwayMapStore: ObservableObject {
     @Published private(set) var cnInstalled=ChinaRailPackStore.Installed()
     @Published private(set) var cnPackStatus=""
     @Published private(set) var cnDownloading=false
+    @Published private(set) var cnReopen=false
+    @Published private(set) var cnSyncing=false
+    private var cnSyncTask:Task<Void,Never>?
+    private var luluAutoTask:Task<Void,Never>?
+    var metroAutomatic=false
+    private var railAutomatic=false
+    static let railAutoKey="atlas.sync.cnrail"
+    static let metroAutoKey="atlas.sync.metro"
+    static let luluAutoKey="atlas.sync.lulu"
+    static func due(_ key:String,now:Date=Date(),defaults:UserDefaults = .standard)->Bool {
+        guard defaults.bool(forKey:key) else{return false}
+        let age=now.timeIntervalSince1970-defaults.double(forKey:key+".last")
+        let attempt=now.timeIntervalSince1970-defaults.double(forKey:key+".attempt")
+        return (age>=86400 || age<0) && (attempt>=900 || attempt<0)
+    }
+    private var allowScheduledChecks=false
+    static func attempted(_ key:String){
+        if !CommandLine.arguments.contains("--ui-smoke"){UserDefaults.standard.set(Date().timeIntervalSince1970,forKey:key+".attempt")}
+    }
+    static func completedSync(_ key:String){
+        if !CommandLine.arguments.contains("--ui-smoke"){UserDefaults.standard.set(Date().timeIntervalSince1970,forKey:key+".last")}
+    }
+    func syncAvailability(_ ready:Bool){
+        allowScheduledChecks=ready
+        runAutomaticUpdates()
+    }
+    func runAutomaticUpdates(){
+        guard !CommandLine.arguments.contains("--ui-smoke") else{return}
+        let online=allowScheduledChecks && mapMode == .apple
+        #if os(macOS)
+        DesktopUpdateState.shared.schedule(online:online)
+        #endif
+        let prefs=UserDefaults.standard
+        if !online || !prefs.bool(forKey:Self.railAutoKey){if railAutomatic{cnSyncTask?.cancel()}}
+        if !online || !prefs.bool(forKey:Self.luluAutoKey){luluAutoTask?.cancel()}
+        if (!online || !prefs.bool(forKey:Self.metroAutoKey)) && metroAutomatic {
+            nationalMetroWork?.cancel();nationalMetroWork=nil;nationalMetroLoading=false;metroAutomatic=false
+        }
+        guard online else{return}
+        if Self.due(Self.railAutoKey),!cnDownloading,!cnReopen{
+            Self.attempted(Self.railAutoKey)
+            syncOfflineRail(apply:true,automatic:true)
+        }
+        if Self.due(Self.metroAutoKey),nationalMetroWork==nil {
+            Self.attempted(Self.metroAutoKey)
+            metroAutomatic=true
+            refreshNationalMetroOverview()
+        }
+        if Self.due(Self.luluAutoKey),luluAutoTask==nil,!journeyWorkspace.library.busy {
+            Self.attempted(Self.luluAutoKey)
+            luluAutoTask=Task{[weak self] in
+                guard let self else{return}
+                defer{luluAutoTask=nil}
+                await journeyWorkspace.library.synchronizeLulu(automatic:true)
+            }
+        }
+    }
+    func cancelOfflineSync(){cnSyncTask?.cancel()}
+    func syncOfflineRail(apply:Bool,automatic:Bool=false){
+        guard !cnDownloading,!cnReopen,let current=ChinaRailOffline.manifest else{return}
+        cnDownloading=true;cnSyncing=true;railAutomatic=automatic
+        cnPackStatus="正在对照官网清单和已保存的网格…"
+        cnSyncTask=Task{[weak self] in
+            guard let self else{return}
+            defer{cnDownloading=false;cnSyncing=false;cnSyncTask=nil;railAutomatic=false}
+            do{
+                let result=try await ChinaRailPackStore.shared.sync(apply:apply,current:current,progress:{[weak self] n,t in
+                    await self?.setPackProgress(n,t)
+                })
+                if apply || !result.changed { Self.completedSync(Self.railAutoKey) }
+                if !result.changed{
+                    cnPackStatus=result.legacy ? "细轨与官网一致，使用本机新版目录。" : "已是官网版本，无需下载 · "+result.date
+                    return
+                }
+                guard apply else{cnPackStatus="可更新 "+result.summary;return}
+                cnReopen=result.reopen
+                if !cnReopen {await reloadOfflineInstallState()}
+                cnPackStatus="已同步 "+result.summary+(cnReopen ? "。重开应用后使用新版目录。":"")
+            }catch{
+                cnPackStatus=(Task.isCancelled ? "更新已取消":error.localizedDescription)+"。已保留原有地图。"
+            }
+        }
+    }
     func prepareOfflinePacks() async {
         guard !cnStarted else{return};cnStarted=true
         cnInstalled=await ChinaRailPackStore.shared.installed()
+        if (cnInstalled.revision ?? 0) > (ChinaRailOffline.manifest?.revision ?? 0) {
+            cnPackStatus="本地新版目录未通过校验，已使用随包目录。可点“更新已保存线路”修复。"
+            cnInstalled.cells=cnInstalled.cells.filter{ChinaRailOffline.manifest?.cells[$0.key]?.sha256==$0.value}
+        }
         cnCoarse=await Task.detached(priority:.utility){ChinaRailOffline.coarseLines()}.value
         if mapMode == .offline { mergeOfflineTracks();rebuildIndex();rebuildVisible();refreshOfflineTracks() }
     }
@@ -70,7 +157,7 @@ final class RailwayMapStore: ObservableObject {
         }
     }
     func installOfflineRegion(_ scope:String) async {
-        guard !cnDownloading,let m=ChinaRailOffline.manifest else{return}
+        guard !cnDownloading,!cnReopen,let m=ChinaRailOffline.manifest else{return}
         cnDownloading=true;cnPackStatus="正在读取细轨…"
         defer{cnDownloading=false}
         do {
@@ -645,6 +732,7 @@ final class RailwayMapStore: ObservableObject {
             persist(statusOffset.height, "railway.statusY")
         }
     }
+    @Published var updateSettingsRequest:UUID?
     @Published var showSettings = false
     /// iOS presents GPT as a sheet. macOS opens the named
     /// `railway-assistant` window from the view that owns the action, so this

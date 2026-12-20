@@ -1,5 +1,6 @@
 const RailMapLayers = (() => {
   const prefix = "./data/rail/";
+  globalThis.addEventListener?.("atlas-rail-updated",()=>{live?.clearSourceCache();live?.redraw()});
   let map, overview, world, region, live, activeRegion, tileTemplate, regionGeneration = 0;
   const regionalTiles = [];
   const overviewTiles=new Map();

@@ -96,7 +96,12 @@ public actor RailwayTileRepository {
         if let previous, previous.expires > .now {
             return RailTileResult(key: key, features: try decodedCache(previous, key: key, source: source), cached: true, stale: false)
         }
-        do { return try await fetchAndSave(URL(string: "\(source)/\(key.path)")!, key: key, source: source) }
+        do {
+            guard unavailableUntil[source, default: .distantPast] < .now else {
+                throw DataError.invalid(sourceMessages[source] ?? "图源暂不可用，请稍后重试")
+            }
+            return try await fetchAndSave(URL(string: "\(source)/\(key.path)")!, key: key, source: source)
+        }
         catch {
             try Task.checkCancellation()
             if let previous {
@@ -445,6 +450,13 @@ public actor RailwayTileRepository {
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, [200, 204].contains(http.statusCode) else {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 403 {
+                let id = healthSource ?? source
+                lastFailure[id] = .now
+                sourceMessages[id] = "HTTP 403 · 图源拒绝访问，保留已有缓存"
+                unavailableUntil[id] = max(unavailableUntil[id] ?? .distantPast, Date().addingTimeInterval(15 * 60))
+                throw DataError.invalid("图源拒绝访问（HTTP 403），暂停自动请求 15 分钟。已有缓存和全国铁路离线包仍可使用")
+            }
             if status == 429 {
                 let delay = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init) ?? 120
                 unavailableUntil[healthSource ?? source] = Date().addingTimeInterval(max(60, delay))

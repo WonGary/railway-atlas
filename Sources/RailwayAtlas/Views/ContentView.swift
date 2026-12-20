@@ -4,6 +4,19 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ContentView: View {
+    @EnvironmentObject private var syncConnectivity:Connectivity
+    @Environment(\.scenePhase) private var syncPhase
+    @AppStorage(RailwayMapStore.railAutoKey) private var railAuto=false
+    @AppStorage(RailwayMapStore.metroAutoKey) private var metroAuto=false
+    @AppStorage(RailwayMapStore.luluAutoKey) private var luluAuto=false
+    #if os(macOS)
+    @AppStorage(DesktopUpdateState.autoKey) private var appAuto=false
+    #else
+    private let appAuto=false
+    #endif
+    private var syncState:String {
+        [String(syncPhase == .active),String(syncConnectivity.checkedPath && syncConnectivity.available),store.mapMode.rawValue,String(railAuto),String(metroAuto),String(luluAuto),String(appAuto)].joined(separator:"/")
+    }
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
@@ -67,7 +80,16 @@ struct ContentView: View {
         }
         #endif
         .tint(.railwayAccent)
-        .sheet(isPresented: $store.showSettings) { AtlasSettingsView() }
+        .sheet(isPresented: $store.showSettings, onDismiss: {store.updateSettingsRequest=nil}) { AtlasSettingsView() }
+        .task(id:syncState) {
+            let ready=syncPhase == .active && syncConnectivity.checkedPath && syncConnectivity.available
+            store.syncAvailability(ready)
+            guard ready else{return}
+            while !Task.isCancelled {
+                do{try await Task.sleep(for:.seconds(900))}catch{return}
+                store.runAutomaticUpdates()
+            }
+        }
         #if os(macOS)
         .onChange(of: assistant.settings.presentation) { _, position in
             assistant.setPresentation(position, map: store)
@@ -470,6 +492,7 @@ struct LayerControls: View {
 }
 
 struct DataControls: View {
+    @AppStorage(RailwayMapStore.metroAutoKey) private var metroAuto=false
     @Environment(\.atlasUIScale) private var uiScale
     @EnvironmentObject private var store: RailwayMapStore
     var body: some View {
@@ -499,7 +522,8 @@ struct DataControls: View {
                 Button("检查城轨增量更新") { store.refreshNationalMetroOverview() }
                     .disabled(store.nationalMetroLoading || store.nationalMetroWork != nil)
             }
-            Text("手动检查发布版本，只下载有变化的城市或网络。更新需要联网，下载中仍可使用地图。")
+            Toggle("在线时每日自动更新城轨",isOn:$metroAuto).atlasControlSize(.small)
+            Text("只下载有变化的城市或网络。更新期间仍可查看原有概览。")
                 .atlasFont(.caption2).foregroundStyle(.secondary)
             MetroCityBrowser()
             Divider()

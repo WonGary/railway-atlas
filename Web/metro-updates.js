@@ -51,16 +51,33 @@ const MetroUpdates=(()=>{
     if(note)note.textContent=message || (active ? `资料日期 ${active.sourceDate}，共 ${active.records.length} 条记录` : "正在读取全国城轨数据");
     if(button)button.disabled=busy || !active;
   }
+  const key="atlas-auto-city-v1";
+  let scheduled,stop;
+  function schedule(toggle){
+    toggle.checked=localStorage.getItem(key)==="1";
+    scheduled=()=>{
+      if(!toggle.checked || !RailOffline.onlineMode() || !navigator.onLine){stop?.abort();return}
+      if(!active || busy || document.hidden || Date.now()-Number(localStorage.getItem(key+"-last"))<86400000)return;
+      localStorage.setItem(key+"-last",String(Date.now()));
+      stop=new AbortController();
+      void sync(feed,stop.signal).finally(()=>{stop=null});
+    };
+    toggle.onchange=()=>{localStorage.setItem(key,toggle.checked?"1":"0");scheduled()};
+    document.addEventListener("visibilitychange",scheduled);
+    for(const e of ["online","offline","atlas-network-mode"])window.addEventListener(e,scheduled);
+    setInterval(scheduled,3600000);
+    scheduled();
+  }
   async function restore(snapshot) {
     bundle=snapshot;active=bundle;
     try {
       const saved=await stored();
       if (saved?.sourceDate>=bundle.sourceDate && saved.records?.length && validateManifest(saved.manifest)) active=saved;
     } catch { /* A bundled map also works when the browser disallows persistent storage. */ }
-    status();return active;
+    status();setTimeout(()=>scheduled?.(),0);return active;
   }
-  async function download(url,max) {
-    const response=await fetch(url,{cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(16000)});
+  async function download(url,max,signal) {
+    const response=await fetch(url,{cache:"no-store",credentials:"omit",signal:signal?AbortSignal.any([signal,AbortSignal.timeout(16000)]):AbortSignal.timeout(16000)});
     if(!response.ok || Number(response.headers.get("content-length"))>max)throw Error("更新文件下载失败");
     const reader=response.body.getReader(), pieces=[];let length=0;
     try {
@@ -72,12 +89,12 @@ const MetroUpdates=(()=>{
     const bytes=new Uint8Array(length);let at=0;
     for(const piece of pieces){bytes.set(piece,at);at+=piece.length;}return bytes;
   }
-  async function sync(base=feed) {
+  async function sync(base=feed,signal) {
     if (!active || busy) return;
     busy=true;status("正在核对各城市的版本…");
     try {
       const json=bytes=>JSON.parse(new TextDecoder().decode(bytes));
-      const m=validateManifest(json(await download(new URL("manifest.json",base),128*1024)));
+      const m=validateManifest(json(await download(new URL("manifest.json",base),128*1024,signal)));
       if(active.sourceDate>m.sourceDate)throw Error("本机资料日期较新");
       const previous=groups(active.records), next=new Map(m.chunks.map(c=>[c.city,c]));
       for(const [city,rows] of previous) if (!next.has(city) || next.get(city).count<rows.length*.8) throw Error(`${city}的更新记录不完整`);
@@ -91,12 +108,13 @@ const MetroUpdates=(()=>{
         }
         if(known.get(chunk.city)!==chunk.hash) {
           status(`正在下载${chunk.city}的变化…`);
-          const bytes=await download(new URL(chunk.hash+".json",base),chunk.bytes);
+          const bytes=await download(new URL(chunk.hash+".json",base),chunk.bytes,signal);
           if(bytes.length!==chunk.bytes || await digest(bytes)!==chunk.hash)throw Error(`${chunk.city}的文件校验失败`);
           rows=json(bytes);validateChunk(chunk,rows);changed++;
         }
         records.push(...rows);
       }
+      signal?.throwIfAborted();
       if(changed || active.sourceDate!==m.sourceDate) {
         const candidate={version:1,records,sourceDate:m.sourceDate,fetchedAt:m.fetchedAt,manifest:m};
         await stored(candidate);active=candidate;
@@ -109,5 +127,5 @@ const MetroUpdates=(()=>{
     } catch(error) {status(`${error.message}。已保留当前地图。`);return null;}
     finally {busy=false;status();}
   }
-  return {restore,sync,status};
+  return {restore,sync,status,schedule};
 })();

@@ -99,6 +99,28 @@ enum OnlineUIValidation {
             window?.setContentSize(NSSize(width: 1240, height: 820))
             window?.center()
             window?.title = "铁道漫游 · 本地验证"
+            if arguments.contains("--update-center-check"),let window {
+                guard let menu=NSApp.mainMenu?.items.first?.submenu else{throw DataError.invalid("未加载应用菜单")}
+                menu.update()
+                let titles=menu.items.map(\.title)
+                try titles.joined(separator:"\n").write(to:directory.appendingPathComponent("menu.txt"),atomically:true,encoding:.utf8)
+                guard let i=titles.firstIndex(of:"检查更新…"),menu.items[i].isEnabled else{throw DataError.invalid("菜单缺少检查更新")}
+                menu.performActionForItem(at:i)
+                for _ in 0..<100 where window.attachedSheet==nil {try await Task.sleep(for:.milliseconds(100))}
+                guard store.updateSettingsRequest != nil,window.attachedSheet != nil else{throw DataError.invalid("检查更新未打开设置页")}
+                let updater=DesktopUpdateState.shared
+                for _ in 0..<500 where updater.busy {try await Task.sleep(for:.milliseconds(100))}
+                if arguments.contains("--check-live-rail"){
+                    store.syncOfflineRail(apply:false)
+                    for _ in 0..<450 where store.cnDownloading {try await Task.sleep(for:.milliseconds(100))}
+                }
+                try await Task.sleep(for:.milliseconds(500))
+                _=try await capture("updates",directory:directory,window:window)
+                let result=[Bundle.main.bundleURL.path,updater.version,updater.notice,store.cnPackStatus]
+                try result.joined(separator:"\n").write(to:directory.appendingPathComponent("result.txt"),atomically:true,encoding:.utf8)
+                store.showSettings=false
+                NSApp.terminate(nil);return
+            }
             if arguments.contains("--section-card-check"), let window {
                 try await DomesticLineWindowValidation.checkSectionCard(store, window: window, directory: directory)
                 NSApp.terminate(nil)
@@ -996,8 +1018,19 @@ enum OnlineUIValidation {
         try require(counts() == [0,0,10,0], "Platforms independent of outlines, tracks and dots")
         store.showsStationOutlines = true
         try await focus(Coordinate(25.03385,121.52885),17)
-        try require(counts() == [1,0,2,0] && coordinator.overlays(for: .platform).allSatisfy { $0 is MKPolygon },
-                    "Dongmen metro station and two stacked platform polygons")
+        // Other stations' passages can enter the right edge of this viewport.
+        // Check the same footprint as Portable/check-station-layouts.mjs, plus the
+        // actual rendered outline and two platform polygons.
+        let local = store.stationLayouts(in: store.viewportBounds, zoom: store.displayZoom).filter { item in
+            item.paths.contains { path in path.contains {
+                abs($0.longitude-121.52885)<0.003 && abs($0.latitude-25.03385)<0.003
+            }}
+        }
+        let geometry = local.filter { $0.kind != .entrance }.map(\.id).sorted()
+        try require(geometry == ["way/1038743831","way/1038743835","way/1058245569"] &&
+                    counts().prefix(3).elementsEqual([1,0,2]) &&
+                    coordinator.overlays(for: .platform).allSatisfy { $0 is MKPolygon },
+                    "Dongmen station footprint and two stacked platforms")
         _ = try await capture("dongmen-z17", directory: directory, window: window)
         try await focus(Coordinate(25.0477,121.5171),17)
         let taipei = counts()

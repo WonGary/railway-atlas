@@ -8,7 +8,7 @@ import UIKit
 #endif
 
 struct AtlasSettingsView: View {
-    enum Page: String, CaseIterable { case interface = "界面", drawing = "绘制", layers = "图层", ticket = "票面", gpt = "问答", config = "配置" }
+    enum Page: String, CaseIterable { case interface = "界面", drawing = "绘制", layers = "图层", ticket = "票面", gpt = "问答", updates = "更新", config = "配置" }
     var initialPage: Page = .interface
     private var uiScale: Double { map.uiScale }
     @EnvironmentObject private var map: RailwayMapStore
@@ -33,7 +33,7 @@ struct AtlasSettingsView: View {
                 ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented)
             ScrollView {
-                VStack(alignment: .leading, spacing: 18 * uiScale) {
+                VStack(alignment: .leading, spacing: (page == .updates ? 11 : 18) * uiScale) {
                   switch page {
                   case .drawing:
                     HStack(spacing: 6) {
@@ -86,11 +86,16 @@ struct AtlasSettingsView: View {
                     PaperTypeSettings()
                   case .gpt:
                     assistantSettings
-                  case .config:
+                  case .updates:
                     #if os(macOS)
                     DesktopUpdateControls()
                     Divider()
                     #endif
+                    ChinaRailOfflineControls(map:map,compact:true)
+                    Divider()
+                    DataUpdateControls(map:map,library:map.journeyWorkspace.library)
+                  case .config:
+                    Button("应用与资料更新…"){page = .updates}
                     HStack(spacing: 6) {
                         Text("配置文件").atlasFont(.headline)
                         HelpBubble(text: "设置会自动写入 config.json。也可以直接编辑 JSON，保存后自动应用；省略的字段采用默认值。升级应用会保留这份文件。")
@@ -134,7 +139,8 @@ struct AtlasSettingsView: View {
             }
         }.atlasPadding(24)
         .modifier(AtlasSettingsLayout(scale: map.uiScale))
-        .onAppear { draft = assistant.settings; page = initialPage }
+        .onAppear { draft = assistant.settings; page = map.updateSettingsRequest == nil ? initialPage : .updates }
+        .onChange(of:map.updateSettingsRequest){_,request in if request != nil {page = .updates}}
     }
 
 

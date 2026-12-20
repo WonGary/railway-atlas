@@ -4,6 +4,7 @@ import SwiftUI
 struct TimetableLibraryPanel: View {
     @ObservedObject var library: TimetableLibraryStore
     var select: (RailTimetable) -> Void
+    @AppStorage(RailwayMapStore.luluAutoKey) private var luluAuto=false
     @State private var importing = false
     @State var expanded = true
     @State private var query = ""
@@ -35,6 +36,8 @@ struct TimetableLibraryPanel: View {
                     Button("导入离线库…", systemImage: "square.and.arrow.down") { importing = true }
                     if library.busy { ProgressView().controlSize(.small) }
                 }.disabled(library.busy)
+                Toggle("在线时每日自动同步路路通",isOn:$luluAuto).atlasControlSize(.small)
+                Text("从官网读取公开时刻和经由。导入本地路路通文件后自动同步会关闭。").font(.caption2).foregroundStyle(.secondary)
                 DisclosureGroup("其他数据源") {
                     Menu("选择历史快照（与网页版共用）") {
                         ForEach(library.crtransfer.editions.reversed(), id: \.day) { edition in

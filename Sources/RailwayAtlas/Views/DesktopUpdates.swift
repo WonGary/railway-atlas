@@ -42,11 +42,38 @@ enum DesktopUpdate {
         let order=item.version.compare(version,options:.numeric)
         return order == .orderedDescending || (order == .orderedSame && item.build>number)
     }
+    private struct Release:Decodable {
+        struct Asset:Decodable {let name:String,id:Int,size:Int}
+        let assets:[Asset]
+    }
+    private static func request(_ url:URL,asset:Bool=false)->URLRequest {
+        var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:12)
+        request.httpShouldHandleCookies=false
+        request.setValue("RailwayAtlas/1.1.2",forHTTPHeaderField:"User-Agent")
+        if asset{request.setValue("application/octet-stream",forHTTPHeaderField:"Accept")}
+        return request
+    }
+    private static func read(_ req:URLRequest,limit:Int=65_536) async throws->Data {
+        let (data,response)=try await URLSession.shared.data(for:req)
+        guard let http=response as? HTTPURLResponse,http.statusCode==200,http.url?.scheme=="https",
+              data.count<=limit else{throw Failure("未获取到正式更新清单。")}
+        return data
+    }
     static func check() async throws -> Manifest? {
-        let request=URLRequest(url:URL(string:base+"latest/download/desktop-update.json")!,
-                               cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:30)
-        let (data,response)=try await URLSession.shared.data(for:request)
-        guard (response as? HTTPURLResponse)?.statusCode==200,data.count<=65536 else{throw Failure("未获取到正式更新清单。")}
+        let data:Data
+        do {
+            data=try await read(request(URL(string:base+"latest/download/desktop-update.json")!))
+        }catch let e as URLError where [.timedOut,.networkConnectionLost,.cannotConnectToHost].contains(e.code) {
+            // A transport failure can use the GitHub API for the same signed asset.
+            // A rejected signature or HTTP denial never takes this path.
+            try Task.checkCancellation()
+            let api="https://api.github.com/repos/WonGary/railway-atlas/releases/"
+            let info=try await read(request(URL(string:api+"latest")!),limit:512_000)
+            let release=try JSONDecoder().decode(Release.self,from:info)
+            guard let entry=release.assets.first(where:{$0.name=="desktop-update.json"}),
+                  (1...65_536).contains(entry.size),entry.id>0 else{throw Failure("此版本未提供更新清单。")}
+            data=try await read(request(URL(string:api+"assets/\(entry.id)")!,asset:true))
+        }
         let item=try verified(data)
         return newer(item,than:Bundle.main.infoDictionary ?? [:]) ? item : nil
     }
@@ -114,53 +141,95 @@ enum DesktopUpdate {
     }
 }
 
+@MainActor
+final class DesktopUpdateState: ObservableObject {
+    static let shared=DesktopUpdateState()
+    static let autoKey="atlas.sync.application"
+    @Published private(set) var available: DesktopUpdate.Manifest?
+    @Published private(set) var busy=false
+    @Published private(set) var notice=""
+    @Published private(set) var installed=false
+    private var scheduled:Task<Void,Never>?
+    var version:String {
+        let info=Bundle.main.infoDictionary ?? [:]
+        let v=info["CFBundleShortVersionString"] as? String ?? "—"
+        let build=info["CFBundleVersion"] as? String ?? "—"
+        return v+"（"+build+"）"+(info["RailwayReleaseChannel"] as? String=="local-preview" ? " · 本机预览":"")
+    }
+    func schedule(online:Bool) {
+        guard online,UserDefaults.standard.bool(forKey:Self.autoKey) else{scheduled?.cancel();return}
+        if !busy && RailwayMapStore.due(Self.autoKey) {check(automatic:true)}
+    }
+    func check(automatic:Bool=false) {
+        guard !busy,!installed else{return}
+        busy=true;notice="正在检查 GitHub 最新稳定版…"
+        if !CommandLine.arguments.contains("--ui-smoke"){RailwayMapStore.attempted(Self.autoKey)}
+        let task=Task {
+            defer{busy=false;scheduled=nil}
+            do {
+                let item=try await DesktopUpdate.check()
+                try Task.checkCancellation()
+                RailwayMapStore.completedSync(Self.autoKey)
+                available=item
+                if let item {
+                    notice=String(format:"可更新到 %@ · %.1f MB，签名已验证。",item.id,Double(item.mac.bytes)/1e6)
+                }else{notice="已核对签名，目前没有更高版本的稳定版。"}
+            }catch{notice=Task.isCancelled ? "已暂停自动检查。" : "检查失败，当前应用可以继续使用。"+error.localizedDescription}
+        }
+        if automatic{scheduled=task}
+    }
+    func install(){
+        guard !busy,let item=available,!installed else{return}
+        busy=true;notice="正在下载并验证更新。请勿退出应用。"
+        Task {
+            defer{busy=false}
+            do {
+                try await DesktopUpdate.install(item)
+                installed=true
+                notice="新版已保存。退出应用后重新打开即可使用。"
+                NSApp.terminate(nil)
+            }catch{notice="未安装更新。"+error.localizedDescription}
+        }
+    }
+}
+
 struct DesktopUpdateControls: View {
-    @State private var available: DesktopUpdate.Manifest?
-    @State private var busy=false
+    @ObservedObject private var updates=DesktopUpdateState.shared
+    @AppStorage(DesktopUpdateState.autoKey) private var automatic=false
     @State private var confirm=false
-    @State private var notice=""
-    @State private var installed=false
     var body:some View {
-        VStack(alignment:.leading,spacing:5) {
+        VStack(alignment:.leading,spacing:8) {
             HStack {
-                Text("应用更新").atlasFont(.headline)
-                if installed {
-                    Button("退出，稍后重新打开") { NSApp.terminate(nil) }
-                } else if let item=available {
-                    Button("更新到 "+item.id) { confirm=true }.disabled(busy)
-                } else {
-                    Button("检查更新") {
-                        busy=true; notice="正在核对最新稳定版…"
-                        Task {
-                            defer { busy=false }
-                            do {
-                                available=try await DesktopUpdate.check()
-                                notice=available==nil ? "当前已是最新稳定版。" : "已验证更新签名。更新前请先保存编辑。"
-                            } catch { notice=error.localizedDescription }
-                        }
-                    }.disabled(busy)
+                Image(systemName:"arrow.down.app").foregroundStyle(Color.railwayAccent).font(.title2)
+                VStack(alignment:.leading,spacing:2) {
+                    Text("铁道漫游 · Mac").atlasFont(.headline)
+                    Text(updates.version).atlasFont(.caption).foregroundStyle(.secondary)
                 }
-                if busy {ProgressView().controlSize(.small)}
+                Spacer()
+                if updates.busy{ProgressView().controlSize(.small)}
+                if updates.installed {
+                    Button("退出应用"){NSApp.terminate(nil)}
+                }else{
+                    Button("检查更新"){updates.check()}.disabled(updates.busy)
+                        .accessibilityIdentifier("check-app-update")
+                    if let item=updates.available {
+                        Button("更新到 "+item.id){confirm=true}.buttonStyle(.borderedProminent).disabled(updates.busy)
+                    }
+                }
             }
-            Text(notice.isEmpty ? "从 GitHub 下载经过验证的版本。更新后重新打开生效，保留本机资料。" : notice)
+            if !updates.notice.isEmpty{Text(updates.notice).atlasFont(.caption).textSelection(.enabled)}
+            Toggle("在线时每天检查稳定版",isOn:$automatic).controlSize(.small)
+            Text("确认后在线安装，保留旧版备份。退出重开生效。")
                 .atlasFont(.caption).foregroundStyle(.secondary)
+            HStack {
+                Link("版本记录",destination:URL(string:"https://github.com/WonGary/railway-atlas/releases")!)
+                Link("官方下载",destination:URL(string:"https://wongary.github.io/railway-atlas/release/")!)
+            }.atlasFont(.caption)
         }
-        .alert("保存好编辑后，更新并退出铁道漫游？",isPresented:$confirm) {
-            Button("取消",role:.cancel) {}
-            Button("更新并退出") {
-                guard let item=available else{return}
-                busy=true;notice="正在下载并验证。请勿退出应用。"
-                Task {
-                    defer {busy=false}
-                    do {
-                        try await DesktopUpdate.install(item)
-                        installed=true
-                        NSApp.terminate(nil)
-                        notice="已更新。退出并重新打开即可使用新版本，旧版保留在同目录的隐藏备份中。"
-                    } catch {notice=error.localizedDescription}
-                }
-            }
-        }
+        .alert("更新并退出铁道漫游？",isPresented:$confirm) {
+            Button("取消",role:.cancel){}
+            Button("更新并退出"){updates.install()}
+        }message:{Text("请先保存未完成的编辑。下次打开将使用新版本。")}
     }
 }
 #endif

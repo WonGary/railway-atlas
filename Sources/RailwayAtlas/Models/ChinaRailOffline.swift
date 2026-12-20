@@ -3,7 +3,8 @@ import CryptoKit
 import RailwayCore
 
 enum ChinaRailOffline {
-    static let folder = MapContextFiles.directory.appendingPathComponent("rail-offline")
+    static let bundledFolder = MapContextFiles.directory.appendingPathComponent("rail-offline")
+    static let folder = selectedFolder(in:ChinaRailPackStore.defaultRoot,bundled:bundledFolder)
     static func read<T:Decodable>(_ type:T.Type,_ name:String) throws -> T {
         try JSONDecoder().decode(type,from:Data(contentsOf:folder.appendingPathComponent(name),options:.mappedIfSafe))
     }
@@ -74,8 +75,97 @@ enum ChinaRailOffline {
             }
         }
     }
-    struct Cell:Codable,Sendable { let path:String,bytes:Int,sha256,region:String }
-    struct Manifest:Decodable,Sendable { let schema,zoom,extent:Int,version:String,cells:[String:Cell],regions:[String:String] }
+    struct Cell:Codable,Sendable,Equatable { let path:String,bytes:Int,sha256,region:String }
+
+    struct Asset:Codable,Sendable,Equatable {
+        let bytes:Int,sha256:String
+        var valid:Bool { (1...16_000_000).contains(bytes) && sha256.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil }
+        func matches(_ data:Data)->Bool {
+            data.count==bytes && SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()==sha256
+        }
+    }
+    static let baseNames = ["catalog.json","pins.json","coarse.json"] + (0..<16).map{String(format:"shape-%02d.json",$0)}
+    struct Manifest:Codable,Sendable {
+        let schema,zoom,extent:Int,version:String,cells:[String:Cell],regions:[String:String]
+        var revision:Int?
+        var geometryDate:String?
+        var baseFiles:[String:Asset]?
+        func validate(after old:Manifest)throws {
+            let invalid=DataError.invalid("全国铁路清单不完整或不兼容")
+            guard schema==1,zoom==7,extent==262144,
+                  version.range(of:"^cn1-[a-f0-9]{14}$",options:.regularExpression) != nil,
+                  let revision,revision>0,let geometryDate,geometryDate.range(of:"^[0-9]{4}-[0-9]{2}-[0-9]{2}$",options:.regularExpression) != nil,
+                  let baseFiles,Set(baseFiles.keys)==Set(baseNames),baseFiles.values.allSatisfy(\.valid),
+                  (1...2048).contains(cells.count),(1...64).contains(regions.count),
+                  Set(cells.values.map(\.region))==Set(regions.keys),
+                  Set(old.regions.keys).isSubset(of:regions.keys),cells.count*10>=old.cells.count*9 else{throw invalid}
+            guard revision >= (old.revision ?? 0),geometryDate >= (old.geometryDate ?? "") else {
+                throw DataError.invalid("官网清单较旧，未降级")
+            }
+            if revision==old.revision && (old.version != version || old.cells != cells || old.baseFiles != baseFiles){throw invalid}
+            var size=baseFiles.values.reduce(0){$0+$1.bytes}
+            for (key,c) in cells {
+                let tile=key.split(separator:"/").compactMap{Int($0)}
+                guard tile.count==2,tile.allSatisfy({(0..<128).contains($0)}),key=="\(tile[0])/\(tile[1])",
+                      Asset(bytes:c.bytes,sha256:c.sha256).valid,
+                      c.path=="data/rail/detail/\(tile[0])-\(tile[1])-\(c.sha256.prefix(12)).json" ||
+                      c.path=="data/rail/offline-detail/\(tile[0])-\(tile[1])-\(c.sha256.prefix(14)).json" else{throw invalid}
+                size+=c.bytes
+            }
+            guard size<=160_000_000 else{throw invalid}
+        }
+    }
+    static func selectedFolder(in root:URL,bundled:URL)->URL {
+        // The catalog and all its indexes stay pinned together for this launch.
+        guard let saved=try? ChinaRailPackStore.load(root),let key=saved.bundle,
+              UUID(uuidString:key) != nil else{return bundled}
+        let candidate=root.appendingPathComponent(key)
+        do {
+            func manifestAt(_ folder:URL)throws->Manifest {
+                try JSONDecoder().decode(Manifest.self,from:Data(contentsOf:folder.appendingPathComponent("packs.json")))
+            }
+            let next=try manifestAt(candidate),built=try manifestAt(bundled)
+            guard let sequence=next.revision,sequence==saved.revision,sequence>(built.revision ?? 0) else{return bundled}
+            try next.validate(after:built)
+            for (name,asset) in next.baseFiles ?? [:] {
+                if !asset.matches(try Data(contentsOf:candidate.appendingPathComponent(name))){return bundled}
+            }
+            return candidate
+        }catch{return bundled}
+    }
+    static func validateDirectory(_ folder:URL,manifest:Manifest)throws {
+        func load<T:Decodable>(_ name:String,_ type:T.Type)throws->T {
+            try JSONDecoder().decode(type,from:Data(contentsOf:folder.appendingPathComponent(name)))
+        }
+        let invalid=DataError.invalid("线路目录与站点或轨迹不一致")
+        let c=try load("catalog.json",Catalog.self),ids=Set(c.lines.map(\.id))
+        let entries=try load("pins.json",[Entry].self),coarse=try load("coarse.json",[Coarse].self)
+        guard c.version==manifest.version,!ids.isEmpty,ids.count==c.lines.count,!entries.isEmpty,!coarse.isEmpty,
+              entries.allSatisfy({$0.stop.point.isValid && $0.ids.allSatisfy(ids.contains)}),
+              c.lines.allSatisfy({(0..<16).contains($0.bucket) && $0.box.count==4}) else{throw invalid}
+        let pins=Dictionary(entries.map{($0.stop.osm,$0.stop.name)},uniquingKeysWith:{a,_ in a})
+        func verify(_ parts:[String])throws {
+            guard !parts.isEmpty else{throw invalid}
+            for p in parts {
+                let points=try NationalJourneyPaths.decode(p,densify:false)
+                guard points.count>=2,points.allSatisfy(\.isValid) else{throw invalid}
+            }
+        }
+        for group in coarse {
+            guard ids.contains(group.id) else{throw invalid}
+            try verify(group.parts)
+        }
+        for i in 0..<16 {
+            let shapes=try load(String(format:"shape-%02d.json",i),[String:Drawing].self)
+            let rows=c.lines.filter{$0.bucket==i}
+            guard shapes.count==rows.count else{throw invalid}
+            for line in rows {
+                guard let drawing=shapes[line.id],drawing.stops.count==line.stops,
+                      (drawing.stops+drawing.connections).allSatisfy({$0.point.isValid && pins[$0.osm]==$0.name}) else{throw invalid}
+                try verify(drawing.parts)
+            }
+        }
+    }
     static let manifest=try? read(Manifest.self,"packs.json")
     static let source=URL(string:"https://wongary.github.io/railway-atlas/")!
     static func cellPoint(_ x:Double,_ y:Double)->Coordinate {
@@ -120,18 +210,132 @@ enum ChinaRailOffline {
 actor ChinaRailPackStore {
     typealias CN=ChinaRailOffline
     static let shared=ChinaRailPackStore()
-    struct Installed:Codable,Sendable { var cells:[String:String]=[:],regions:[String:String]=[:] }
+    struct Installed:Codable,Sendable { var cells:[String:String]=[:],regions:[String:String]=[:]
+        var revision:Int?
+        var bundle:String?
+        var all:Bool?
+    }
     let root:URL
     private var inFlight=false
     private var cache:[String:[CN.DetailRow]]=[:]
-    init(root:URL? = nil){
+    nonisolated static var defaultRoot:URL {
         let args=CommandLine.arguments
-        if let root{self.root=root}
-        else if let i=args.firstIndex(of:"--ui-smoke"),args.indices.contains(i+1) {
-            self.root=URL(fileURLWithPath:args[i+1]).appendingPathComponent("NationalRail-v1")
-        }else{self.root=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("RailwayAtlas/NationalRail-v1",isDirectory:true)}
+        if let i=args.firstIndex(of:"--ui-smoke"),args.indices.contains(i+1) {
+            return URL(fileURLWithPath:args[i+1]).appendingPathComponent("NationalRail-v1")
+        }
+        return FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("RailwayAtlas/NationalRail-v1",isDirectory:true)
     }
-    func installed()->Installed { (try? JSONDecoder().decode(Installed.self,from:Data(contentsOf:root.appendingPathComponent("active.json")))) ?? Installed() }
+    init(root:URL?=nil){self.root=root ?? Self.defaultRoot}
+    func installed()->Installed { (try? Self.load(root)) ?? Installed() }
+    struct Update:Sendable {
+        let files,grids,bytes:Int
+        let changed,reopen,legacy:Bool
+        let date:String
+        var summary:String {String(format:"%d 个目录文件、%d 个网格 · %.2f MB",files,grids,Double(bytes)/1e6)}
+    }
+    nonisolated static func load(_ root:URL)throws->Installed {
+        let file=root.appendingPathComponent("active.json")
+        guard FileManager.default.fileExists(atPath:file.path) else{return Installed()}
+        return try JSONDecoder().decode(Installed.self,from:Data(contentsOf:file))
+    }
+    nonisolated static func download(_ url:URL,_ limit:Int)async throws->Data {
+        var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:30)
+        request.httpShouldHandleCookies=false
+        let (bytes,response)=try await URLSession.shared.bytes(for:request)
+        defer{bytes.task.cancel()}
+        guard let http=response as? HTTPURLResponse,http.statusCode==200,http.url==url,response.expectedContentLength<=limit else {
+            let status=(response as? HTTPURLResponse)?.statusCode ?? 0
+            throw DataError.invalid(status==403 ? "官网拒绝访问（HTTP 403）" : "未能读取官方资料（HTTP \(status)）")
+        }
+        var data=Data()
+        for try await byte in bytes {
+            guard data.count<limit else{throw DataError.invalid("更新文件超过清单大小")}
+            data.append(byte)
+        }
+        return data
+    }
+    func sync(apply:Bool,current:CN.Manifest,folder:URL=CN.folder,
+              fetch:@Sendable(URL,Int)async throws->Data=ChinaRailPackStore.download,
+              progress:@Sendable(Int,Int)async->Void={_,_ in})async throws->Update {
+        guard !inFlight else{throw DataError.invalid("正在更新全国铁路")}
+        inFlight=true;defer{inFlight=false}
+        let prior=try Self.load(root)
+        let base=CN.source.appendingPathComponent("station-directory/rail-offline")
+        let raw=try await fetch(base.appendingPathComponent("packs.json"),512_000)
+        var next=try JSONDecoder().decode(CN.Manifest.self,from:raw)
+        // The original public endpoint predates revision numbers. It can verify
+        // unchanged detail grids, but never replace a newer base directory.
+        let legacy=next.revision==nil
+        if legacy {
+            guard next.schema==1,next.zoom==7,next.extent==262144,next.cells==current.cells else{
+                throw DataError.invalid("官网还没有兼容的新清单，已保留本机目录")
+            }
+            next=current
+        }
+        try next.validate(after:current)
+        guard (next.revision ?? 0)>=(prior.revision ?? 0) else{throw DataError.invalid("官网版本低于已保存版本，稍后重试")}
+        guard let assets=next.baseFiles,let revision=next.revision else{throw DataError.invalid("缺少目录版本")}
+        let all=prior.all ?? current.cells.keys.allSatisfy{prior.cells[$0] != nil}
+        let regions=Set(prior.regions.keys).union(prior.cells.keys.compactMap{current.cells[$0]?.region})
+        let entries=next.cells.filter{all || regions.contains($0.value.region)}
+        guard regions.isSubset(of:next.regions.keys),entries.count*10>=prior.cells.count*9 else {
+            throw DataError.invalid("已保存地区覆盖不完整")
+        }
+        let newBase=revision>(current.revision ?? 0)
+        let files=assets.filter{current.baseFiles?[$0.key] != $0.value}
+        var changed:[CN.Cell]=[]
+        var selection=prior
+        selection.cells=entries.mapValues(\.sha256)
+        selection.regions=Dictionary(uniqueKeysWithValues:Set(entries.values.map(\.region)).map{($0,next.version)})
+        selection.all=all;selection.revision=revision
+        for (_,cell) in entries.sorted(by:{$0.key<$1.key}) {
+            try Task.checkCancellation()
+            let asset=CN.Asset(bytes:cell.bytes,sha256:cell.sha256)
+            let file=root.appendingPathComponent(cell.sha256+".json")
+            if let data=try? Data(contentsOf:file,options:.mappedIfSafe),asset.matches(data){continue}
+            changed.append(cell)
+        }
+        let total=changed.reduce(0){$0+$1.bytes}+files.values.reduce(0){$0+$1.bytes}
+        let result=Update(files:files.count,grids:changed.count,bytes:total,
+            changed:newBase || !changed.isEmpty || selection.cells != prior.cells,reopen:newBase,legacy:legacy,date:next.geometryDate ?? "")
+        guard apply,result.changed else{return result}
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        var done=0
+        let stage=root.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        var committed=false
+        defer{if newBase && !committed{try? FileManager.default.removeItem(at:stage)}}
+        if newBase {
+            try FileManager.default.createDirectory(at:stage,withIntermediateDirectories:false)
+            for name in CN.baseNames {
+                try Task.checkCancellation()
+                guard let asset=assets[name] else{throw DataError.invalid("目录缺少分片")}
+                let target=stage.appendingPathComponent(name)
+                if let old=try? Data(contentsOf:folder.appendingPathComponent(name)),asset.matches(old){
+                    try old.write(to:target)
+                }else{
+                    let data=try await fetch(base.appendingPathComponent(name),asset.bytes)
+                    guard asset.matches(data) else{throw DataError.invalid("目录校验失败")}
+                    try data.write(to:target);done+=data.count;await progress(done,total)
+                }
+            }
+            try CN.validateDirectory(stage,manifest:next)
+            try raw.write(to:stage.appendingPathComponent("packs.json"))
+            selection.bundle=stage.lastPathComponent
+        }
+        for cell in changed {
+            try Task.checkCancellation()
+            let data=try await fetch(CN.source.appendingPathComponent(cell.path),cell.bytes)
+            guard CN.Asset(bytes:cell.bytes,sha256:cell.sha256).matches(data),
+                  let rows=try? JSONDecoder().decode([CN.DetailRow].self,from:data),
+                  !rows.isEmpty,rows.allSatisfy(\.validShape) else{throw DataError.invalid("细轨分片校验失败")}
+            try data.write(to:root.appendingPathComponent(cell.sha256+".json"),options:.atomic)
+            done+=data.count;await progress(done,total)
+        }
+        try Task.checkCancellation()
+        try JSONEncoder().encode(selection).write(to:root.appendingPathComponent("active.json"),options:.atomic)
+        committed=true;cache.removeAll()
+        return result
+    }
     func install(_ scope:String,manifest:CN.Manifest,source:URL=CN.source,
                  fetch:@Sendable (URL) async throws->Data = { url in
                      var req=URLRequest(url:url);req.cachePolicy = .reloadIgnoringLocalCacheData;req.timeoutInterval=35
@@ -143,7 +347,11 @@ actor ChinaRailPackStore {
         inFlight=true;defer{inFlight=false}
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
         let entries=manifest.cells.filter{scope=="all" || $0.value.region==scope}.sorted{$0.key<$1.key}
-        let total=entries.reduce(0){$0+$1.value.bytes};var done=0,next=installed()
+        let total=entries.reduce(0){$0+$1.value.bytes};var done=0,next=try Self.load(root)
+        guard (next.revision ?? 0)<=(manifest.revision ?? 0) else{throw DataError.invalid("重开应用后使用新版线路目录")}
+        if scope=="all" {next.all=true;next.cells=[:];next.regions=[:]}
+        else if next.all==nil{next.all=false}
+        next.revision=manifest.revision
         for (key,e) in entries {
             try Task.checkCancellation()
             guard e.bytes>0,e.bytes<16_000_000,e.sha256.range(of:"^[0-9a-f]{64}$",options:.regularExpression) != nil,

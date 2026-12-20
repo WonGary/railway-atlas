@@ -136,7 +136,7 @@
     await validateEncoding(data); validateRows(data,data.trains,new Set());
     return data;
   }
-  async function refresh(input=source) {
+  async function refresh(input=source,cacheOnly=false) {
     let url;
     try {url=address(input);}
     catch {status("请输入不含账号、参数或密钥的 HTTPS JSON 地址。");return false;}
@@ -151,6 +151,8 @@
       if (serial!==generation) return false;
       if (cached) {publish(cached,true,serial);status("已用缓存 · 正在检查更新…");}
     }
+    if(cacheOnly && completed){running=false;status("已使用本机保存的时刻表");return true;}
+    if(cacheOnly && url!==primary && url!==original){return refresh(primary,true)}
     let data, fallback=false;
     try {
       try {data=await download(url,signal,serial);}
@@ -200,11 +202,22 @@
     url.oninput=()=>{picker.value=presets.some(p=>p[1]===url.value)?url.value:"";};
     document.getElementById("roamApply").onclick=()=>refresh(url.value.trim());
     document.getElementById("roamReset").onclick=()=>{picker.value=url.value=primary;refresh(primary);};
-    const checkAge=()=>{if(!document.hidden && !running && Date.now()-updatedAt>6*3600e3)void refresh();};
+    const toggle=document.getElementById("autoPublicFeed"), key="atlas-auto-stream";
+    const online=()=>navigator.onLine && globalThis.RailOffline?.onlineMode()!==false;
+    toggle.checked=localStorage.getItem(key)!=="off";
+    let periodic=false;
+    const checkAge=()=>{
+      if(!toggle.checked || !online()){if(periodic)active?.abort();return}
+      if(!document.hidden && !running && Date.now()-updatedAt>6*3600e3){
+        periodic=true;void refresh().finally(()=>{periodic=false});
+      }
+    };
+    toggle.onchange=()=>{localStorage.setItem(key,toggle.checked?"on":"off");checkAge()};
+    window.addEventListener("atlas-network-mode",checkAge);
     document.addEventListener("visibilitychange",checkAge);
     window.addEventListener("online",()=>{if (!running) void refresh();});
     setInterval(checkAge,3600e3);
-    void refresh();
+    void refresh(source,!online() || !toggle.checked);
   }
   globalThis.RoamFeed = {setup,refresh,get data(){return current;},get complete(){return !!completed;},
     get source(){return source;}, get message(){return message;}};

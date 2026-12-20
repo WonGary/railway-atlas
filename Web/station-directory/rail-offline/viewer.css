@@ -12,3 +12,13 @@ canvas{display:block;height:100%;width:100%;touch-action:none}.zoom{position:abs
 #status{margin:0;padding:0 .8rem;color:var(--accent)}dialog{color:var(--ink);background:var(--bg);border:1px solid var(--edge);border-radius:.75rem;max-width:min(420px,95vw)}dialog::backdrop{background:#1225}dialog form{padding:0;justify-content:space-between}h2{font-size:1.1rem}
 #baseStatus{margin:0;padding:0 .8rem;font-size:.75rem}#extraPacks a{display:block;margin:.45rem 0}
 @media(max-width:520px){#edition{font-size:.7rem}.search label{position:absolute;clip:rect(0,0,0,0)}header,.search,#info{padding:.4rem .55rem}.search{gap:.4rem}}
+
+.rail-sync{display:grid;gap:6px;padding:10px 0;margin:6px 0;border-block:1px solid var(--edge,var(--border,#8999a544))}
+.rail-sync .record-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.rail-sync p{margin:0;line-height:1.45;overflow-wrap:anywhere}
+.rail-sync p:empty{display:none}
+.rail-sync .toggle-row{display:flex;align-items:center;gap:6px;font-size:13px}
+.rail-sync input[type=checkbox]{width:auto;flex:none}
+.rail-sync button[hidden]{display:none}
+#railSyncNote{font-size:13px}
+dialog{width:min(414px,94vw);max-height:88dvh;overflow:auto}#packs .record-actions button{font-size:14px}#region,#go{margin:3px 0}

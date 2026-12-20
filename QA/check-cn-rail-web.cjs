@@ -10,7 +10,7 @@ const srv=http.createServer((req,res)=>{
   const name=decodeURIComponent(new URL(req.url,"http://localhost").pathname),p=path.join(root,name.endsWith("/")?name+"index.html":name);
   if(name==="/qa/schema/")return res.setHeader("Content-Type","text/html; charset=utf-8").end('<meta charset="utf-8"><script src="pack.js"></script>');
   if(name==="/qa/schema/pack.js")return res.setHeader("Content-Type","text/javascript; charset=utf-8").end(fs.readFileSync(path.join(root,prefix,"pack.js")));
-  if(name==="/qa/schema/packs.json")return res.setHeader("Content-Type","application/json").end(JSON.stringify({version:"qa",regions:{north:"北部"},cells:{
+  if(name==="/qa/schema/packs.json")return res.setHeader("Content-Type","application/json").end(JSON.stringify({revision:m.revision,version:"qa",regions:{north:"北部"},cells:{
     "1/2":{region:"north",bytes:bad.length,path:invalidPath,sha256:crypto.createHash("sha256").update(bad).digest("hex")}}}));
   if(name==="/"+invalidPath)return res.end(bad);
   if(!p.startsWith(root+path.sep)||!fs.existsSync(p)){res.writeHead(404).end();return}

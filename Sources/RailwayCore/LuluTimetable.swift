@@ -194,6 +194,10 @@ public enum LuluTimetableClient {
         public var crc: UInt32
     }
     public static func download() async throws -> LuluTimetableSnapshot {
+        guard let snapshot=try await download(ifChangedSince:nil) else{throw error()}
+        return snapshot
+    }
+    public static func download(ifChangedSince tag:String?) async throws -> LuluTimetableSnapshot? {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 20
         config.timeoutIntervalForResource = 45
@@ -208,6 +212,7 @@ public enum LuluTimetableClient {
         let size = le(end, eocd + 12, 4), offset = le(end, eocd + 16, 4)
         guard (1...4_000_000).contains(size), (1...100_000_000).contains(offset) else { throw error() }
         let etag = response.value(forHTTPHeaderField: "ETag") ?? ""
+        if !etag.isEmpty, tag==etag{return nil}
         let (directory, _) = try await request("bytes=\(offset)-\(offset + size - 1)", session: session, etag: etag)
         let entries = try central(directory).filter { item in
             item.name.hasPrefix("res/") && (item.name.hasSuffix(".dat") || item.name.hasSuffix(".txt")

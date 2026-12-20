@@ -46,7 +46,7 @@ const RailLibrary = (() => {
       }
     }
     return { services, stations, lines, trackByID, routeByTrain, trainsByLine, servicesByTrain,
-      edition: String(archive.edition || ""), native };
+      edition: String(archive.edition || ""), packageETag:archive.packageETag, native };
   }
   function storage() {
     if (!database) database = new Promise((resolve, reject) => {
@@ -79,16 +79,22 @@ const RailLibrary = (() => {
     if (current) return Promise.resolve();
     return restoring ??= loadStored().catch(error => { restoring = null; throw error; });
   }
-  async function install(file) {
+  async function install(file,signal) {
     let archive;
     if (!file || /\.apk$/i.test(file.name)) {
       const {localPackage,desktopPackage,readPackage}=await import("./timetable-package.mjs");
-      archive=await readPackage(file ? localPackage(file) : await desktopPackage());
+      const pack=file ? localPackage(file) : await desktopPackage(signal);
+      if(signal && pack.etag && pack.etag===current?.packageETag)return false;
+      archive=await readPackage(pack);
+      if(!file)archive.packageETag=pack.etag;
     } else {
       if (file.size > 80000000) throw new Error("时刻库上限为 80 MB。");
       archive=JSON.parse(await file.text());
     }
     const next = index(archive);
+    signal?.throwIfAborted();
+    if(signal && current && (next.edition<current.edition || next.services.length<current.services.length*.9))
+      throw Error("路路通版次较旧或车次异常，已保留原库");
     await store(archive);
     current = next;
   }

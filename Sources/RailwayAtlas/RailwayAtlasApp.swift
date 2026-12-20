@@ -55,6 +55,14 @@ struct RailwayAtlasApp: App {
                 Divider()
                 ForEach(MapMode.allCases) { mode in Button(mode.title) { store.changeMode(mode) } }
             }
+            CommandGroup(after: .appInfo) {
+                Button("检查更新…") {
+                    openWindow(id:"main-map")
+                    store.updateSettingsRequest=UUID()
+                    store.showSettings=true
+                    DesktopUpdateState.shared.check()
+                }
+            }
             CommandGroup(replacing: .appSettings) {
                 Button("设置…") { openWindow(id: "main-map"); store.showSettings = true }.keyboardShortcut(",")
             }

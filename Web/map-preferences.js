@@ -163,6 +163,7 @@ const AtlasPrefs = (() => {
     const status=document.querySelector(".map-status");status.hidden=!p.statusVisible;
     if (!state.map) return;
     $("basemapModeNote").hidden=p.mode==="online";
+    window.dispatchEvent(new Event("atlas-network-mode"));
     $("baseLayer").disabled=$("darkStreetPreset").disabled=p.mode!=="online";
     updateBasemapAppearance();
     StationLabels.schedule();
@@ -230,7 +231,11 @@ const AtlasPrefs = (() => {
     const updater=make("button","检查城轨增量更新");updater.id="updateNationalMetro";updater.className="text-button";updater.type="button";
     updater.onclick=()=>MetroUpdates.sync();
     const edition=make("p");edition.id="metroUpdateStatus";edition.className="panel-note";edition.setAttribute("role","status");
-    updateBox.append(updater,edition);sources.insertBefore(updateBox,sources.querySelector("label"));MetroUpdates.status();
+    const auto=make("label");auto.className="toggle-row";
+    const tick=make("input");tick.type="checkbox";tick.id="metroAuto";
+    auto.append(tick,"在线时每日自动更新城轨");
+    updateBox.append(updater,edition,auto);sources.insertBefore(updateBox,sources.querySelector("label"));MetroUpdates.status();
+    MetroUpdates.schedule(tick);
     toggle(visGrid,"prioritizesUrbanTransit","优先显示都市轨道");toggle(station,"showsStations","车站位置");toggle(station,"showsLabels","放大后显示站名");
     toggle(station,"showsStationLayouts","站区细节",false);
     // 七项站区细节收进一个子分组，标题行显示已开几项；不开站区细节时整组隐藏。

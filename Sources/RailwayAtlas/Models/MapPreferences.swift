@@ -153,11 +153,12 @@ struct SatelliteLayers: Equatable {
 @MainActor
 final class Connectivity: ObservableObject {
     @Published var available = true
+    @Published private(set) var checkedPath = false
     private let monitor = NWPathMonitor()
     init() {
         monitor.pathUpdateHandler = { [weak self] path in
             let available = path.status == .satisfied
-            Task { @MainActor [weak self] in self?.available = available }
+            Task { @MainActor [weak self] in self?.available = available; self?.checkedPath = true }
         }
         monitor.start(queue: DispatchQueue(label: "app.railwayatlas.connectivity"))
     }

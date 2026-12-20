@@ -13,7 +13,19 @@
  <dialog id="packs"><form method="dialog"><h2>下载细轨</h2><button aria-label="关闭">关闭</button></form>
   <p>简图和已有站表随包提供。放大后要看股道和道岔，可保存全国或一个地区。地区按地图网格划分，边界不等同于省界。</p>
   <label for="region">范围</label><select id="region"></select><button id="go">下载到本机</button>
-  <p id="progress" role="status"></p><details><summary>另行下载：地铁、站台和历史车次</summary>
+  <p id="progress" role="status"></p><div class="rail-sync">
+    <strong>全国铁路同步</strong>
+    <p id="railSyncSummary" class="panel-note"></p>
+    <div class="record-actions">
+      <button type="button" class="text-button" id="railSyncCheck">检查更新</button>
+      <button type="button" class="text-button" id="railSyncApply">更新已保存线路</button>
+      <button type="button" class="text-button" hidden id="railSyncCancel">取消</button>
+      <button type="button" class="text-button" hidden id="railSyncReload">重新打开</button>
+    </div>
+    <label class="toggle-row"><input type="checkbox" id="railSyncAuto">在线时每日自动更新</label>
+    <p class="panel-note">更新线路目录、站点、简图和已下载地区的细轨。不会下载未选地区。</p>
+    <p id="railSyncNote" class="panel-note" role="status"></p>
+  </div><details><summary>另行下载：地铁、站台和历史车次</summary>
   <div id="extraPacks"></div><p>地铁包是简图；站区包只覆盖有轮廓记录的地区。历史车次按日期取上游快照，可在主地图「按日期查车次」中打开。</p></details>
   <p><a href="README.md">来源、覆盖和许可</a> · <a href="extras.json">独立分包清单</a></p></dialog>
  <p id="baseStatus" role="status"></p>

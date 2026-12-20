@@ -5,6 +5,10 @@ base=web/"station-directory/rail-offline"
 def load(p):return json.loads(p.read_bytes())
 c,m=load(base/"catalog.json"),load(base/"packs.json")
 assert c["version"]==m["version"] and m["license"]=="ODbL-1.0"
+assert m["revision"] >= 1 and set(m["baseFiles"]) == {"catalog.json","pins.json","coarse.json",*(f"shape-{i:02}.json" for i in range(16))}
+for name,meta in m["baseFiles"].items():
+    raw=(base/name).read_bytes()
+    assert len(raw)==meta["bytes"] and hashlib.sha256(raw).hexdigest()==meta["sha256"]
 refs={r[0]:r for r in c["lines"]};assert len(refs)==len(c["lines"])
 buckets=[load(base/f"shape-{n:02}.json") for n in range(c["buckets"])]
 assert set(refs)=={k for t in buckets for k in t}

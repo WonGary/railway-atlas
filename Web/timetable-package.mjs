@@ -11,14 +11,14 @@ export function localPackage(file) {
   return {size:file.size, read:async (start,length) => new Uint8Array(await file.slice(start,start+length).arrayBuffer())};
 }
 
-export async function desktopPackage() {
+export async function desktopPackage(signal) {
   const endpoint = "/timetable-package";
-  const head = await fetch(endpoint, {method:"HEAD", cache:"no-store"});
+  const head = await fetch(endpoint, {method:"HEAD", cache:"no-store",signal});
   const size = Number(head.headers.get("content-length")), etag = head.headers.get("etag");
   if (!head.ok || !etag || !Number.isSafeInteger(size) || size <= 0) throw bad("未能读取路路通的文件版本");
-  return {size, async read(start,length) {
+  return {size,etag, async read(start,length) {
     const end = start + length - 1;
-    const response = await fetch(endpoint, {cache:"no-store",headers:{Range:`bytes=${start}-${end}`,"If-Match":etag}});
+    const response = await fetch(endpoint, {cache:"no-store",signal,headers:{Range:`bytes=${start}-${end}`,"If-Match":etag}});
     if (response.status !== 206 || response.headers.get("etag") !== etag ||
         response.headers.get("content-range") !== `bytes ${start}-${end}/${size}`) throw bad("下载中断或上游文件已经更新，请重试");
     const bytes = new Uint8Array(await response.arrayBuffer());

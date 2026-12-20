@@ -21,6 +21,7 @@ extension RailwayMapStore {
             }
             guard !Task.isCancelled, let self else { return }
             self.nationalMetroWork = nil
+            if self.mapMode == .apple && Self.due(Self.metroAutoKey) { self.runAutomaticUpdates() }
         }
     }
 
@@ -33,6 +34,7 @@ extension RailwayMapStore {
             do {
                 let update = try await repository.refreshIncrementally()
                 guard !Task.isCancelled, let self else { return }
+                Self.completedSync(Self.metroAutoKey)
                 if update.changed != 0 || self.nationalMetroSnapshot?.sourceDate != update.snapshot.sourceDate {
                     self.acceptNationalMetro(update.snapshot)
                 }
@@ -41,9 +43,10 @@ extension RailwayMapStore {
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 self.nationalMetroStatus = "全国地铁更新暂不可用 · 保留已有概览"
-                self.showMessage(error.localizedDescription, error: true)
+                if !self.metroAutomatic{self.showMessage(error.localizedDescription, error: true)}
             }
             guard !Task.isCancelled, let self else { return }
+            self.metroAutomatic=false
             self.nationalMetroLoading = false
             self.nationalMetroWork = nil
         }
