@@ -120,6 +120,12 @@ def render():
 <p>卫星陆界 · 天地图 / <a href="https://dcxjegi.cn/portal/metadata/899cdd10-14f1-4cfa-8a97-c652f59e7b4e">干旱区生态与资源科学数据中心</a>（CC BY 4.0）。其他陆界参考 <a href="https://www.arcgis.com/home/item.html?id=ad0c649755114b3cb3be0091696129df">UN Map</a>，国名参考 <a href="https://unstats.un.org/unsd/methodology/m49/overview/?lang=zh">联合国 M49</a>。藏南地名取自民政部六批公告。完整链接见来源说明。</p>
 <p>底图与地名 · <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://versatiles.org/">VersaTiles</a></p>
 <p><a href="https://www.openrailwaymap.org/">OpenRailwayMap</a> · <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a> · <a href="../licenses/NOTICE.txt">完整来源说明</a></p></section>'''
+    if tag=="web-v1.1.2-build1":
+        update_url="https://github.com/WonGary/railway-atlas/releases/download/web-v1.1.2-build1/"
+        overlay=link(update_url+"Railway-Atlas-1.1.2-Web-Update.zip","下载便携版增量包（约 934 KiB）")
+        signature=link(update_url+"desktop-update.json","桌面签名清单")
+        hint=f'<section id="updates"><h2>从 1.1.1 更新便携版</h2><p>{overlay} · {signature}</p><p>适用于 Windows 和 Mac 便携版 1.1.1（1）。退出启动器，备份护照，将增量包里的 Web 目录合并到原目录，只覆盖同名文件。请勿删除原目录。旧启动器没有自动更新功能，首次启用应用内更新请下载完整的 1.1.2 便携包。Mac 原生版使用原生安装包。</p></section>'
+        release=release.replace('<section id="tools">',hint+'<section id="tools">')
     choices='<option value="all">列出所有平台</option>'+''.join(f'<option value="{p["id"]}">{esc(p["name"])}</option>' for p in platforms)
     table=[]
     for f in features:
