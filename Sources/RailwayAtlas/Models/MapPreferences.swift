@@ -164,6 +164,32 @@ final class Connectivity: ObservableObject {
     }
 }
 
+/// Overall zoom stays compatible with earlier profiles. Ratios tune each group
+/// independently, without changing display density, map zoom or exported images.
+struct InterfaceSizing: Equatable, Sendable {
+    var fontScale=1.0, buttonScale=1.0, panelScale=1.0, spacingScale=1.0
+    static let presets:[(String,Self)] = [
+        ("超小",.init(fontScale:0.85,buttonScale:0.75,panelScale:0.80,spacingScale:0.65)),
+        ("小",.init(fontScale:0.95,buttonScale:0.85,panelScale:0.90,spacingScale:0.80)),
+        ("中",.init()),
+        ("大",.init(fontScale:1.15,buttonScale:1.10,panelScale:1.10,spacingScale:1.10)),
+        ("超大",.init(fontScale:1.30,buttonScale:1.20,panelScale:1.25,spacingScale:1.20))
+    ]
+    func font(_ base: Double) -> Double { min(2, max(0.70,base * fontScale)) }
+    func controls(_ base: Double) -> Double { min(1.7,max(0.65,base * buttonScale)) }
+    func panels(_ base: Double) -> Double { min(1.6,max(0.75,base * panelScale)) }
+    func spacing(_ base: Double) -> Double { min(1.8,max(0.55,base * spacingScale)) }
+}
+private struct InterfaceSizingKey: EnvironmentKey {
+    static let defaultValue = InterfaceSizing()
+}
+extension EnvironmentValues {
+    var atlasSizing:InterfaceSizing {
+        get {self[InterfaceSizingKey.self]}
+        set {self[InterfaceSizingKey.self]=newValue}
+    }
+}
+
 private struct AtlasUIScaleKey: EnvironmentKey {
     static let defaultValue = 1.0
 }
@@ -179,11 +205,16 @@ extension EnvironmentValues {
 /// MapKit, text and Canvas keep the window's native backing pixel density.
 struct AtlasInterface<Content: View>: View {
     let scale: Double
+    @Environment(\.atlasSizing) private var inherited
+    var sizing:InterfaceSizing?=nil
     @ViewBuilder var content: () -> Content
     var body: some View {
+        let factors=sizing ?? inherited
+        let controls=factors.controls(scale)
         content()
-            .font(AtlasFont.body.resolved(scale))
-            .controlSize(scale >= 1.25 ? .large : scale < 0.9 ? .small : .regular)
+            .font(AtlasFont.body.resolved(factors.font(scale)))
+            .controlSize(controls >= 1.25 ? .large : controls < 0.9 ? .small : .regular)
+            .environment(\.atlasSizing,factors)
             .environment(\.atlasUIScale, scale)
     }
 }
@@ -197,6 +228,7 @@ struct AtlasFont {
         Self(size: size, weight: weight, design: design)
     }
     #if os(macOS)
+    static let callout = Self(size: 12)
     static let body = Self(size: 13)
     static let headline = Self(size: 13, weight: .semibold)
     static let subheadline = Self(size: 12)
@@ -205,6 +237,7 @@ struct AtlasFont {
     static let title2 = Self(size: 17)
     static let title3 = Self(size: 15)
     #else
+    static let callout = Self(size: 16)
     static let body = Self(size: 17)
     static let headline = Self(size: 17, weight: .semibold)
     static let subheadline = Self(size: 15)
@@ -224,15 +257,17 @@ struct AtlasFont {
 }
 
 private struct AtlasFontModifier: ViewModifier {
+    @Environment(\.atlasSizing) private var sizing
     @Environment(\.atlasUIScale) private var scale
     let font: AtlasFont
-    func body(content: Content) -> some View { content.font(font.resolved(scale)) }
+    func body(content: Content) -> some View { content.font(font.resolved(sizing.font(scale))) }
 }
 private struct AtlasPadding: ViewModifier {
+    @Environment(\.atlasSizing) private var sizing
     @Environment(\.atlasUIScale) private var scale
     let edges: Edge.Set
     let length: Double
-    func body(content: Content) -> some View { content.padding(edges, length * scale) }
+    func body(content: Content) -> some View { content.padding(edges, length * sizing.spacing(scale)) }
 }
 private struct AtlasFrame: ViewModifier {
     @Environment(\.atlasUIScale) private var scale
@@ -244,10 +279,13 @@ private struct AtlasFrame: ViewModifier {
     }
 }
 private struct AtlasControlSize: ViewModifier {
+    @Environment(\.atlasSizing) private var sizing
     @Environment(\.atlasUIScale) private var scale
     let size: ControlSize
     func body(content: Content) -> some View {
-        content.controlSize(scale >= 1.25 ? (size == .mini ? .small : size == .small ? .regular : .large) : size)
+        let zoom=sizing.controls(scale)
+        content.controlSize(zoom >= 1.2 ? (size == .mini ? .small : size == .small ? .regular : .large)
+            : zoom <= 0.85 ? (size == .large ? .regular : size == .regular ? .small : .mini) : size)
     }
 }
 extension View {
@@ -268,14 +306,15 @@ extension Text {
 }
 
 struct AtlasSheetLayout: ViewModifier {
+    @Environment(\.atlasSizing) private var sizing
     let scale: Double
     let width: Double
     let height: Double
     func body(content: Content) -> some View {
         AtlasInterface(scale: scale) { content }
         #if os(macOS)
-            .frame(width: min(width * scale, (NSScreen.main?.visibleFrame.width ?? 1200) - 80),
-                   height: min(height * scale, (NSScreen.main?.visibleFrame.height ?? 900) - 90))
+            .frame(width: min(width * sizing.panels(scale), (NSScreen.main?.visibleFrame.width ?? 1200) - 80),
+                   height: min(height * sizing.panels(scale), (NSScreen.main?.visibleFrame.height ?? 900) - 90))
         #endif
     }
 }

@@ -74,7 +74,7 @@ async function exercise({browser,url}, phone, opacityOnly = false) {
       await page.screenshot({path:path.join(screenshots,`${phone?"phone":"desktop"}-${name}.png`)});
     }
   }
-  const alpha = (selector,pseudo)=>$(selector).evaluate((el,pseudo)=>{
+  const alpha = (selector,pseudo)=>(typeof selector==="string" ? $(selector) : selector).evaluate((el,pseudo)=>{
     const color=getComputedStyle(el,pseudo).backgroundColor;
     return color.startsWith("rgba") ? +color.split(",").at(-1).replace(")","") : 1;
   },pseudo);
@@ -120,9 +120,9 @@ async function exercise({browser,url}, phone, opacityOnly = false) {
       await $(`#pref-${field}`).press("End"); // trusted input + change from the actual range
       assert.deepEqual(await prefs(),{...before,[field]:0},field);
       const surface=$(`[data-ui-surface="${group}"]`);
-      if (await surface.count()) {
-        assert.equal(await surface.getAttribute("data-ui-paint"),"text",group);
-        assert.equal(await alpha(`[data-ui-surface="${group}"]`),0,group);
+      for (const item of await surface.all()) {
+        assert.equal(await item.getAttribute("data-ui-paint"),"text",group);
+        assert.equal(await alpha(item),0,group);
       }
     }
     await page.getByRole("button",{name:"恢复浮窗默认外观"}).click();
@@ -225,6 +225,12 @@ async function exercise({browser,url}, phone, opacityOnly = false) {
     await board.locator("[data-directory-group=lines] > summary").click();
     const line = board.locator("summary").filter({hasText:/^京九线 ·/});
     if (phone) await line.tap(); else await line.click();
+    if (phone) {
+      // Focusing a line collapses the station sheet to reveal the map.
+      await $("#infoPanel[data-line-sheet=compact]").waitFor();
+      await press("#lineStationSheet");
+      await $("#infoPanel[data-line-sheet=expanded]").waitFor();
+    }
     const showLine = board.getByRole("button",{name:/地图查看全线/});
     if (phone) await showLine.tap(); else await showLine.click();
     await page.waitForFunction(()=>LineFocus.active?.title==="京九线" && LineFocus.active.parts.length>0);

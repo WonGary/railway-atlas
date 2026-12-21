@@ -13,7 +13,7 @@ struct DesktopMapWorkspace: View {
     var body: some View {
         GeometryReader { geometry in
             let layout = DesktopPanelLayout.resolve(
-                viewport: geometry.size, scale: map.uiScale,
+                viewport: geometry.size, scale: map.windowScale,
                 leftVisible: map.panelVisible && !leftTemporarilyCollapsed, leftLayout: map.panelLayout,
                 leftWidth: map.panelWidth, leftSize: map.panelSize,
                 rightVisible: map.inspectorVisible && !rightTemporarilyCollapsed, rightLayout: map.inspectorLayout,
@@ -186,10 +186,10 @@ struct DesktopPanelResizeHandle: View {
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                 .onChanged { value in
                     if resizeStart == nil {
-                        resizeStart = displayedWidth / map.uiScale
+                        resizeStart = displayedWidth / map.windowScale
                         onActivate()
                     }
-                    let delta = value.translation.width / map.uiScale * (side == .left ? 1 : -1)
+                    let delta = value.translation.width / map.windowScale * (side == .left ? 1 : -1)
                     let width = min(side.widthRange.upperBound,
                                     max(side.widthRange.lowerBound, (resizeStart ?? 0) + delta))
                     if side == .left { map.panelWidth = width }

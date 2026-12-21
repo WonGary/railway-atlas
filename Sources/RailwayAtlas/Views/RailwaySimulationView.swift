@@ -30,15 +30,15 @@ struct RailwaySimulationView: View {
                 VStack(alignment: .leading, spacing: AtlasMetrics.m) {
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(timetable.train).font(.system(size: 26, weight: .semibold, design: .rounded))
-                            Text("\(timetable.stops.first!.station) → \(timetable.stops.last!.station)").font(.headline)
+                            Text(timetable.train).atlasFont(.system(size: 26, weight: .semibold, design: .rounded))
+                            Text("\(timetable.stops.first!.station) → \(timetable.stops.last!.station)").atlasFont(.headline)
                         }
                         Spacer()
                         Text("\(time(timetable.start)) — \(time(timetable.end))")
                             .font(.system(.title3, design: .monospaced))
                     }
                     Text("\(timetable.serviceDate) 始发 · \(timetable.stops.count) 站 · \(timetable.end - timetable.start) 分钟")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .atlasFont(.caption).foregroundStyle(.secondary)
                     if let route = matchedRoute, routeTimetableID == timetable.id {
                         Button("在主地图沿实际铁路出发", systemImage: "map") {
                             do {
@@ -52,12 +52,12 @@ struct RailwaySimulationView: View {
                         }.buttonStyle(.borderedProminent).disabled(model.map == nil)
                         HStack(spacing: AtlasMetrics.xs) {
                             Text("已匹配 \(Int(route.distance / 1000)) km 铁路几何")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .atlasFont(.caption).foregroundStyle(.secondary)
                             HelpBubble(text: "主地图可跟随、停靠、拖动和倍速。沿轨道按时刻插值，非实时列车定位；没有完整到发时刻时，不会猜测停站时间。")
                         }
-                        DisclosureGroup("来源") { ExperienceSourceView(source: route.source) }.font(.caption)
+                        DisclosureGroup("来源") { ExperienceSourceView(source: route.source) }.atlasFont(.caption)
                     } else {
-                        if preparing { ProgressView("正在按列车径路匹配沿线轨道…").font(.caption) }
+                        if preparing { ProgressView("正在按列车径路匹配沿线轨道…").atlasFont(.caption) }
                         else { Button("用沿线瓦片补查轨迹", systemImage: "arrow.clockwise") { retryTrainID=timetable.id; retry += 1 } }
                     }
                 }.padding(AtlasMetrics.l).background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
@@ -68,12 +68,12 @@ struct RailwaySimulationView: View {
                         Text("到达").frame(width: 90, alignment: .trailing)
                         Text("出发").frame(width: 90, alignment: .trailing)
                         Text("停站").frame(width: 70, alignment: .trailing)
-                    }.font(.caption).foregroundStyle(.secondary).padding(.bottom, 9)
+                    }.atlasFont(.caption).foregroundStyle(.secondary).padding(.bottom, 9)
                     ForEach(Array(timetable.stops.enumerated()), id: \.offset) { index, stop in
                         HStack {
                             Text(String(format: "%02d", index + 1)).font(.system(.caption, design: .monospaced))
                                 .foregroundStyle(.secondary).frame(width: 25, alignment: .leading)
-                            Text(stop.station).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(stop.station).atlasFont(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
                             Text(time(stop.arrival)).frame(width: 90, alignment: .trailing)
                             Text(time(stop.departure)).frame(width: 90, alignment: .trailing)
                             Text(dwell(stop, endpoint: index == 0 || index == timetable.stops.count - 1))
@@ -81,9 +81,9 @@ struct RailwaySimulationView: View {
                         }.font(.system(.caption, design: .monospaced)).padding(.vertical, 5).padding(.horizontal, 6)
                     }
                 }
-                DisclosureGroup("时刻来源") { ExperienceSourceView(source: timetable.source) }.font(.caption)
+                DisclosureGroup("时刻来源") { ExperienceSourceView(source: timetable.source) }.atlasFont(.caption)
             }
-            if let error { Text(error).font(.caption).foregroundStyle(.orange) }
+            if let error { Text(error).atlasFont(.caption).foregroundStyle(.orange) }
         }
         .task(id: "\(timetable?.id ?? "")/\(retry)") {
             guard let timetable else { return }

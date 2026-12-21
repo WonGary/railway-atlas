@@ -10,6 +10,45 @@ import SwiftUI
 enum InterfaceScreens {
     static let flag = "--interface-screens"
 
+    static func checkSizing(store:RailwayMapStore,directory:URL,window:NSWindow?)async throws {
+        guard let window else{throw DataError.invalid("缺少测试窗口")}
+        let fixture=directory.appendingPathComponent("sample-sizing.json")
+        let old=try AtlasConfiguration.decode(Data(#"{"version":1,"interface":{"uiScale":0.9,"panelWidth":335}}"#.utf8))
+        guard old.interface.fontScale==1,old.interface.buttonScale==1,old.interface.panelScale==1,old.interface.spacingScale==1 else{throw DataError.invalid("旧配置尺寸不兼容")}
+        try old.encoded().write(to:fixture)
+        let model=RailwayMapStore(),assistant=AssistantStore(),config=ConfigurationStore(url:fixture)
+        config.bind(map:model,assistant:assistant)
+        guard model.uiScale==0.9, model.panelWidth==335 else{throw DataError.invalid("旧设置读取失败")}
+        for (i,label) in ["超小","小","中","大","超大"].enumerated(){
+            model.applySizePreset(i)
+            let p=model.sizing
+            guard p.fontScale==[0.85,0.95,1,1.15,1.3][i],p.buttonScale==[0.75,0.85,1,1.1,1.2][i],
+                  p.panelScale==[0.8,0.9,1,1.1,1.25][i],p.spacingScale==[0.65,0.8,1,1.1,1.2][i],
+                  model.panelWidth==335,model.uiScale==1 else{throw DataError.invalid("尺寸预设不正确")}
+            store.applySizePreset(i)
+            store.panelVisible=true;store.panelLayout = .floating
+            try await Task.sleep(for:.milliseconds(400))
+            if [0,2,4].contains(i){_=try await OnlineUIValidation.capture("map-"+label,directory:directory,window:window)}
+        }
+        model.resetSizing()
+        model.sizing.fontScale=1.3
+        guard model.controlScale==1,model.windowScale==1 else{throw DataError.invalid("修改文字改变了按钮或浮窗")}
+        model.sizing.buttonScale=0.8;model.sizing.spacingScale=0.8;model.sizing.panelScale=1.15
+        try await Task.sleep(for:.milliseconds(850))
+        let restored=RailwayMapStore(),other=ConfigurationStore(url:fixture)
+        other.bind(map:restored,assistant:AssistantStore())
+        guard restored.sizing==model.sizing,restored.panelWidth==335,restored.windowScale==1.15 else{throw DataError.invalid("尺寸没有持久化")}
+        store.sizing=model.sizing;store.showSettings=true
+        try await Task.sleep(for:.seconds(1))
+        guard window.attachedSheet != nil else{throw DataError.invalid("设置没有打开")}
+        _=try await OnlineUIValidation.capture("sizing",directory:directory,window:window)
+        store.showSettings=false
+        for _ in 0..<20 where window.attachedSheet != nil { try await Task.sleep(for:.milliseconds(100)) }
+        store.resetSizing()
+        guard store.sizing==InterfaceSizing(),store.uiScale==1 else{throw DataError.invalid("还原尺寸失败")}
+        try Data("PASS 5 presets, independent font, layout, save, reload, reset, legacy config\n".utf8).write(to:directory.appendingPathComponent("sizing.txt"))
+    }
+
     static func run(store: RailwayMapStore, directory: URL) async throws {
         let passport = JourneyStore(directory: directory.appendingPathComponent("screens-passport", isDirectory: true))
         for ride in sampleRides() { _ = passport.save(ride) }

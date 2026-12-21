@@ -25,12 +25,12 @@ struct RideGuideControls: View {
                 Button("同站车次接力") { panel = .relay }
             }
         }
-        .font(.caption)
+        .atlasFont(.caption)
         .accessibilityIdentifier("ride-guide-controls")
         .sheet(item: $panel) { selection in
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text(selection.rawValue).font(.headline)
+                    Text(selection.rawValue).atlasFont(.headline)
                     Spacer()
                     Button("返回地图") { panel = nil }
                 }
@@ -74,16 +74,16 @@ private struct RidePlacesPanel: View {
                     }))
                 }
             }
-            if rows.isEmpty { Text(message).font(.caption) }
+            if rows.isEmpty { Text(message).atlasFont(.caption) }
             List(rows) { row in
                 VStack(alignment: .leading, spacing: 3) {
                     Button(row.name) { inspect(row) }.buttonStyle(.borderless)
-                    Text("\(RideGuideStore.kinds.first { $0.0 == row.kind }?.1 ?? "") · 距列车 \(row.metres) m · 距轨道 \(row.track) m").font(.caption)
-                    if !row.note.isEmpty { Text(row.note).foregroundStyle(.secondary).font(.caption) }
-                    if let url = URL(string: row.url) { Link(row.source, destination: url).font(.caption) }
+                    Text("\(RideGuideStore.kinds.first { $0.0 == row.kind }?.1 ?? "") · 距列车 \(row.metres) m · 距轨道 \(row.track) m").atlasFont(.caption)
+                    if !row.note.isEmpty { Text(row.note).foregroundStyle(.secondary).atlasFont(.caption) }
+                    if let url = URL(string: row.url) { Link(row.source, destination: url).atlasFont(.caption) }
                 }.listRowBackground(Color.clear)
             }.scrollContentBackground(.hidden)
-            Button("刷新地点") { retry += 1 }.font(.caption)
+            Button("刷新地点") { retry += 1 }.atlasFont(.caption)
         }
         .task(id: key) {
             guard let route = player.playbackTrack, let point, phase?.phase != .unknown else {
@@ -156,11 +156,11 @@ private struct RideRelayPanel: View {
                         }
                     }
                 }
-                Text(message).font(.caption)
+                Text(message).atlasFont(.caption)
                 if !guide.chain.isEmpty {
-                    ForEach(Array(guide.chain.enumerated()),id:\.offset) { _, value in Text(value).font(.caption) }
+                    ForEach(Array(guide.chain.enumerated()),id:\.offset) { _, value in Text(value).atlasFont(.caption) }
                     if let train = player.timetable {
-                        Text("\(train.train)　\(train.stops.first?.station ?? "") → \(train.stops.last?.station ?? "")（本程）").font(.caption)
+                        Text("\(train.train)　\(train.stops.first?.station ?? "") → \(train.stops.last?.station ?? "")（本程）").atlasFont(.caption)
                     }
                 }
             }.frame(maxWidth:.infinity,alignment:.leading)

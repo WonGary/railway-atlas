@@ -23,11 +23,11 @@ struct TabletMapWorkspace: View {
             let floating = dock == "float"
             let docked = inspector && !floating
             let maxW = max(340.0, g.size.width - (floating ? 20 : 335))
-            let w = min(max(340, min(width,maxW) + resize.width), maxW)
-            let h = min(max(280, min(height,g.size.height-20) + resize.height),max(180,g.size.height - 20))
-            let simultaneous = g.size.width >= (docked ? w + 690 : 700)
+            let w = min(max(340, min(width*store.sizing.panelScale,maxW) + resize.width), maxW)
+            let h = min(max(280, min(height*store.sizing.panelScale,g.size.height-20) + resize.height),max(180,g.size.height - 20))
+            let panelWidth = min(g.size.width*0.48,max(286,min(390.0,max(316.0,g.size.width*0.30))*store.sizing.panelScale))
+            let simultaneous = g.size.width >= (docked ? w + 330 + panelWidth : 700)
             let side = regular && showPanel && (!inspector || simultaneous)
-            let panelWidth = min(390.0,max(316.0,g.size.width*0.30))
             let left = dock == "left"
             let freeX = max(0,g.size.width-w-20)
             let freeY = max(0,g.size.height-h-20)
@@ -132,8 +132,8 @@ struct TabletMapWorkspace: View {
             .gesture(DragGesture(coordinateSpace:.global).updating($resize) { v,state,_ in
                 state=CGSize(width:direction*v.translation.width, height:floating ? v.translation.height : 0)
             }.onEnded { v in
-                width=min(maxWidth,max(340,min(width,maxWidth)+direction*v.translation.width))
-                if floating { height=min(maxHeight,max(280,min(height,maxHeight)+v.translation.height)) }
+                width=min(maxWidth,max(340,min(width*store.sizing.panelScale,maxWidth)+direction*v.translation.width))/store.sizing.panelScale
+                if floating { height=min(maxHeight,max(280,min(height*store.sizing.panelScale,maxHeight)+v.translation.height))/store.sizing.panelScale }
             })
     }
 }

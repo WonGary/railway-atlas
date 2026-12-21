@@ -18,17 +18,17 @@ struct TimetableLibraryPanel: View {
             VStack(alignment: .leading, spacing: 12) {
                 if let lulu = library.lulu {
                     Text("路路通 · 数据库版本 \(lulu.edition) · \(lulu.services.count) 条车次 / \(lulu.stationCount) 个站名")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .atlasFont(.caption).foregroundStyle(.secondary)
                     Text(lulu.routing.map { "含 \($0.lines.count) 条线路、\($0.routes.count) 条列车径路" }
                          ?? "旧库尚未包含径路；同步后可匹配沿线旅行及乘车区间")
-                        .font(.caption2).foregroundStyle(.secondary)
+                        .atlasFont(.caption2).foregroundStyle(.secondary)
                 }
                 if let archive = library.archive {
                     Text("\(archive.provider) · \(archive.edition) · \(archive.timetables.count) 个日期车次")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .atlasFont(.caption).foregroundStyle(.secondary)
                 } else if library.lulu == nil {
                     Text("点击同步，读取路路通官网公开安装包内的完整时刻数据；只下载和转换资料，不运行安装包。")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .atlasFont(.caption).foregroundStyle(.secondary)
                 }
                 HStack {
                     Button("同步路路通离线库", systemImage: "arrow.clockwise") { Task { await library.synchronizeLulu() } }
@@ -37,22 +37,22 @@ struct TimetableLibraryPanel: View {
                     if library.busy { ProgressView().controlSize(.small) }
                 }.disabled(library.busy)
                 Toggle("在线时每日自动同步路路通",isOn:$luluAuto).atlasControlSize(.small)
-                Text("从官网读取公开时刻和经由。导入本地路路通文件后自动同步会关闭。").font(.caption2).foregroundStyle(.secondary)
+                Text("从官网读取公开时刻和经由。导入本地路路通文件后自动同步会关闭。").atlasFont(.caption2).foregroundStyle(.secondary)
                 DisclosureGroup("其他数据源") {
                     Menu("选择历史快照（与网页版共用）") {
                         ForEach(library.crtransfer.editions.reversed(), id: \.day) { edition in
                             Button("CRTransfer · \(edition.day)") { library.updateURL = edition.url.absoluteString }
                         }
                     }
-                    Text("选好版次后点「同步」，或直接导入网页使用的 rdat.json。同步后从铁路护照的「按日期查车次」查看。").font(.caption)
+                    Text("选好版次后点「同步」，或直接导入网页使用的 rdat.json。同步后从铁路护照的「按日期查车次」查看。").atlasFont(.caption)
                     HStack {
                         TextField("HTTPS 离线库更新地址", text: $library.updateURL).textFieldStyle(.roundedBorder)
                         Button("同步") { Task { await library.synchronize() } }.disabled(library.busy)
                     }.padding(.top, 8)
                 }
                 Text("版本日不等于出行日。条件开行、停运等标记尚需核对。更新时刻与径路库，不修改护照记录。")
-                    .font(.caption2).foregroundStyle(.secondary)
-                if let message = library.message { Text(message).font(.caption).foregroundStyle(.secondary) }
+                    .atlasFont(.caption2).foregroundStyle(.secondary)
+                if let message = library.message { Text(message).atlasFont(.caption).foregroundStyle(.secondary) }
                 if library.archive != nil || library.lulu != nil {
                     HStack {
                         TextField("搜索车次或车站", text: $query)
@@ -71,9 +71,9 @@ struct TimetableLibraryPanel: View {
                                 catch { library.message = error.localizedDescription }
                             } label: {
                                 HStack {
-                                    Text(service.train).font(.caption.monospacedDigit())
-                                    Text("\(service.stops.first!.station) → \(service.stops.last!.station)").font(.caption)
-                                    if service.conditional { Text("开行规则待核对").font(.caption2).foregroundStyle(.orange) }
+                                    Text(service.train).atlasFont(.caption.monospacedDigit())
+                                    Text("\(service.stops.first!.station) → \(service.stops.last!.station)").atlasFont(.caption)
+                                    if service.conditional { Text("开行规则待核对").atlasFont(.caption2).foregroundStyle(.orange) }
                                     Spacer()
                                     Image(systemName: "arrow.up.forward")
                                 }.contentShape(Rectangle())
@@ -90,7 +90,7 @@ struct TimetableLibraryPanel: View {
                             }.map(\.train)).sorted()
                             Text(options.isEmpty ? "当天排图中没有完整车次 \(query.uppercased())。" :
                                     "当天没有完整车次 \(query.uppercased())。同号其他车种：" + options.joined(separator: "、"))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .atlasFont(.caption).foregroundStyle(.secondary)
                         }
                         let results = (library.archive?.timetables ?? []).lazy.filter {
                             (date.isEmpty || $0.serviceDate == date)
@@ -102,19 +102,19 @@ struct TimetableLibraryPanel: View {
                                 select(train)
                             } label: {
                                 HStack {
-                                    Text("\(train.train) · \(train.serviceDate)").font(.caption.monospacedDigit())
-                                    Text("\(train.stops.first!.station) → \(train.stops.last!.station)").font(.caption)
+                                    Text("\(train.train) · \(train.serviceDate)").atlasFont(.caption.monospacedDigit())
+                                    Text("\(train.stops.first!.station) → \(train.stops.last!.station)").atlasFont(.caption)
                                     Spacer()
                                     Image(systemName: "arrow.up.forward")
                                 }.contentShape(Rectangle())
                             }.buttonStyle(.plain).disabled(library.busy)
                         }
-                        Text("按排图有效期筛选，最多显示 20 条；选择后填入待核对草稿，不代表确认开行。").font(.caption2).foregroundStyle(.secondary)
+                        Text("按排图有效期筛选，最多显示 20 条；选择后填入待核对草稿，不代表确认开行。").atlasFont(.caption2).foregroundStyle(.secondary)
                     }
                 }
             }.padding(.top, 12)
         }
-        .font(.subheadline)
+        .atlasFont(.subheadline)
         .padding(14).background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 10))
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
             if case .success(let url) = result { Task { await library.importFile(url) } }

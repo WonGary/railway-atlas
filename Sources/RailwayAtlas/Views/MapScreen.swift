@@ -337,7 +337,7 @@ struct MapScreen: View {
                         }
                         #else
                         MapExperienceControls(player: store.journeyPlayer, onCollapse: { visibility.set(.playback, false) })
-                            .frame(maxWidth: 490).padding(.horizontal, 12).padding(.bottom, 66)
+                            .frame(maxWidth: max(380,490*store.windowScale)).padding(.horizontal, 12).padding(.bottom, 66)
                         #endif
                     } else {
                         Button {
@@ -526,13 +526,13 @@ struct MapScreen: View {
         Image(systemName: symbol)
             .symbolRenderingMode(.monochrome)
             #if os(iOS)
-            .font(.system(size: 17 * min(uiScale, 1.3), weight: .medium))
+            .font(.system(size: 17 * min(store.controlScale, 1.3), weight: .medium))
             .foregroundStyle(Color(uiColor: .label))
             .shadow(color: Color(uiColor: .systemBackground).opacity(0.85), radius: 1)
-            .frame(width: max(44, 36 * uiScale), height: max(44, 36 * uiScale))
+            .frame(width: max(44, 36 * store.controlScale), height: max(44, 36 * store.controlScale))
             #else
-            .atlasFont(.system(size:15,weight:.medium))
-            .foregroundStyle(.primary).atlasFrame(width: 38, height: 38)
+            .font(.system(size:15*store.controlScale,weight:.medium))
+            .foregroundStyle(.primary).frame(width:max(24,32*store.controlScale),height:max(24,32*store.controlScale))
             #endif
             .contentShape(Rectangle())
     }

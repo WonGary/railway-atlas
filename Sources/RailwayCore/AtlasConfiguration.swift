@@ -110,6 +110,10 @@ public struct AtlasConfiguration: Codable, Sendable {
     }
     public struct InterfaceSettings: Codable, Sendable {
         public var uiScale = 1.0
+        public var fontScale = 1.0
+        public var buttonScale = 1.0
+        public var panelScale = 1.0
+        public var spacingScale = 1.0
         public var panelWidth = 320.0
         public var panelVisible = true
         public var panelSize = MapPanelSize.medium
@@ -322,6 +326,10 @@ public struct AtlasConfiguration: Codable, Sendable {
         try number(rendering.viewportBuffer, 0...0.5, "视野边缘预绘制比例")
         try number(map.basemapDarkness, 0...1, "底图暗化")
         try number(interface.uiScale, 0.75...1.6, "界面缩放")
+        try number(interface.fontScale, 0.75...1.6, "文字大小")
+        try number(interface.buttonScale, 0.7...1.5, "按钮大小")
+        try number(interface.panelScale, 0.75...1.5, "浮窗大小")
+        try number(interface.spacingScale, 0.6...1.5, "内容间距")
         try number(interface.panelWidth, 250...560, "侧栏宽度")
         try number(interface.inspectorWidth, 200...560, "右侧栏宽度")
         try number(interface.panelBackgroundOpacity, 0...1, "左侧浮窗背景不透明度")

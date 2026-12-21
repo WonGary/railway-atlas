@@ -105,6 +105,10 @@ final class ConfigurationStore: ObservableObject {
         value.layers.showsMetroColors = map.showsMetroColors
         value.layers.enrichWikiColours = map.enrichWikiColours
         value.interface.uiScale = map.uiScale
+        value.interface.fontScale = map.sizing.fontScale
+        value.interface.buttonScale = map.sizing.buttonScale
+        value.interface.panelScale = map.sizing.panelScale
+        value.interface.spacingScale = map.sizing.spacingScale
         value.interface.panelWidth = map.panelWidth
         value.interface.panelVisible = map.panelVisible
         value.interface.panelSize = map.panelSize
@@ -192,6 +196,7 @@ final class ConfigurationStore: ObservableObject {
         map.showsMetroColors = value.layers.showsMetroColors
         if map.enrichWikiColours != value.layers.enrichWikiColours { map.enrichWikiColours = value.layers.enrichWikiColours }
         map.uiScale = value.interface.uiScale
+        map.sizing = InterfaceSizing(fontScale:value.interface.fontScale, buttonScale:value.interface.buttonScale, panelScale:value.interface.panelScale, spacingScale:value.interface.spacingScale)
         map.panelWidth = value.interface.panelWidth
         map.panelVisible = value.interface.panelVisible
         map.panelSize = value.interface.panelSize

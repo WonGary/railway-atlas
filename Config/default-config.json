@@ -46,6 +46,10 @@
   },
   "interface": {
     "uiScale": 1,
+    "fontScale": 1,
+    "buttonScale": 1,
+    "panelScale": 1,
+    "spacingScale": 1,
     "panelWidth": 320,
     "panelVisible": true,
     "panelSize": "medium",

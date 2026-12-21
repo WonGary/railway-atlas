@@ -92,11 +92,12 @@ async function run(browser,width){
       if(!same(await to.take(),before))await to.load(before);
     }
     const native={version:1,map:{mode:"apple",basemapStyle:"hybrid",satelliteBasemapSource:"esri"},
-      interface:{surfaceMode:"textOnly",uiScale:1.1},rendering:{focusColor:"#8057AB"},layers:{showsLabels:false},
+      interface:{surfaceMode:"textOnly",uiScale:1.1,fontScale:1.3,buttonScale:0.75,panelScale:1.2,spacingScale:0.8},rendering:{focusColor:"#8057AB"},layers:{showsLabels:false},
       assistant:{apiKey:marker+"-native",endpoint:"https://example.invalid/"+marker},privateText:marker};
     await to.load(native);const translated=await to.take();
     ck("native text-only, Esri hybrid, scale and labels",[translated.mapPreferences.surfaceMode,translated.baseLayer,translated.mapPreferences.uiScale,translated.mapPreferences.showsLabels],
       ["text","esri-hybrid",1.1,false]);
+    ck("independent sizes survive native import and web export",["fontScale","buttonScale","panelScale","spacingScale"].map(k=>translated.mapPreferences[k]),[1.3,.75,1.2,.8]);
     ck("native unrelated fields never enter export",JSON.stringify(translated).includes(marker),false);
     const previousBase=(await to.stateOf()).base;
     const note=await to.load({version:1,map:{mode:"apple",basemapStyle:"satellite",satelliteBasemapSource:"custom",customSatelliteTileTemplate:"https://example.invalid/{z}/{x}/{y}?token="+marker},rendering:{focusColor:"#BE4771"}});
@@ -120,6 +121,6 @@ async function run(browser,width){
 }
 (async()=>{const b=await chromium.launch({executablePath:process.env.RAILWAY_BROWSER||"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",headless:true});
   report.browser=b.version();try{for(const w of [1240,390])await run(b,w);}finally{await b.close();}
-})().catch(e=>report.error=e.message).finally(()=>{report.ended=new Date().toISOString();report.pass=!report.error&&report.runs.length===2&&report.runs.every(r=>!r.error&&r.checks.length===27&&r.checks.every(c=>c.pass));
+})().catch(e=>report.error=e.message).finally(()=>{report.ended=new Date().toISOString();report.pass=!report.error&&report.runs.length===2&&report.runs.every(r=>!r.error&&r.checks.length===28&&r.checks.every(c=>c.pass));
   fs.writeFileSync(resultFile,JSON.stringify(report,null,2)+"\n",{flag:"wx"});for(const r of report.runs)console.log(r.width,r.checks.filter(c=>c.pass).length+"/"+r.checks.length,r.error||"",r.checks.filter(c=>!c.pass).map(c=>c.name));
   if(!report.pass)process.exitCode=1;});

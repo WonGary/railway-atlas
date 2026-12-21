@@ -264,9 +264,9 @@ struct DiscoveryView: View {
 
     private var rowHeight: Double {
         #if os(macOS)
-        34 * uiScale
+        max(25,30 * store.controlScale)
         #else
-        max(44, 40 * uiScale)
+        max(44, 40 * store.controlScale)
         #endif
     }
 

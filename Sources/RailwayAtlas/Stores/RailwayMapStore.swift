@@ -713,6 +713,15 @@ final class RailwayMapStore: ObservableObject {
             if basemapStyle != .standard && satelliteBasemapSource == .custom { alignWithBasemapIfAutomatic() }
         }
     }
+    @Published var sizing=InterfaceSizing()
+    var windowScale:Double {sizing.panels(uiScale)}
+    var controlScale:Double {sizing.controls(uiScale)}
+    func applySizePreset(_ index:Int){
+        guard InterfaceSizing.presets.indices.contains(index) else{return}
+        uiScale=1
+        sizing=InterfaceSizing.presets[index].1
+    }
+    func resetSizing(){applySizePreset(2)}
     @Published var uiScale = 1.0 { didSet { persist(uiScale, "railway.uiScale") } }
     @Published var panelWidth = 320.0 { didSet { persist(panelWidth, "railway.panelWidth") } }
     @Published var panelVisible = true

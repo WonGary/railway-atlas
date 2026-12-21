@@ -36,7 +36,7 @@ struct ContentView: View {
     var body: some View {
         Group {
             #if os(macOS)
-            AtlasInterface(scale: store.uiScale) {
+            AtlasInterface(scale: store.uiScale,sizing:store.sizing) {
                 ZStack {
                     if workspaceMode == AtlasWorkspaceMode.experiences {
                         ExperienceRootView(model: store.journeyWorkspace, map: store)
@@ -62,7 +62,7 @@ struct ContentView: View {
             }
             .frame(minWidth: 960, minHeight: 650)
             #else
-            AtlasInterface(scale: store.uiScale) {
+            AtlasInterface(scale: store.uiScale,sizing:store.sizing) {
                 TabletMapWorkspace(showPanel: $showPanel, showPanelSettings: $showPanelSettings)
             }
                 .onChange(of: store.selection?.id) { _, value in

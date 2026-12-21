@@ -28,7 +28,7 @@ struct RailwayAtlasApp: App {
     }
     #if os(macOS)
     private var assistantContent: some View {
-        AtlasInterface(scale: store.uiScale) { AtlasAssistantView() }
+        AtlasInterface(scale: store.uiScale,sizing:store.sizing) { AtlasAssistantView() }
             .environmentObject(store)
             .environmentObject(assistant)
             .environmentObject(connectivity)
@@ -69,7 +69,12 @@ struct RailwayAtlasApp: App {
             CommandMenu("界面") {
                 Button("放大界面") { store.uiScale = min(1.6, store.uiScale + 0.1) }.keyboardShortcut("+", modifiers: [.command, .option])
                 Button("缩小界面") { store.uiScale = max(0.75, store.uiScale - 0.1) }.keyboardShortcut("-", modifiers: [.command, .option])
-                Button("还原界面") { store.uiScale = 1 }.keyboardShortcut("0", modifiers: [.command, .option])
+                Menu("界面大小"){
+                    ForEach(InterfaceSizing.presets.indices,id:\.self){i in
+                        Button(InterfaceSizing.presets[i].0){store.applySizePreset(i)}
+                    }
+                }
+                Button("还原界面") { store.resetSizing() }.keyboardShortcut("0", modifiers: [.command, .option])
                 Divider()
                 Button("显示 / 隐藏左侧面板") { store.panelVisible.toggle() }
                     .keyboardShortcut("l", modifiers: [.command, .option])

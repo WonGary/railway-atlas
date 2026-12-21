@@ -167,7 +167,7 @@ struct RailwayPassportView: View {
                 }
                 if !inbox.rows.isEmpty {
                     HStack {
-                        Text("暂存 \(inbox.rows.count) 张 · 已处理 \(inbox.processed) 张").font(.caption)
+                        Text("暂存 \(inbox.rows.count) 张 · 已处理 \(inbox.processed) 张").atlasFont(.caption)
                         Button("核对本批") { reviewAfterCapture = true; openInboxIfReady() }
                             .disabled(inbox.processed != inbox.rows.count || passport.readOnly)
                         Menu { Button("丢弃尚未登记的暂存票", role: .destructive) { discardInbox = true } }
@@ -184,7 +184,7 @@ struct RailwayPassportView: View {
                     .onChange(of: inbox.processed) { _, _ in if reviewAfterCapture && !scanning { openInboxIfReady() } }
                 }
                 if let issue = inbox.issue {
-                    HStack { Text(issue).font(.caption).foregroundStyle(.orange); Button("重试") { Task { await inbox.restore() } } }
+                    HStack { Text(issue).atlasFont(.caption).foregroundStyle(.orange); Button("重试") { Task { await inbox.restore() } } }
                 }
             }
             #endif
@@ -267,14 +267,14 @@ struct RailwayPassportView: View {
         }) { journey in
             VStack(spacing: 10) {
                 HStack {
-                    Text("行程详情").font(.headline)
+                    Text("行程详情").atlasFont(.headline)
                     Spacer()
                     Button("完成") { ticketPreview = nil }.keyboardShortcut(.cancelAction)
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         PassportTicketThumbnail(journey: journey, large: true)
-                        Text([journey.train, journey.date, journey.departure].filter { !$0.isEmpty }.joined(separator: "  ")).font(.title3.bold())
+                        Text([journey.train, journey.date, journey.departure].filter { !$0.isEmpty }.joined(separator: "  ")).atlasFont(.title3.bold())
                         Text("\(journey.from) → \(journey.to) · \(journey.status.title)")
                         if let owner = journey.passengerOwner { Text(owner.rawValue) }
                         if let fare = journey.ticket?.fare, !fare.isEmpty { Text("票价 ¥" + fare) }
@@ -329,19 +329,19 @@ struct RailwayPassportView: View {
                         ownershipScope = .unknown; selecting = true; selectedIDs.removeAll()
                     }
                     Text("确认本人乘坐后计入足迹。")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .atlasFont(.caption).foregroundStyle(.secondary)
                 }
-                .font(.caption)
+                .atlasFont(.caption)
             }
             ledgerToolbar
-            if reading { ProgressView("正在本机读取与识别票据…").font(.caption) }
+            if reading { ProgressView("正在本机读取与识别票据…").atlasFont(.caption) }
             if let error = passport.error {
                 Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.orange).textSelection(.enabled)
+                    .atlasFont(.caption).foregroundStyle(.orange).textSelection(.enabled)
             }
             if passport.deleted != nil {
                 HStack {
-                    Text("已移除一条记录").font(.caption).foregroundStyle(.secondary)
+                    Text("已移除一条记录").atlasFont(.caption).foregroundStyle(.secondary)
                     Button("撤销") { passport.undoRemoval() }.buttonStyle(.borderless)
                 }
             }
@@ -428,7 +428,7 @@ struct RailwayPassportView: View {
         .disabled(passport.readOnly)
         if selecting {
             Text("已选 \(selectedVisible.count) / \(filtered.count)")
-                .font(.caption).foregroundStyle(.secondary)
+                .atlasFont(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -436,7 +436,7 @@ struct RailwayPassportView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Label("已选 \(selectedVisible.count) 条", systemImage: "checkmark.circle")
-                    .font(.subheadline.weight(.medium))
+                    .atlasFont(.subheadline.weight(.medium))
                 Spacer()
                 Button("取消选择") { selectedIDs.removeAll(); selecting = false }
                     .buttonStyle(.borderless)
@@ -473,7 +473,7 @@ struct RailwayPassportView: View {
     }
 
     private func statusBadge(_ status: RailJourney.Status) -> some View {
-        Text(status.title).font(.caption2.weight(.medium))
+        Text(status.title).atlasFont(.caption2.weight(.medium))
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(status == .travelled ? Color.green.opacity(0.12) : Color.orange.opacity(0.12),
                         in: Capsule())
@@ -484,7 +484,7 @@ struct RailwayPassportView: View {
             if selecting {
                 Button { toggleSelection(journey.id) } label: {
                     Image(systemName: selectedIDs.contains(journey.id) ? "checkmark.circle.fill" : "circle")
-                        .font(.title3)
+                        .atlasFont(.title3)
                         .foregroundStyle(selectedIDs.contains(journey.id) ? Color.railwayAccent : Color.secondary)
                 }
                 .buttonStyle(.plain)
@@ -513,7 +513,7 @@ struct RailwayPassportView: View {
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Button { ticketPreview = journey } label: {
-                            Text("\(journey.from) → \(journey.to)").font(.headline)
+                            Text("\(journey.from) → \(journey.to)").atlasFont(.headline)
                                 .fixedSize(horizontal: false, vertical: true)
                         }.buttonStyle(.plain)
                         Spacer(minLength: 0)
@@ -531,9 +531,9 @@ struct RailwayPassportView: View {
                         if detailedRides, let t = journey.ticket {
                             let seat = [t.seatClass, t.coach.isEmpty ? "" : t.coach + "车", t.place.label, t.attribute]
                                 .filter { !$0.isEmpty }.joined(separator: " · ")
-                            if !seat.isEmpty { Text(seat).font(.callout) }
+                            if !seat.isEmpty { Text(seat).atlasFont(.callout) }
                         }
-                    }.font(.caption)
+                    }.atlasFont(.caption)
                 }
             }
         }
@@ -545,9 +545,9 @@ struct RailwayPassportView: View {
 
     @ViewBuilder private func heading(_ journey: RailJourney) -> some View {
         Text(journey.train.isEmpty ? "车次未记" : journey.train)
-            .font(.system(size: 21, weight: .bold, design: .rounded)).foregroundStyle(Color.railwayAccent)
-        if !journey.departure.isEmpty { Text(journey.departure).font(.system(size: 16, weight: .semibold).monospacedDigit()) }
-        Text(journey.date).font(.system(size: 14, weight: .medium).monospacedDigit()).foregroundStyle(.secondary)
+            .atlasFont(.system(size: 21, weight: .bold, design: .rounded)).foregroundStyle(Color.railwayAccent)
+        if !journey.departure.isEmpty { Text(journey.departure).atlasFont(.system(size: 16, weight: .semibold).monospacedDigit()) }
+        Text(journey.date).atlasFont(.system(size: 14, weight: .medium).monospacedDigit()).foregroundStyle(.secondary)
     }
 
     @ViewBuilder private func management(_ journey: RailJourney) -> some View {
@@ -565,15 +565,15 @@ struct RailwayPassportView: View {
             let seat = [ticket.seatClass, ticket.coach.isEmpty ? "" : "\(ticket.coach)车", ticket.place.label,
                         ticket.attribute, ticket.paperKind ?? "", ticket.printedMarks ?? "", ticket.paperUsage ?? ""]
                 .filter { !$0.isEmpty }.joined(separator: " · ")
-            if !seat.isEmpty { Text(seat).font(.callout).textSelection(.enabled) }
+            if !seat.isEmpty { Text(seat).atlasFont(.callout).textSelection(.enabled) }
             if let number = ticket.printedNumber, !number.isEmpty { ticketLine("上票号", number) }
             if let serial = ticket.printedSerial, !serial.isEmpty { ticketLine("下票号", serial) }
-            if !ticket.fareBasisLabel.isEmpty { Text(ticket.fareBasisLabel).font(.caption).foregroundStyle(.secondary) }
+            if !ticket.fareBasisLabel.isEmpty { Text(ticket.fareBasisLabel).atlasFont(.caption).foregroundStyle(.secondary) }
         }
-        if !journey.note.isEmpty { Text(journey.note).font(.callout).textSelection(.enabled) }
+        if !journey.note.isEmpty { Text(journey.note).atlasFont(.callout).textSelection(.enabled) }
         if !journey.source.isEmpty {
             Text(journey.source == "manual" ? "手动录入" : journey.source)
-                .font(.caption).foregroundStyle(.secondary)
+                .atlasFont(.caption).foregroundStyle(.secondary)
         }
         PassportFlow {
             Button("编辑") { closePreview { editing = EditTarget(journey: journey) } }.disabled(passport.readOnly)
@@ -589,7 +589,7 @@ struct RailwayPassportView: View {
         HStack(alignment: .firstTextBaseline) {
             Text(label).foregroundStyle(.secondary).fixedSize()
             Text(value).monospaced().textSelection(.enabled).privacySensitive()
-        }.font(.caption)
+        }.atlasFont(.caption)
     }
     private var dataSection: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -605,30 +605,30 @@ struct RailwayPassportView: View {
                             Link("下载积分助手 ZIP", destination: URL(string: "https://wongary.github.io/railway-atlas/guide/railway-passport-points-1.4.1.zip")!)
                             Link("GitHub 备用下载", destination: URL(string: "https://github.com/WonGary/railway-atlas/releases/download/web-v0.9.0-r2/railway-passport-points-1.4.1.zip")!)
                             Link("安装和使用说明", destination: URL(string: "https://wongary.github.io/railway-atlas/guide/points.html")!)
-                        }.font(.callout).padding(.top, 6)
+                        }.atlasFont(.callout).padding(.top, 6)
                     }.accessibilityIdentifier("passport-points-helper")
                     DisclosureGroup("粘贴短信或邮件文字") {
                         VStack(alignment: .leading, spacing: 8) {
                             TextEditor(text: $model.pastedJourneyText).font(.system(.body, design: .monospaced))
                                 .frame(height: 110).overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
                             Text("保留日期、车次和“出发站→到达站”。只提取候选字段，缺项请在核对页补全。")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .atlasFont(.caption).foregroundStyle(.secondary)
                             Button("提取并核对") {
                                 batch = JourneyImportBatch(journeys: JourneyImport.text(model.pastedJourneyText), notes: [])
                             }.disabled(model.pastedJourneyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || passport.readOnly)
                         }.padding(.top, 8)
-                    }.font(.subheadline)
+                    }.atlasFont(.subheadline)
                 }.padding(.top, 8)
             }
-            .font(.callout)
+            .atlasFont(.callout)
             VStack(alignment: .leading, spacing: 7) {
-                Label("个人记录保存在本机，可随时导出备份。", systemImage: "internaldrive").font(.caption)
+                Label("个人记录保存在本机，可随时导出备份。", systemImage: "internaldrive").atlasFont(.caption)
                 Text("12306 网站订单保存 30 日。符合条件的电子发票可在行程结束等情形后 180 天内开具；这不等于能恢复多年前的乘车历史。旧记录可来自已留存的票据、邮箱、报销资料和购票平台。")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .atlasFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Link("12306 订单说明", destination: URL(string: "https://kyfw.12306.cn/otn/view/train_order.html")!)
                     Link("电子发票说明", destination: URL(string: "https://kyfw.12306.cn/otn/view/invoice_index.html")!)
-                }.font(.caption2)
+                }.atlasFont(.caption2)
             }.padding(14).background(.quaternary.opacity(0.2), in: RoundedRectangle(cornerRadius: 10))
         }
     }
@@ -647,12 +647,12 @@ struct RailwayPassportView: View {
                     Text("本机数据库 · \(summary.journeyCount) 条行程")
                     if let stamp = summary.updatedAt, let date = ISO8601DateFormatter().date(from: stamp) {
                         Text("上次同步 \(date.formatted(date: .abbreviated, time: .standard))")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .atlasFont(.caption).foregroundStyle(.secondary)
                     }
                 }
                 if passport.readOnly { Label("当前护照只读", systemImage: "lock") }
                 if let issue = passport.databaseError {
-                    Text(issue).font(.caption).foregroundStyle(.orange).textSelection(.enabled)
+                    Text(issue).atlasFont(.caption).foregroundStyle(.orange).textSelection(.enabled)
                 }
                 if let file = passport.archiveForReview {
                     Button("核对与数据库不同的 JSON 记录") { reviewFiles([file]) }
@@ -765,8 +765,8 @@ struct RailwayPassportView: View {
     }
     private func metric(_ value: String, label: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.system(size: 20, weight: .semibold, design: .rounded)).monospacedDigit()
-            Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            Text(value).atlasFont(.system(size: 20, weight: .semibold, design: .rounded)).monospacedDigit()
+            Text(label).atlasFont(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 10)
             .overlay(alignment: .leading) { Capsule().fill(Color.railwayAccent.opacity(0.55)).frame(width: 3) }
     }
@@ -826,7 +826,7 @@ private struct PassportTicketThumbnail: View {
         let face = ReferenceTicketFace(blue: true, receipt: ticket.kind == .receipt,
             ticket: ticket, journey: journey, shareCode: nil)
             .overlay(alignment: .topTrailing) {
-                Text("纪念票根 · 不可乘车或报销").font(.system(size: 14, weight: .medium))
+                Text("纪念票根 · 不可乘车或报销").atlasFont(.system(size: 14, weight: .medium))
                     .foregroundStyle(.black.opacity(0.68)).padding(6).background(.white.opacity(0.8))
                     .padding(6)
             }.environment(\.colorScheme, .light)
@@ -855,7 +855,7 @@ private struct JourneyFareField: View {
                 #endif
                 .focused($focused)
             if input != original && PassportFare.normalized(input) == nil {
-                Text(PassportFare.inputHint).font(.caption).foregroundStyle(.red)
+                Text(PassportFare.inputHint).atlasFont(.caption).foregroundStyle(.red)
             }
         }.onAppear { if focusOnOpen { focused = true } }
     }
@@ -872,15 +872,15 @@ private struct JourneyFareEditor: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("票价（元）").font(.headline)
-            Text("\(journey.date)　\(journey.train)　\(journey.from) → \(journey.to)").font(.subheadline)
-            if let t = journey.ticket, !t.description.isEmpty { Text(t.description).font(.caption) }
-            if let owner = journey.passengerOwner { Text("乘车人：\(owner.rawValue)").font(.caption) }
+            Text("票价（元）").atlasFont(.headline)
+            Text("\(journey.date)　\(journey.train)　\(journey.from) → \(journey.to)").atlasFont(.subheadline)
+            if let t = journey.ticket, !t.description.isEmpty { Text(t.description).atlasFont(.caption) }
+            if let owner = journey.passengerOwner { Text("乘车人：\(owner.rawValue)").atlasFont(.caption) }
             JourneyFareField(input: $input, original: journey.ticket?.fare ?? "", focusOnOpen: true)
             if let t = journey.ticket, !t.fareBasisLabel.isEmpty {
-                Text(t.fareBasisLabel).font(.caption).foregroundStyle(.secondary)
+                Text(t.fareBasisLabel).atlasFont(.caption).foregroundStyle(.secondary)
             }
-            if let error = passport.error { Text(error).font(.caption).foregroundStyle(.red) }
+            if let error = passport.error { Text(error).atlasFont(.caption).foregroundStyle(.red) }
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -917,10 +917,10 @@ private struct PassportLedgerEditor: View {
     }
     var body: some View {
         VStack(alignment: .leading) {
-            Text("连续编辑 · \(rows.count) 条").font(.headline)
+            Text("连续编辑 · \(rows.count) 条").atlasFont(.headline)
             ScrollView { LazyVStack(alignment: .leading, spacing: 12) {
                 ForEach(rows) { row in
-                    Text("\(row.date)  \(row.train)  \(row.from) → \(row.to)").font(.callout)
+                    Text("\(row.date)  \(row.train)  \(row.from) → \(row.to)").atlasFont(.callout)
                     HStack {
                         TextField("票价", text: field(row, \.fare)).accessibilityLabel("票价")
                         TextField("席别", text: field(row, \.seatClass))
@@ -963,12 +963,12 @@ private struct PassportBatchFareEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("批量票价").font(.headline)
+            Text("批量票价").atlasFont(.headline)
             Text("将同一个票价填入已选的 \(ids.count) 条记录。各票金额不同时，请用「连续编辑」。")
-                .font(.caption).foregroundStyle(.secondary)
+                .atlasFont(.caption).foregroundStyle(.secondary)
             JourneyFareField(input: $input, original: "", focusOnOpen: true)
             if let error = passport.error {
-                Text(error).font(.caption).foregroundStyle(.red)
+                Text(error).atlasFont(.caption).foregroundStyle(.red)
             }
             HStack {
                 Spacer()
@@ -1049,7 +1049,7 @@ struct JourneyFields: View {
                     Text(t.description)
                     if t.place.kind == "待核对" { Text("保留原文；可写明座号或上、中、下铺。") }
                     if !t.fareBasisLabel.isEmpty { Text(t.fareBasisLabel) }
-                }.font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+                }.atlasFont(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
             }
             GridRow {
                 Text("乘车人")
@@ -1067,7 +1067,7 @@ struct JourneyFields: View {
                 }.labelsHidden()
             }
             GridRow { Text("备注"); TextField("可留空", text: $journey.note, axis: .vertical).lineLimit(2...4) }
-        }.textFieldStyle(.roundedBorder).font(.subheadline)
+        }.textFieldStyle(.roundedBorder).atlasFont(.subheadline)
             .onChange(of: journey.from) { _, _ in journey.updateBoardingTime() }
     }
 }
@@ -1086,11 +1086,11 @@ struct JourneyEditorView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("核对旅程").font(.title2.weight(.semibold))
+            Text("核对旅程").atlasFont(.title2.weight(.semibold))
             ScrollView { JourneyFields(journey: $journey, fareInput: $fareInput).padding(2) }
-            Text("购票、截图或发票不能单独证明已经乘坐，请自行核对。").font(.caption).foregroundStyle(.secondary)
-            if let message = journey.validationMessage { Text(message).font(.caption).foregroundStyle(.orange) }
-            if let error = passport.error { Text(error).font(.caption).foregroundStyle(.orange) }
+            Text("购票、截图或发票不能单独证明已经乘坐，请自行核对。").atlasFont(.caption).foregroundStyle(.secondary)
+            if let message = journey.validationMessage { Text(message).atlasFont(.caption).foregroundStyle(.orange) }
+            if let error = passport.error { Text(error).atlasFont(.caption).foregroundStyle(.orange) }
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -1125,7 +1125,7 @@ private struct PaperIdentityReview: View {
         VStack(alignment:.leading,spacing:4) {
             TextField("票面证件号及姓名",text:$value).textFieldStyle(.roundedBorder)
                 .privacySensitive().autocorrectionDisabled()
-            Text("身份行只供本次核对，关闭后清除。").font(.caption).foregroundStyle(.secondary)
+            Text("身份行只供本次核对，关闭后清除。").atlasFont(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -1183,15 +1183,15 @@ struct JourneyImportReviewView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(batch.captureBatchID == nil ? "导入前核对" : "核对本次拍摄").font(.title2.weight(.semibold))
+            Text(batch.captureBatchID == nil ? "导入前核对" : "核对本次拍摄").atlasFont(.title2.weight(.semibold))
             Text(batch.isSection ? "区间将存为待核对。实际乘车后，可在护照里改为已乘坐。重复候选默认跳过。" : batch.isBookReview ? "这里只修改草稿。原票册不会改变，已导入的卡不会再新建。" : "请核对候选记录。重复候选默认跳过，手动勾选会另存一条。")
-                .font(.caption).foregroundStyle(.secondary)
+                .atlasFont(.caption).foregroundStyle(.secondary)
             ForEach(Array(batch.notes.enumerated()), id: \.offset) { _, note in
-                Text(note).font(.caption).foregroundStyle(.orange).textSelection(.enabled)
+                Text(note).atlasFont(.caption).foregroundStyle(.orange).textSelection(.enabled)
             }
             if !batch.isSection && !drafts.isEmpty {
                 if batch.isBookReview {
-                    Text("仍缺到站：\(drafts.filter { $0.to.isEmpty }.count) 张。补完后点「全选可导入项」，或勾选单张。").font(.caption)
+                    Text("仍缺到站：\(drafts.filter { $0.to.isEmpty }.count) 张。补完后点「全选可导入项」，或勾选单张。").atlasFont(.caption)
                 }
                 PassportBatchBar(allTitle: "全选可导入项", isEmpty: selected.isEmpty,
                     selectAll: {
@@ -1212,7 +1212,7 @@ struct JourneyImportReviewView: View {
                                 .disabled(batch.isBookReview && duplicates.contains(journey.id))
                             DisclosureGroup {
                                 if batch.isSection {
-                                    Text("\(journey.departure) 上车 · \(journey.source) · 待核对").font(.caption)
+                                    Text("\(journey.departure) 上车 · \(journey.source) · 待核对").atlasFont(.caption)
                                 } else {
                                     if let options = batch.stationOptions[journey.id] {
                                         Menu("选择来源中出现的到站") {
@@ -1236,33 +1236,33 @@ struct JourneyImportReviewView: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text("\(journey.date.isEmpty ? "日期待补" : journey.date) · \(journey.train)")
-                                        .font(.subheadline.weight(.medium))
+                                        .atlasFont(.subheadline.weight(.medium))
                                     Text("\(journey.from.isEmpty ? "出发站待补" : journey.from) → \(journey.to.isEmpty ? "到达站待补" : journey.to)")
-                                        .font(.subheadline)
-                                    Text(journey.status.title).font(.caption).foregroundStyle(.secondary)
+                                        .atlasFont(.subheadline)
+                                    Text(journey.status.title).atlasFont(.caption).foregroundStyle(.secondary)
                                     if let review = batch.paperReviews[journey.id] {
-                                        if !review.qrMessage.isEmpty { Text(review.qrMessage).font(.caption) }
-                                        ForEach(review.warnings,id:\.self) { Text($0).font(.caption).foregroundStyle(.orange) }
+                                        if !review.qrMessage.isEmpty { Text(review.qrMessage).atlasFont(.caption) }
+                                        ForEach(review.warnings,id:\.self) { Text($0).atlasFont(.caption).foregroundStyle(.orange) }
                                     }
-                                    if let p = journey.passengerOwner { Text("乘车人：\(p.rawValue)").font(.caption) }
+                                    if let p = journey.passengerOwner { Text("乘车人：\(p.rawValue)").atlasFont(.caption) }
                                     if batch.stationOptions[journey.id] != nil && journey.to.isEmpty {
-                                        Text("有多个可能匹配，展开核对").font(.caption).foregroundStyle(.orange)
+                                        Text("有多个可能匹配，展开核对").atlasFont(.caption).foregroundStyle(.orange)
                                     }
                                     if let hits = matches[journey.id] {
                                         ForEach(Array(hits.enumerated()), id: \.offset) { _, hit in
-                                            Text("可能重复：\(hit.detail)（\(hit.reason)）").font(.caption).foregroundStyle(.orange)
+                                            Text("可能重复：\(hit.detail)（\(hit.reason)）").atlasFont(.caption).foregroundStyle(.orange)
                                         }
                                     }
-                                    if let message = journey.validationMessage { Text(message).font(.caption).foregroundStyle(.orange) }
+                                    if let message = journey.validationMessage { Text(message).atlasFont(.caption).foregroundStyle(.orange) }
                                 }
                             }
                         }.padding(14).background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
                     }
                 }
             }.frame(minHeight: 180, idealHeight: 360, maxHeight: 500)
-            if let error = passport.error { Text(error).font(.caption).foregroundStyle(.orange) }
+            if let error = passport.error { Text(error).atlasFont(.caption).foregroundStyle(.orange) }
             HStack {
-                Text("\(drafts.count) 条候选 · 已选 \(selected.count) 条").font(.caption).foregroundStyle(.secondary)
+                Text("\(drafts.count) 条候选 · 已选 \(selected.count) 条").atlasFont(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button(batch.captureBatchID == nil ? "取消" : "稍后核对") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(batch.captureBatchID == nil ? "导入所选" : "登记所选") { register() }.buttonStyle(.borderedProminent)
@@ -1327,7 +1327,7 @@ private struct TicketCaptureThumbnail: View {
     var body: some View {
         Group {
             if let image { Image(uiImage: image).resizable().scaledToFit().accessibilityLabel("框内票面照片") }
-            else { Text("正在读取暂存票面…").font(.caption) }
+            else { Text("正在读取暂存票面…").atlasFont(.caption) }
         }.privacySensitive().task(id: id) {
             if let data = try? await TicketCaptureInbox.shared.image(id), !Task.isCancelled { image = UIImage(data: data) }
         }
@@ -1341,17 +1341,17 @@ private struct PassportDuplicateLedgerView: View {
     @State private var matches: [UUID:[PassportDuplicates.Hit]]?
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("检查重复行程").font(.title2.bold())
+            Text("检查重复行程").atlasFont(.title2.bold())
             if let matches {
                 if matches.isEmpty { Text("没有找到疑似重复的行程。") }
                 else {
-                    Text("有 \(matches.count) 条记录与更早列出的条目相似。请核对车次、区间和席位，原记录都已保留。").font(.caption)
+                    Text("有 \(matches.count) 条记录与更早列出的条目相似。请核对车次、区间和席位，原记录都已保留。").atlasFont(.caption)
                     List(rows.filter { matches[$0.id] != nil }) { row in
                         VStack(alignment: .leading) {
                             Text(PassportDuplicates.label(row)).bold()
-                            if let ticket = row.ticket { Text(ticket.description).font(.caption) }
+                            if let ticket = row.ticket { Text(ticket.description).atlasFont(.caption) }
                             ForEach(Array((matches[row.id] ?? []).enumerated()), id: \.offset) { _, hit in
-                                Text("\(hit.reason)：\(hit.detail)").font(.caption)
+                                Text("\(hit.reason)：\(hit.detail)").atlasFont(.caption)
                             }
                         }
                     }
@@ -1390,7 +1390,7 @@ private struct PassportBatchBar: View {
     }
     var body: some View {
         ViewThatFits(in: .horizontal) { HStack { buttons }; VStack(alignment: .leading) { buttons } }
-            .font(.subheadline)
+            .atlasFont(.subheadline)
     }
 }
 
@@ -1409,15 +1409,15 @@ private struct PassportOwnerComparison: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
-            Text("核对乘车人").font(.headline)
+            Text("核对乘车人").atlasFont(.headline)
             Text("逐票比较账本和积分明细。与原标记不符的票请单独勾选。只改归属，保留座位、票价和乘坐状态。")
-                .font(.callout)
+                .atlasFont(.callout)
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:9) {
                     ForEach([true,false],id:\.self) { conflict in
                         let group = rows.filter{$0.needsExplicitChoice == conflict}
                         if !group.isEmpty {
-                            Text(conflict ? "与原标记不同（\(group.count) 张）" : "可补的归属（\(group.count) 张）").font(.subheadline.bold())
+                            Text(conflict ? "与原标记不同（\(group.count) 张）" : "可补的归属（\(group.count) 张）").atlasFont(.subheadline.bold())
                             ForEach(group) { row in
                                 let r = row.before
                                 Toggle(isOn:Binding(get:{selected.contains(row.id)},set:{ on in
@@ -1426,7 +1426,7 @@ private struct PassportOwnerComparison: View {
                                     VStack(alignment:.leading,spacing:3) {
                                         Text("\(r.date)　\(r.train)　\(r.from) → \(r.to)")
                                         Text("账本：\(r.passengerOwner?.rawValue ?? (r.isPersonalTravel ? "未单列，计入本人" : "未填写"))　积分明细：\(row.owner.rawValue)")
-                                        if let text = r.ticket?.description, !text.isEmpty { Text(text).font(.caption).foregroundStyle(.secondary) }
+                                        if let text = r.ticket?.description, !text.isEmpty { Text(text).atlasFont(.caption).foregroundStyle(.secondary) }
                                     }
                                 }.accessibilityIdentifier("passport-owner-choice")
                             }
@@ -1473,10 +1473,10 @@ private struct PassportEvidencePanel: View {
         DisclosureGroup("用积分或航旅纵横补到站") {
             VStack(alignment: .leading, spacing: 10) {
                 Text("可选积分 CSV、截图或 PDF。CSV 可带席别、车厢、座位和票价；支持 17B、17a、3下铺，以及卧铺编码 0031。")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .atlasFont(.caption).foregroundStyle(.secondary)
                 Button(book.isEmpty ? "选择纪念票册（可选）" : "重新选择纪念票册") { picking = .album; choosing = true }
                 if !book.isEmpty {
-                    Text("票册 \(book.count) 张，\(book.filter { $0.to.isEmpty }.count) 张缺到站").font(.caption)
+                    Text("票册 \(book.count) 张，\(book.filter { $0.to.isEmpty }.count) 张缺到站").atlasFont(.caption)
                 }
                 Picker("明细来源", selection: $source) {
                     ForEach(PassportEvidenceSource.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -1486,7 +1486,7 @@ private struct PassportEvidencePanel: View {
                         .accessibilityIdentifier("passport-points-personal-name")
                         .disabled(busy || !evidence.isEmpty)
                     Text("表里有「乘车人归属」可直接读。只有姓名时，先填自己的票面姓名。也可一次粘贴一张票的文字，保留「乘车人：」「乘车日期」和「车次」标签。多张票一起核对请用表格；姓名只在本机比对。")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .atlasFont(.caption).foregroundStyle(.secondary)
                 }
                 TextEditor(text: $text).frame(minHeight: 60, idealHeight: 80)
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary)).accessibilityLabel("粘贴乘车明细")
@@ -1495,10 +1495,10 @@ private struct PassportEvidencePanel: View {
                     Button("多选截图或文件") { picking = .evidence; choosing = true }
                 }
                 if busy { ProgressView("正在本机读取…") }
-                if !message.isEmpty { Text(message).font(.caption).textSelection(.enabled) }
+                if !message.isEmpty { Text(message).atlasFont(.caption).textSelection(.enabled) }
                 if !evidence.isEmpty {
                     HStack {
-                        Text("已收集 \(evidence.count) 条来源明细").font(.caption)
+                        Text("已收集 \(evidence.count) 条来源明细").atlasFont(.caption)
                         Button("清空本次明细") { evidence = []; personalName = ""; message = ""; ticketPreview = nil }
                             .disabled(busy)
                     }
@@ -1528,7 +1528,7 @@ private struct PassportEvidencePanel: View {
                 }
                 if !evidence.isEmpty || !book.isEmpty {
                     Button("清空本轮材料") { book = []; evidence = []; text = ""; message = "" }
-                        .font(.caption)
+                        .atlasFont(.caption)
                 }
             }.padding(.top, 8).disabled(busy)
         }.sheet(item:$ticketPreview) { preview in
@@ -1537,11 +1537,11 @@ private struct PassportEvidencePanel: View {
                 PassportOwnerComparison(rows:rows, evidence:evidence, message:$message)
             case let .fields(rows):
             VStack(alignment:.leading,spacing:12) {
-                Text("补全 \(rows.count) 条已有行程").font(.headline)
-                Text("只补空缺的票面信息。座位冲突和同区间多条记录会跳过，乘坐状态保持原样。").font(.caption)
+                Text("补全 \(rows.count) 条已有行程").atlasFont(.headline)
+                Text("只补空缺的票面信息。座位冲突和同区间多条记录会跳过，乘坐状态保持原样。").atlasFont(.caption)
                 ScrollView { LazyVStack(alignment:.leading,spacing:8) {
                     ForEach(rows) { r in
-                        Text("\(r.date) \(r.train)　\(r.from) → \(r.to)\n\(r.ticket?.description ?? "")").font(.callout)
+                        Text("\(r.date) \(r.train)　\(r.from) → \(r.to)\n\(r.ticket?.description ?? "")").atlasFont(.callout)
                     }
                 } }
                 HStack { Spacer(); Button("取消") { ticketPreview = nil }

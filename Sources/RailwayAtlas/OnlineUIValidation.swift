@@ -444,6 +444,10 @@ enum OnlineUIValidation {
                 NSApp.terminate(nil)
                 return
             }
+            if arguments.contains("--sizing-check") {
+                try await InterfaceScreens.checkSizing(store:store,directory:directory,window:window)
+                NSApp.terminate(nil);return
+            }
             if arguments.contains(InterfaceScreens.flag) {
                 try await InterfaceScreens.run(store: store, directory: directory)
                 NSApp.terminate(nil)

@@ -79,7 +79,7 @@ struct StationInspectorBoard: View {
             if online {
                 StationDirectoryView(name: name, inline: true).frame(height: 465)
             } else {
-                StationInspectorWeb(name: name, revision: localRevision, action: handle, report: { message = $0 })
+                StationInspectorWeb(name: name, revision: localRevision, sizing:map.sizing, zoom:map.uiScale, action: handle, report: { message = $0 })
                     .frame(maxWidth: .infinity).frame(height: 465)
                 Button("读取本机时刻库与列车径路") { endLine(); localRevision += 1 }
                     .accessibilityIdentifier("station-load-local-library")
@@ -162,6 +162,8 @@ struct StationBoardAction: Decodable {
 struct StationInspectorWeb: NSViewRepresentable {
     let name: String
     let revision: Int
+    let sizing:InterfaceSizing
+    let zoom:Double
     let action: @MainActor (StationBoardAction) async throws -> String
     let report: (String?) -> Void
 
@@ -173,8 +175,18 @@ struct StationInspectorWeb: NSViewRepresentable {
         let report: (String?) -> Void
         let action: @MainActor (StationBoardAction) async throws -> String
         let page: URL?
+        var sizing:InterfaceSizing
+        var zoom:Double
+        func updateSize(_ view:WKWebView) {
+            let font=sizing.font(zoom),button=sizing.controls(zoom)
+            view.evaluateJavaScript("""
+                document.documentElement.style.fontSize='\(13*font)px';
+                document.documentElement.style.setProperty('--board-controls','\(button)');
+                """)
+        }
 
         init(_ parent: StationInspectorWeb) {
+            sizing=parent.sizing;zoom=parent.zoom
             selection = parent.name
             report = parent.report
             action = parent.action
@@ -207,6 +219,7 @@ struct StationInspectorWeb: NSViewRepresentable {
         }
         func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
             ready = true
+            updateSize(view)
             render(view)
         }
         func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -279,6 +292,10 @@ struct StationInspectorWeb: NSViewRepresentable {
     }
     func updateNSView(_ view: WKWebView, context: Context) {
         let c = context.coordinator
+        if c.sizing != sizing || c.zoom != zoom {
+            c.sizing=sizing;c.zoom=zoom
+            if c.ready{c.updateSize(view)}
+        }
         guard c.selection != name || c.revision != revision else { return }
         c.selection = name; c.revision = revision
         c.render(view)

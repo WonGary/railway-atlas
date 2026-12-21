@@ -133,3 +133,82 @@ struct MapOpacitySlider: View {
         }
     }
 }
+
+struct InterfaceSizeControls:View {
+    @EnvironmentObject private var map:RailwayMapStore
+    @State private var fine=CommandLine.arguments.contains("--sizing-check")
+    private var selection:String {
+        if map.uiScale == 1,let match=InterfaceSizing.presets.first(where:{$0.1==map.sizing}){return match.0}
+        return "自定义"
+    }
+    var body: some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack {
+                Text("界面大小").font(.headline)
+                if selection=="自定义" { Text(selection).font(.caption).foregroundStyle(.secondary) }
+                Spacer()
+                Button("还原尺寸"){map.resetSizing()}.accessibilityIdentifier("size-reset")
+            }
+            HStack(spacing:4) {
+                ForEach(InterfaceSizing.presets.indices,id:\.self){index in
+                    let preset=InterfaceSizing.presets[index]
+                    let active=selection==preset.0
+                    Button {map.applySizePreset(index)} label:{
+                        Text(preset.0).font(.system(size:13,weight:active ? .semibold:.regular))
+                            .lineLimit(1).minimumScaleFactor(0.78)
+                            .frame(maxWidth:.infinity,minHeight:30)
+                            .foregroundStyle(active ? Color.white:Color.primary)
+                            .background(active ? Color.railwayAccent:Color.secondary.opacity(0.10),in:RoundedRectangle(cornerRadius:7))
+                            #if os(iOS)
+                            .frame(minHeight:44)
+                            #endif
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected:[])
+                    .accessibilityIdentifier("size-preset-\(index)")
+                }
+            }
+            HStack {
+                VStack(alignment:.leading,spacing:map.sizing.spacing(map.uiScale)*4) {
+                    Text("成都西 → 广元").atlasFont(.headline)
+                    Text("08:16  ·  站台 3").atlasFont(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength:4)
+                Label("上车",systemImage:"play.fill").atlasFont(.subheadline)
+                    .padding(.horizontal,10*map.controlScale).padding(.vertical,5*map.controlScale)
+                    .background(Color.railwayAccent.opacity(0.13),in:RoundedRectangle(cornerRadius:6))
+                    .fixedSize()
+            }.padding(10*map.sizing.spacingScale)
+                .frame(maxWidth:max(220,300*map.windowScale))
+                .background(.quaternary.opacity(0.6),in:RoundedRectangle(cornerRadius:10))
+                .frame(maxWidth:.infinity,alignment:.center)
+                .accessibilityElement(children:.combine).accessibilityLabel("尺寸预览")
+            DisclosureGroup("分别调节",isExpanded:$fine) {
+                VStack(spacing:8) {
+                    sizeRow("文字", "font", $map.sizing.fontScale, 0.75...1.6)
+                    sizeRow("按钮", "button", $map.sizing.buttonScale, 0.7...1.5)
+                    sizeRow("浮窗与侧栏", "panel", $map.sizing.panelScale, 0.75...1.5)
+                    sizeRow("内容间距", "spacing", $map.sizing.spacingScale, 0.6...1.5)
+                    Divider()
+                    sizeRow("整体缩放", "overall", $map.uiScale, 0.75...1.6)
+                    Text("每格 5%。各项相对整体缩放调节。选预设会重置这五项，保留左右栏的基准宽度。")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }.padding(.top,8)
+            }.accessibilityIdentifier("size-fine")
+        }
+        .font(.body).controlSize(.regular)
+        .accessibilityIdentifier("interface-sizing")
+    }
+    private func sizeRow(_ title:String,_ key:String,_ value:Binding<Double>,_ range:ClosedRange<Double>)->some View{
+        VStack(spacing:2) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text("\(Int((value.wrappedValue*100).rounded()))%").monospacedDigit()
+                Button("重置"){value.wrappedValue=1}.font(.caption).buttonStyle(.borderless)
+                    .accessibilityLabel("重置"+title)
+            }
+            Slider(value:Binding(get:{value.wrappedValue},set:{value.wrappedValue=($0*20).rounded()/20}),in:range,step:0.05)
+                .accessibilityLabel(title).accessibilityIdentifier("size-"+key)
+        }
+    }
+}

@@ -24,6 +24,7 @@ struct ExperienceRootView: View {
         _passport = StateObject(wrappedValue: passport ?? JourneyStore())
         self.map = map
     }
+    @Environment(\.atlasSizing) private var sizing
     private var experienceScale: Double {
         #if os(iOS)
         map?.uiScale ?? 1
@@ -35,7 +36,7 @@ struct ExperienceRootView: View {
         Group {
             #if os(macOS)
             HStack(spacing: 0) {
-                navigation.frame(width: 200)
+                navigation.frame(width: max(166,200*(map?.sizing.panelScale ?? 1)))
                 Divider()
                 content
             }
@@ -49,7 +50,7 @@ struct ExperienceRootView: View {
                             ForEach(ExperienceGroup.allCases.flatMap(\.tabs)) { tab in
                                 Button { model.tab = tab } label: {
                                     Label(tab.title, systemImage: tab.icon)
-                                        .font(.caption.weight(model.tab == tab ? .semibold : .regular))
+                                        .atlasFont(.caption.weight(model.tab == tab ? .semibold : .regular))
                                         .padding(.horizontal, 10).padding(.vertical, 6)
                                         .background(model.tab == tab ? Color.railwayAccent.opacity(0.15) : Color.secondary.opacity(0.10),
                                                     in: Capsule())
@@ -69,7 +70,7 @@ struct ExperienceRootView: View {
             }
             #endif
         }
-        .font(AtlasFont.body.resolved(experienceScale))
+        .font(AtlasFont.body.resolved((map?.sizing ?? InterfaceSizing()).font(experienceScale)))
         .environment(\.atlasUIScale, experienceScale)
         .environmentObject(model)
         .environmentObject(passport)
@@ -87,7 +88,7 @@ struct ExperienceRootView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(ExperienceGroup.allCases, id: \.self) { group in
-                        Text(group.rawValue).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Text(group.rawValue).atlasFont(.caption.weight(.semibold)).foregroundStyle(.secondary)
                             .padding(.leading, 10).padding(.top, 10).accessibilityAddTraits(.isHeader)
                         ForEach(group.tabs) { item in
                             navigationButton(item)
@@ -101,8 +102,8 @@ struct ExperienceRootView: View {
     private func navigationButton(_ item: ExperienceTab) -> some View {
         Button { model.tab = item } label: {
             Label(item.title, systemImage: item.icon)
-                .font(.system(size: 13, weight: model.tab == item ? .semibold : .regular))
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 6)
+                .atlasFont(.system(size: 13, weight: model.tab == item ? .semibold : .regular))
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8*sizing.buttonScale).padding(.vertical, 6*sizing.buttonScale)
                 .background(model.tab == item ? Color.railwayAccent.opacity(0.12) : .clear,
                             in: RoundedRectangle(cornerRadius: 10))
         }
@@ -118,7 +119,7 @@ struct ExperienceRootView: View {
                 .help(model.tab.subtitle)
                 .padding(.horizontal, AtlasMetrics.xl).padding(.top, AtlasMetrics.l).padding(.bottom, AtlasMetrics.s)
             if let error = model.error {
-                Label(error, systemImage: "exclamationmark.triangle").font(.caption)
+                Label(error, systemImage: "exclamationmark.triangle").atlasFont(.caption)
                     .foregroundStyle(.orange).padding(.horizontal, 28).padding(.bottom, 12)
             }
             if ExperienceTab.games.contains(model.tab) {
@@ -149,11 +150,11 @@ struct ExperienceSourceView: View {
         VStack(alignment: .leading, spacing: 5) {
             if let url = URL(string: source.url), ["https", "http"].contains(url.scheme) {
                 Link(destination: url) { Label(source.title, systemImage: "arrow.up.right.square") }
-                    .font(.caption)
-            } else { Text(source.title).font(.caption) }
-            if source.url.isEmpty { Text("原记录未提供网址").font(.caption2).foregroundStyle(.secondary) }
-            Text(source.retrievedOn.isEmpty ? "原记录未提供查阅日期" : "查阅于 \(source.retrievedOn)").font(.caption2).foregroundStyle(.secondary)
-            if !source.note.isEmpty { Text(source.note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                    .atlasFont(.caption)
+            } else { Text(source.title).atlasFont(.caption) }
+            if source.url.isEmpty { Text("原记录未提供网址").atlasFont(.caption2).foregroundStyle(.secondary) }
+            Text(source.retrievedOn.isEmpty ? "原记录未提供查阅日期" : "查阅于 \(source.retrievedOn)").atlasFont(.caption2).foregroundStyle(.secondary)
+            if !source.note.isEmpty { Text(source.note).atlasFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
         }
     }
 }
@@ -196,16 +197,16 @@ struct CityGuessView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
-                Label("形状挑战", systemImage: "puzzlepiece").font(.headline)
+                Label("形状挑战", systemImage: "puzzlepiece").atlasFont(.headline)
                 Spacer()
-                Text("\(model.correctAnswers) / \(model.roundsAnswered) 答对").font(.subheadline.monospacedDigit())
+                Text("\(model.correctAnswers) / \(model.roundsAnswered) 答对").atlasFont(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
             HStack {
                 Text("全国 \(model.cities.filter { !$0.cached }.count) 城 · 缓存扩展 \(model.cities.filter(\.cached).count) 城")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .atlasFont(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Toggle("加入世界缓存题库", isOn: $model.includesWorldCache).font(.caption)
+                Toggle("加入世界缓存题库", isOn: $model.includesWorldCache).atlasFont(.caption)
                 Button("读取缓存") { Task { await model.refreshCachedCities() } }
                     .disabled(model.quizLoading)
             }
@@ -213,7 +214,7 @@ struct CityGuessView: View {
                 ZStack(alignment: .bottomLeading) {
                     SilhouetteCanvas(silhouette: round.silhouette)
                     Text("NETWORK / \(String(format: "%03d", model.roundsAnswered + (model.guessed == nil ? 1 : 0)))")
-                        .font(.system(size: 10, design: .monospaced)).tracking(2)
+                        .atlasFont(.system(size: 10, design: .monospaced)).tracking(2)
                         .foregroundStyle(.white.opacity(0.65)).padding(18)
                 }
                 .frame(height: 350)
@@ -225,7 +226,7 @@ struct CityGuessView: View {
                             HStack {
                                 Text(String(UnicodeScalar(65 + index)!)).font(.system(.caption, design: .monospaced))
                                     .foregroundStyle(.secondary).frame(width: 24)
-                                Text(city).font(.headline)
+                                Text(city).atlasFont(.headline)
                                 Spacer()
                                 if model.guessed != nil, city == round.answer {
                                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
@@ -242,23 +243,23 @@ struct CityGuessView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(guessed == round.answer ? "认出来了，是\(round.answer)。" : "答案是\(round.answer)。")
-                                .font(.headline)
+                                .atlasFont(.headline)
                             Text("OSM 城市轨道概览 · \(round.sourceDate) · 数据可能存在缺线")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .atlasFont(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button("下一城", systemImage: "arrow.right") { model.nextRound() }.buttonStyle(.borderedProminent)
                     }.accessibilityIdentifier("guess-reveal")
                 } else {
                     Text("只保留线形；隐藏底图、站名、线路颜色、坐标和真实比例。")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .atlasFont(.caption).foregroundStyle(.secondary)
                 }
                 HStack {
                     Toggle("下一题随机旋转", isOn: $model.rotatesGuess).toggleStyle(.checkboxIfAvailable)
-                        .font(.caption)
+                        .atlasFont(.caption)
                     Spacer()
                     Link("© OpenStreetMap contributors", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
-                        .font(.caption2)
+                        .atlasFont(.caption2)
                 }
             } else {
                 ContentUnavailableView("正在准备城市题库", systemImage: "point.3.connected.trianglepath.dotted",

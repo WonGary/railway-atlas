@@ -41,12 +41,12 @@ const AtlasPrefs = (() => {
     showsStationEntrances:true,showsPassageSigns:true,
     categories:Object.keys(categories),networks:Object.keys(networks),forcedCategories:[],forcedNetworks:[],hiddenRoutes:[],
     metroWidthScale:1,railwayWidthScale:1,stationRadiusMultiplier:1.25,depotBrightness:.5,railwayPattern:true,viewportBuffer:.2,
-    basemapDarkness:0,prefersChineseSatelliteLabels:false,mapAppearance:"system",mode:"online",uiScale:1,panelWidth:320,inspectorWidth:380,panelSize:"medium",panelLayout:"floating",
+    basemapDarkness:0,prefersChineseSatelliteLabels:false,mapAppearance:"system",mode:"online",uiScale:1,fontScale:1,buttonScale:1,panelScale:1,spacingScale:1,panelWidth:320,inspectorWidth:380,panelSize:"medium",panelLayout:"floating",
     inspectorLayout:"docked",panelVisible:false,statusVisible:true,surfaceMode:"glass",surfaceOverrides:{},surfaceGroupOpacity:1,...surfaceDefaults,
     assistantPresentation:"sidebar",statusX:0,statusY:0,focusColor:"#D45212"
   };
   const ranges = {metroWidthScale:[.5,2],railwayWidthScale:[.5,2],stationRadiusMultiplier:[.5,3],depotBrightness:[.1,1],
-    viewportBuffer:[0,.5],basemapDarkness:[0,1],uiScale:[.75,1.6],panelWidth:[250,560],inspectorWidth:[200,560],
+    viewportBuffer:[0,.5],basemapDarkness:[0,1],uiScale:[.75,1.6],fontScale:[.75,1.6],buttonScale:[.7,1.5],panelScale:[.75,1.5],spacingScale:[.6,1.5],panelWidth:[250,560],inspectorWidth:[200,560],
     surfaceGroupOpacity:[0,1],...Object.fromEntries(surfaceGroups.map(([field]) => [field,[0,1]])),statusX:[-2000,2000],statusY:[-2000,2000]};
   const enums = {mode:["online","cached","offline"],mapAppearance:["system","light","dark"],panelSize:["small","medium","large"],panelLayout:["floating","docked"],
     inspectorLayout:["floating","docked"],assistantPresentation:["sidebar","floating","window"],surfaceMode:Object.keys(surfaceModes)};
@@ -154,10 +154,20 @@ const AtlasPrefs = (() => {
     root.toggleAttribute("data-apple-ui", /Mac|iPad|iPhone|iPod/i.test(navigator.platform));
     document.querySelectorAll("[data-ui-surface]").forEach(paintSurface);
   }
+  function applySizing() {
+    const root = document.documentElement.style;
+    const bounded=(value,lo,hi)=>Math.min(hi,Math.max(lo,value));
+    root.setProperty("--font-factor",bounded(p.fontScale,.70/p.uiScale,2/p.uiScale));
+    root.setProperty("--button-factor",bounded(p.buttonScale,.65/p.uiScale,1.7/p.uiScale));
+    root.setProperty("--panel-factor",p.panelScale);
+    root.setProperty("--space-factor",p.spacingScale);
+    root.setProperty("--left-size",Math.max(250,p.panelWidth*p.panelScale)+"px");
+    root.setProperty("--right-size",Math.max(220,p.inspectorWidth*p.panelScale)+"px");
+    root.setProperty("--ui-scale",p.uiScale); root.setProperty("--left-height",Math.min(96,({small:43,medium:70,large:96})[p.panelSize]*p.panelScale)+"%");
+  }
   function apply(redraw=true) {
-    const root = document.documentElement.style, shell = document.querySelector(".app-shell");
-    root.setProperty("--left-size",p.panelWidth+"px"); root.setProperty("--right-size",p.inspectorWidth+"px");
-    root.setProperty("--ui-scale",p.uiScale); root.setProperty("--left-height",({small:"43%",medium:"70%",large:"96%"})[p.panelSize]);
+    applySizing();
+    const shell=document.querySelector(".app-shell");
     shell.dataset.leftLayout=p.panelLayout; shell.dataset.rightLayout=p.inspectorLayout;
     applySurface();
     const status=document.querySelector(".map-status");status.hidden=!p.statusVisible;
@@ -353,7 +363,55 @@ const AtlasPrefs = (() => {
     const fine=section(render,"renderFine","线宽与站点大小",false);
     range(fine,"railwayWidthScale","铁路线宽",.05);range(fine,"metroWidthScale","地铁线宽",.05);range(fine,"stationRadiusMultiplier","站点半径",.05);
     toggle(fine,"railwayPattern","铁路轨枕纹理");range(fine,"depotBrightness","站场轨道亮度",.05);range(fine,"viewportBuffer","视野边缘预绘制比例",.05);
-    const ui=section(s,"ui","界面与面板",false);range(ui,"uiScale","界面缩放",.05,false);
+    {
+      const sizes=section(s,"sizing","界面大小",true);
+      sizes.id="interfaceSizing";
+      const fields=[
+        ["fontScale","文字"],["buttonScale","按钮"],["panelScale","浮窗与侧栏"],
+        ["spacingScale","内容间距"],["uiScale","整体缩放"]
+      ];
+      const presets=[
+        ["超小",.85,.75,.80,.65,1],["小",.95,.85,.90,.80,1],["中",1,1,1,1,1],
+        ["大",1.15,1.10,1.10,1.10,1],["超大",1.30,1.20,1.25,1.20,1]
+      ];
+      const actions=make("div"),preview=make("div"),copy=make("div"),level=make("output");
+      actions.className="size-presets";actions.setAttribute("role","group");actions.setAttribute("aria-label","尺寸预设");
+      preview.className="size-preview";
+      copy.append(make("strong","成都西 → 广元"),make("small","08:16  ·  站台 3"));
+      preview.append(copy,make("span","上车"));sizes.append(actions,preview);
+      const head=make("div"),fine=make("details");
+      head.className="size-actions";fine.className="size-fine";fine.append(make("summary","分别调节"));
+      head.append(level);sizes.append(head,fine);
+      const rows=fields.map(([k,title])=>{
+        const row=make("div"),label=make("label",title),out=make("output"),slider=make("input");
+        row.className="size-row";
+        Object.assign(slider,{type:"range",id:"pref-"+k,min:ranges[k][0],max:ranges[k][1],step:.05});
+        label.htmlFor=slider.id;out.setAttribute("for",slider.id);
+        slider.oninput=()=>{p[k]=Math.round(slider.valueAsNumber*20)/20;sync();applySizing()};
+        slider.onchange=()=>{slider.oninput();persist()};
+        row.append(label,out);
+        button(row,"重置",()=>{p[k]=1;save()});
+        row.lastChild.setAttribute("aria-label","重置"+title);
+        row.append(slider);fine.append(row);
+        return {k,slider,out};
+      });
+      const info=make("p","每格 5%。各项相对整体缩放调节。预设保留左右栏的基准宽度。");
+      info.className="panel-note";fine.append(info);
+      function sync(){
+        const selected=presets.findIndex(([, ...values])=>values.every((v,i)=>p[fields[i][0]]===v));
+        level.value=selected<0?"自定义":"预设 · "+presets[selected][0];
+        [...actions.children].forEach((el,i)=>el.setAttribute("aria-pressed",String(i===selected)));
+        rows.forEach(({k,slider,out})=>{
+          out.value=Math.round(p[k]*100)+"%";slider.value=p[k];slider.setAttribute("aria-valuetext",out.value);
+        });
+      }
+      function save(){sync();persist();applySizing()}
+      function preset(i){fields.forEach(([k],j)=>{p[k]=presets[i][j+1]});save()}
+      presets.forEach(([name],i)=>button(actions,name,()=>preset(i)));
+      button(head,"还原尺寸",()=>preset(2));sync();
+      s.prepend(sizes);
+    }
+    const ui=section(s,"ui","浮窗与侧栏",false);
     toggle(ui,"panelVisible","桌面打开地图时展开工作区",false);
     select(ui,"panelLayout","左栏布局",{floating:"浮窗",docked:"贴边分屏"});select(ui,"panelSize","左侧浮窗高度",{small:"小",medium:"中",large:"大"});
     range(ui,"panelWidth","左栏宽度",1,false);
@@ -375,7 +433,7 @@ const AtlasPrefs = (() => {
   const nativeFields={
     layers:"categories networks hiddenRoutes forcedCategories forcedNetworks automaticDetail prioritizesUrbanTransit showsNationalMetroOverview showsStations showsStationLayouts showsStationOutlines showsConcourses showsPlatforms showsPassengerPassages showsPlatformNumbers showsStationEntrances showsPassageSigns showsLabels showsMetroColors",
     rendering:"metroWidthScale railwayWidthScale stationRadiusMultiplier depotBrightness railwayPattern viewportBuffer focusColor",
-    interface:"uiScale panelWidth panelVisible panelSize panelLayout panelBackgroundOpacity inspectorWidth inspectorLayout inspectorBackgroundOpacity surfaceMode surfaceGroupOpacity lineFocusOpacity scaleOpacity zoomOpacity playbackOpacity statusVisible statusX statusY"
+    interface:"uiScale fontScale buttonScale panelScale spacingScale panelWidth panelVisible panelSize panelLayout panelBackgroundOpacity inspectorWidth inspectorLayout inspectorBackgroundOpacity surfaceMode surfaceGroupOpacity lineFocusOpacity scaleOpacity zoomOpacity playbackOpacity statusVisible statusX statusY"
   };
   function importedMapSettings(data) {
     if (!isRecord(data) || data.version!==1) throw Error("请选择版本 1 的地图设置 JSON。");

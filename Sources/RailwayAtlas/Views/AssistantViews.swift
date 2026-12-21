@@ -31,7 +31,7 @@ struct AtlasSettingsView: View {
             }
             Picker("设置分类", selection: $page) {
                 ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented)
+            }.pickerStyle(.segmented).controlSize(.regular).font(.body)
             ScrollView {
                 VStack(alignment: .leading, spacing: (page == .updates ? 11 : 18) * uiScale) {
                   switch page {
@@ -63,14 +63,11 @@ struct AtlasSettingsView: View {
                         map.automaticDetail = true
                     }
                   case .interface:
+                    InterfaceSizeControls()
+                    Divider()
                     InterfaceSurfaceSettingsView()
                     Divider()
                     Text("界面与布局").atlasFont(.headline)
-                    HStack {
-                        Text("界面缩放 \(Int(map.uiScale * 100))%")
-                        Slider(value: $map.uiScale, in: 0.75...1.6, step: 0.05)
-                        Button("100%") { map.uiScale = 1 }
-                    }
                     #if os(macOS)
                     PanelSettingsView()
                     #endif
@@ -138,7 +135,7 @@ struct AtlasSettingsView: View {
                 if !notice.isEmpty { Text(notice).atlasFont(.caption).textSelection(.enabled) }
             }
         }.atlasPadding(24)
-        .modifier(AtlasSettingsLayout(scale: map.uiScale))
+        .modifier(AtlasSettingsLayout(scale: map.uiScale,sizing:map.sizing))
         .onAppear { draft = assistant.settings; page = map.updateSettingsRequest == nil ? initialPage : .updates }
         .onChange(of:map.updateSettingsRequest){_,request in if request != nil {page = .updates}}
     }
@@ -150,7 +147,7 @@ struct AtlasSettingsView: View {
             GroupBox("请求与响应 · 所有服务") {
                 VStack(alignment:.leading,spacing:10) {
                     Toggle("流式输出",isOn:$draft.streaming)
-                    Text("逐段显示回答。中转服务不支持 SSE 时可关闭。").font(.caption).foregroundStyle(.secondary)
+                    Text("逐段显示回答。中转服务不支持 SSE 时可关闭。").atlasFont(.caption).foregroundStyle(.secondary)
                     HStack {
                         Text("等待响应（秒）")
                         Spacer()
@@ -162,7 +159,7 @@ struct AtlasSettingsView: View {
                         TextField("1800",value:$draft.totalSeconds,format:.number.grouping(.never)).frame(width:90)
                     }
                     Text("等待时间从最近一次收到数据起算。总时间包含联网搜索和工具续接。")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .atlasFont(.caption).foregroundStyle(.secondary)
                 }.padding(6)
             }
             Picker("当前服务", selection: $draft.provider) {
@@ -466,7 +463,7 @@ struct AtlasAssistantView: View {
             generationStatus
             if let message = assistant.error ?? assistant.persistenceError {
                 HStack {
-                    ScrollView { Text(message).font(.caption).foregroundStyle(.orange).textSelection(.enabled) }
+                    ScrollView { Text(message).atlasFont(.caption).foregroundStyle(.orange).textSelection(.enabled) }
                         .frame(maxHeight: 48)
                     if assistant.persistenceError != nil { Button("重试保存") { assistant.persistCurrent() } }
                 }
@@ -483,7 +480,7 @@ struct AtlasAssistantView: View {
                         .accessibilityLabel("停止").accessibilityIdentifier("gpt-stop")
                 } else {
                     Button { writing = false; assistant.send() } label: {
-                        Image(systemName: "arrow.up.circle.fill").font(.title2).frame(width: 44, height: 44)
+                        Image(systemName: "arrow.up.circle.fill").atlasFont(.title2).frame(width: 44, height: 44)
                     }.disabled(!assistant.canSend).accessibilityLabel("发送").accessibilityIdentifier("gpt-send")
                 }
             }.padding(.vertical, 4)
@@ -519,7 +516,7 @@ struct AtlasAssistantView: View {
                     .popover(isPresented:$mapOptions,arrowEdge:.bottom) {
                         VStack(alignment:.leading,spacing:12) {
                             HStack {
-                                Text("地图材料与联网").font(.headline)
+                                Text("地图材料与联网").atlasFont(.headline)
                                 Spacer()
                                 Button("完成"){mapOptions=false}
                             }
@@ -538,7 +535,7 @@ struct AtlasAssistantView: View {
                         AssistantPlacementMenu()
                     }
                 } else {
-                    Text(assistant.current.title).font(.headline).lineLimit(1)
+                    Text(assistant.current.title).atlasFont(.headline).lineLimit(1)
                     Spacer()
                 }
                 Button {readingOnly.toggle()} label:{
@@ -553,7 +550,7 @@ struct AtlasAssistantView: View {
             generationStatus
             if let error=assistant.error ?? assistant.persistenceError {
                 HStack {
-                    ScrollView {Text(error).font(.caption).foregroundStyle(.orange).textSelection(.enabled)}
+                    ScrollView {Text(error).atlasFont(.caption).foregroundStyle(.orange).textSelection(.enabled)}
                         .frame(maxHeight:48)
                     if assistant.persistenceError != nil {Button("重试保存"){assistant.persistCurrent()}}
                 }
@@ -590,7 +587,7 @@ struct AtlasAssistantView: View {
                 let seconds=max(0,Int(tick.date.timeIntervalSince(assistant.generationStarted)))
                 let phase = !assistant.receivedHeaders ? "正在等待首个响应" : assistant.partialAnswer.isEmpty ? "服务已响应，正在处理" : "正在生成"
                 Label("\(phase) · \(seconds) 秒",systemImage:"waveform")
-                    .font(.caption.monospacedDigit()).foregroundStyle(Color.railwayAccent)
+                    .atlasFont(.caption.monospacedDigit()).foregroundStyle(Color.railwayAccent)
                     .frame(maxWidth:.infinity,alignment:.leading)
                     .accessibilityIdentifier("assistant-generation-status")
             }
@@ -771,7 +768,7 @@ struct AtlasAssistantView: View {
                         Spacer()
                         Button { writing = false; focusedReply = turn } label: {
                             Label("全屏阅读", systemImage: "arrow.up.left.and.arrow.down.right")
-                                .font(.caption).frame(minHeight: 44)
+                                .atlasFont(.caption).frame(minHeight: 44)
                         }.accessibilityIdentifier("gpt-focus-reply")
                     }
                     .contentShape(Rectangle())
@@ -821,7 +818,7 @@ struct AtlasAssistantView: View {
                                 Button("重新发送"){assistant.retryLast()}.disabled(assistant.busy)
                                     .accessibilityIdentifier("assistant-retry")
                             }
-                        }.font(.caption)
+                        }.atlasFont(.caption)
                     }
                     if turn.id==assistant.partialID,!assistant.partialAnswer.isEmpty {
                         Text(verbatim:assistant.partialAnswer).textSelection(.enabled)
@@ -883,9 +880,9 @@ private struct AssistantReadingRoom: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     AssistantMarkdownView(turn.text)
-                    ForEach(turn.toolWarnings, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                    ForEach(turn.toolWarnings, id: \.self) { Text($0).atlasFont(.caption).foregroundStyle(.secondary) }
                     if !turn.citations.isEmpty {
-                        Text("来源").font(.headline)
+                        Text("来源").atlasFont(.headline)
                         ForEach(turn.citations, id: \.url) { source in Link(source.title, destination: source.url) }
                     }
                 }.padding().frame(maxWidth: .infinity, alignment: .leading)
@@ -970,11 +967,12 @@ struct AssistantCopyMenu: View {
 /// 设置窗口在 Mac 上可随窗口伸缩；不再锁定 620 × 680 的内容区。
 private struct AtlasSettingsLayout: ViewModifier {
     let scale: Double
+    let sizing:InterfaceSizing
     func body(content: Content) -> some View {
-        AtlasInterface(scale: scale) { content }
+        AtlasInterface(scale:scale,sizing:sizing) { content }
         #if os(macOS)
-            .frame(minWidth: 560 * scale, idealWidth: 680 * scale, maxWidth: .infinity,
-                   minHeight: 520 * scale, idealHeight: 720 * scale, maxHeight: .infinity, alignment: .topLeading)
+            .frame(minWidth: min(720, max(500, 560 * sizing.panels(scale))), idealWidth: min(900,max(530,680 * sizing.panels(scale))), maxWidth: .infinity,
+                   minHeight:min(560,520*scale),idealHeight:min(760,720*scale),maxHeight:.infinity, alignment:.topLeading)
         #endif
     }
 }
