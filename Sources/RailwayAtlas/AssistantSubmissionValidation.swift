@@ -12,6 +12,7 @@ enum AssistantSubmissionValidation {
         guard CommandLine.arguments.contains("--ui-smoke") else {
             throw DataError.invalid("Submission QA requires isolated --ui-smoke mode")
         }
+        if CommandLine.arguments.contains("--compact-reading") { map.applySizePreset(5) }
         let report = directory.appendingPathComponent("assistant-submission.txt")
         var notes = ["RUNNING native GPT submission / marked text regression"]
         func check(_ value: Bool, _ label: String) throws {
@@ -33,7 +34,7 @@ enum AssistantSubmissionValidation {
         preview.title = "GPT 输入法回归 · 本地回复"
         preview.appearance = NSAppearance(named: .aqua)
         let host = NSHostingView(rootView:
-            AtlasInterface(scale: 1) { AtlasAssistantView(embedded: true) }
+            AtlasInterface(scale: map.uiScale,sizing:map.sizing) { AtlasAssistantView(embedded: true) }
                 .environmentObject(map).environmentObject(assistant)
                 .environment(\.colorScheme, .light)
                 .tint(.railwayAccent).background(Color.white))

@@ -168,12 +168,17 @@ final class Connectivity: ObservableObject {
 /// independently, without changing display density, map zoom or exported images.
 struct InterfaceSizing: Equatable, Sendable {
     var fontScale=1.0, buttonScale=1.0, panelScale=1.0, spacingScale=1.0
+    var assistantFontScale = 1.0, satelliteLabelScale = 1.0
+    static let compact = Self(fontScale:1.20, buttonScale:0.80, panelScale:0.95, spacingScale:0.75,
+                              assistantFontScale:1.30, satelliteLabelScale:1.25)
+    func assistant(_ base:Double) -> Double { min(2.4, max(0.70,base * assistantFontScale)) }
     static let presets:[(String,Self)] = [
-        ("超小",.init(fontScale:0.85,buttonScale:0.75,panelScale:0.80,spacingScale:0.65)),
-        ("小",.init(fontScale:0.95,buttonScale:0.85,panelScale:0.90,spacingScale:0.80)),
+        ("超小",.init(fontScale:0.85,buttonScale:0.75,panelScale:0.80,spacingScale:0.65,assistantFontScale:0.85)),
+        ("小",.init(fontScale:0.95,buttonScale:0.85,panelScale:0.90,spacingScale:0.80,assistantFontScale:0.95)),
         ("中",.init()),
-        ("大",.init(fontScale:1.15,buttonScale:1.10,panelScale:1.10,spacingScale:1.10)),
-        ("超大",.init(fontScale:1.30,buttonScale:1.20,panelScale:1.25,spacingScale:1.20))
+        ("大",.init(fontScale:1.15,buttonScale:1.10,panelScale:1.10,spacingScale:1.10,assistantFontScale:1.15)),
+        ("超大",.init(fontScale:1.30,buttonScale:1.20,panelScale:1.25,spacingScale:1.20,assistantFontScale:1.30)),
+        ("大字紧凑",.compact)
     ]
     func font(_ base: Double) -> Double { min(2, max(0.70,base * fontScale)) }
     func controls(_ base: Double) -> Double { min(1.7,max(0.65,base * buttonScale)) }

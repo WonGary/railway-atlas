@@ -65,6 +65,37 @@ async function exercise({browser,url}) {
   await labels(false);
   await page.evaluate(()=>{window.originalImagery=state.baseLayers["esri-satellite"]._container;});
   await control.check(); await labels(true);
+  const initial = await page.evaluate(()=>{
+    const gl=state.satelliteLabels._labelsMap;
+    window.initialLabelsMap=gl;
+    return {center:gl.getCenter().toArray(),zoom:gl.getZoom(),layers:gl.getStyle().layers};
+  });
+  for(const scale of [1,1.25,1.8,.75,1]){
+    await page.locator("#pref-satelliteLabelScale").evaluate((slider,value)=>{
+      slider.value=value;slider.dispatchEvent(new Event("input"));slider.dispatchEvent(new Event("change"));
+    },scale);
+    await page.waitForFunction(factor=>{
+      const gl=state.satelliteLabels._labelsMap;
+      return gl.isStyleLoaded() && gl.getStyle().layers.some(l=>l.id.startsWith("atlas-country-") && l.layout["text-size"]===16*factor);
+    },scale);
+    await labels(true);
+    const result=await page.evaluate(()=>{
+      const gl=state.satelliteLabels._labelsMap;
+      return {center:gl.getCenter().toArray(),zoom:gl.getZoom(),layers:gl.getStyle().layers,
+        unchanged:gl===initialLabelsMap && originalImagery===state.baseLayers["esri-satellite"]._container};
+    });
+    assert.ok(result.unchanged);assert.deepEqual(result.center,initial.center);assert.equal(result.zoom,initial.zoom);
+    const expected=structuredClone(initial.layers);
+    for(const layer of expected.filter(l=>l.type==="symbol")){
+      const size=layer.layout["text-size"];
+      layer.layout["text-size"]=Array.isArray(size)?size.map((v,i)=>i>=4 && i%2===0?v*scale:v):size*scale;
+    }
+    assert.deepEqual(result.layers,expected);
+    if(process.env.ATLAS_SCREEN_DIR && [1,1.25,1.8].includes(scale)) {
+      await (await page.evaluateHandle(()=>state.satelliteLabels._labelsMap.getCanvas())).asElement().screenshot({path:path.join(process.env.ATLAS_SCREEN_DIR,"sat-"+scale+".png")});
+    }
+    console.log("satellite",scale,"stable camera, imagery and boundaries, text layers",expected.filter(l=>l.type==="symbol").length);
+  }
   assert.ok(await page.evaluate(()=>originalImagery===state.baseLayers["esri-satellite"]._container));
   await control.uncheck(); await labels(false);
   await base.selectOption("hybrid"); await control.check(); await labels(true);

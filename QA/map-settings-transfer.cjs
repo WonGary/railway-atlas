@@ -92,12 +92,12 @@ async function run(browser,width){
       if(!same(await to.take(),before))await to.load(before);
     }
     const native={version:1,map:{mode:"apple",basemapStyle:"hybrid",satelliteBasemapSource:"esri"},
-      interface:{surfaceMode:"textOnly",uiScale:1.1,fontScale:1.3,buttonScale:0.75,panelScale:1.2,spacingScale:0.8},rendering:{focusColor:"#8057AB"},layers:{showsLabels:false},
+      interface:{surfaceMode:"textOnly",uiScale:1.1,fontScale:1.3,assistantFontScale:1.55,satelliteLabelScale:1.35,buttonScale:0.75,panelScale:1.2,spacingScale:0.8},rendering:{focusColor:"#8057AB"},layers:{showsLabels:false},
       assistant:{apiKey:marker+"-native",endpoint:"https://example.invalid/"+marker},privateText:marker};
     await to.load(native);const translated=await to.take();
     ck("native text-only, Esri hybrid, scale and labels",[translated.mapPreferences.surfaceMode,translated.baseLayer,translated.mapPreferences.uiScale,translated.mapPreferences.showsLabels],
       ["text","esri-hybrid",1.1,false]);
-    ck("independent sizes survive native import and web export",["fontScale","buttonScale","panelScale","spacingScale"].map(k=>translated.mapPreferences[k]),[1.3,.75,1.2,.8]);
+    ck("independent sizes survive native import and web export",["fontScale","buttonScale","panelScale","spacingScale","assistantFontScale","satelliteLabelScale"].map(k=>translated.mapPreferences[k]),[1.3,.75,1.2,.8,1.55,1.35]);
     ck("native unrelated fields never enter export",JSON.stringify(translated).includes(marker),false);
     const previousBase=(await to.stateOf()).base;
     const note=await to.load({version:1,map:{mode:"apple",basemapStyle:"satellite",satelliteBasemapSource:"custom",customSatelliteTileTemplate:"https://example.invalid/{z}/{x}/{y}?token="+marker},rendering:{focusColor:"#BE4771"}});

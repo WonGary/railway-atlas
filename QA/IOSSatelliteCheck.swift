@@ -88,6 +88,32 @@ import RailwayCore
                        && stack.base === unchanged && order() == [ObjectIdentifier(unchanged), ObjectIdentifier(current), ObjectIdentifier(track)],
                        "language change replaces only the label overlay")
         }
+        for factor in [1.25,1.8,0.75,1] {
+            let old = stack.names
+            stack.update(map, source:.esri, style:.hybrid, template:BasemapSource.esriImagery,
+                         customDatum:.mainlandGCJ, dark:true, preferredLabels:.versaTiles, labelScale:factor)
+            try expect(stack.base === unchanged && stack.names !== old && stack.names?.labelScale == factor
+                       && map.annotations.contains(where: { $0 === station }), "scaling only changes label tiles")
+        }
+        let target = RailTile(z: 1, x: 1, y: 0)
+        let bytes = Data(#"{"labels":[{"name":"成都","kind":"place","lo":0,"hi":18,"x":90,"y":66.51326044}],"lines":[],"protected":[],"admin":[]}"#.utf8)
+        let geography = try SatelliteGeography(bytes)
+        var previous = 0
+        for factor in [0.75,1.0,1.25,1.8] {
+         let png = try SatelliteNameTile.png(target:target,datum:.wgs84,parents:[],scale:2,geography:geography,labelScale:factor)
+         let bitmap=NSBitmapImageRep(data:png)!
+         try expect(bitmap.pixelsWide==512 && bitmap.pixelsHigh==512,"label size leaves tile dimensions intact")
+         var left=512,right=0
+         for y in 0..<512 {
+            for x in 0..<512 where bitmap.colorAt(x:x,y:y)!.alphaComponent>0.2 {
+                left=min(left,x);right=max(right,x)
+            }
+         }
+         let width=right-left+1
+         try expect(width>previous && abs(left+right-512)<8,"larger label with stable anchor")
+         previous=width
+         print("label",factor,"width",width,"px, center",(left+right)/2,"px")
+        }
         set(.esri, .satellite)
         try expect(stack.base === unchanged && stack.names == nil, "pure imagery removes chosen provider")
         if CommandLine.arguments.count == 4 {

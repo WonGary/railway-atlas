@@ -83,7 +83,7 @@ public enum SatelliteNameTile {
     }
 
     public static func png(target: RailTile, datum: MapAlignment, parents: [(RailTile, StreetBasemapTile)],
-                           scale: CGFloat, prefersChinese: Bool = true, geography: SatelliteGeography? = nil) throws -> Data {
+                           scale: CGFloat, prefersChinese: Bool = true, geography: SatelliteGeography? = nil, labelScale:CGFloat = 1) throws -> Data {
         let scale = max(1, min(3, scale.rounded())), n = Int(256 * scale)
         let space = CGColorSpaceCreateDeviceRGB()
         guard let ctx = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n*4,
@@ -99,12 +99,13 @@ public enum SatelliteNameTile {
             ($0.priority, $0.text, $0.at.x, $0.at.y) < ($1.priority, $1.text, $1.at.x, $1.at.y)
         }
         for s in symbols where occupied.count < 32 && !names.contains(s.text) {
-            let font = CTFontCreateWithName("PingFangSC-Medium" as CFString, s.size, nil)
+            let size = s.size * min(1.8,max(0.75,labelScale))
+            let font = CTFontCreateWithName("PingFangSC-Medium" as CFString, size, nil)
             let line = CTLineCreateWithAttributedString(NSAttributedString(string: s.text, attributes: [
                 .init(kCTFontAttributeName as String):font, .init(kCTForegroundColorFromContextAttributeName as String):true]))
             let w = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
             let transform = CGAffineTransform(translationX: s.at.x, y: s.at.y).rotated(by: s.angle)
-            let rect = CGRect(x: -w/2-2, y: -s.size/2-2, width: w+4, height: s.size+4).applying(transform)
+            let rect = CGRect(x: -w/2-2, y: -size/2-2, width: w+4, height: size+4).applying(transform)
             guard s.priority < 0 || CGRect(x: 0, y: 0, width: 256, height: 256).contains(rect), !occupied.contains(where: { $0.intersects(rect) }) else { continue }
             names.insert(s.text); occupied.append(rect)
             ctx.saveGState(); ctx.concatenate(transform); ctx.scaleBy(x: 1, y: -1)

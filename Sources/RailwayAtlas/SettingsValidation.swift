@@ -129,6 +129,26 @@ enum SettingsValidation {
                 guard try await OnlineUIValidation.capture("\(site)-\(choice.rawValue)", directory: directory, window: window) == .compositor else {
                     throw DataError.invalid("地图窗口截图失败")
                 }
+                let original = map.visibleMapRect
+                for factor in [1.25,1.8] {
+                    store.sizing.satelliteLabelScale = factor
+                    applyBasemap(store, renderer, map, .hybrid)
+                    for _ in 0..<100 {
+                        if labels.hasFrame(for:map) { break }
+                        try await Task.sleep(for:.milliseconds(150))
+                    }
+                    guard labels.hasFrame(for:map), let resized = labels.frame, resized !== frame,
+                          labels.namesCount > 0, renderer.basemapOverlay === base,
+                          MKMapRectEqualToRect(original,map.visibleMapRect),
+                          map.annotations.contains(where:{$0 === stop}) else {
+                        throw DataError.invalid("调整地名后卫星影像、车站或视野不一致")
+                    }
+                    try await Task.sleep(for:.milliseconds(500))
+                    let suffix = Int((factor * 100).rounded())
+                    _ = try await OnlineUIValidation.capture("\(site)-\(choice.rawValue)-\(suffix)",directory:directory,window:window)
+                    notes.append("\(site) \(choice.rawValue) · \(suffix)% · \(labels.namesCount) 个可见要素，视野、影像和车站保持不变")
+                }
+                store.sizing.satelliteLabelScale = 1
             }
             applyBasemap(store, renderer, map, .satellite)
             guard renderer.basemapOverlay === base, renderer.satelliteLabels.frame == nil, let stopView = map.view(for: stop) else {

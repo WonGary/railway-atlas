@@ -149,8 +149,22 @@ struct InterfaceSizeControls:View {
                 Spacer()
                 Button("还原尺寸"){map.resetSizing()}.accessibilityIdentifier("size-reset")
             }
+            Button { map.applySizePreset(InterfaceSizing.presets.count-1) } label: {
+                HStack {
+                    Label("大字紧凑",systemImage:"textformat.size").font(.body.weight(.semibold))
+                    Spacer()
+                    if selection == "大字紧凑" { Image(systemName:"checkmark.circle.fill") }
+                }.padding(.horizontal,12).frame(minHeight:36)
+                    .background(Color.railwayAccent.opacity(0.13),in:RoundedRectangle(cornerRadius:8))
+                    #if os(iOS)
+                    .frame(minHeight:44)
+                    #endif
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).foregroundStyle(Color.railwayAccent)
+                .accessibilityAddTraits(selection == "大字紧凑" ? .isSelected:[])
+                .accessibilityIdentifier("size-compact")
             HStack(spacing:4) {
-                ForEach(InterfaceSizing.presets.indices,id:\.self){index in
+                ForEach(InterfaceSizing.presets.indices.dropLast(),id:\.self){index in
                     let preset=InterfaceSizing.presets[index]
                     let active=selection==preset.0
                     Button {map.applySizePreset(index)} label:{
@@ -182,15 +196,24 @@ struct InterfaceSizeControls:View {
                 .background(.quaternary.opacity(0.6),in:RoundedRectangle(cornerRadius:10))
                 .frame(maxWidth:.infinity,alignment:.center)
                 .accessibilityElement(children:.combine).accessibilityLabel("尺寸预览")
+            HStack(spacing:10) {
+                Text("成都").font(.system(size:14*map.sizing.satelliteLabelScale,weight:.semibold))
+                    .foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,5)
+                    .background(Color(red:0.15,green:0.26,blue:0.28),in:RoundedRectangle(cornerRadius:6))
+                Text("GPT  ·  下一站是广元。").font(.system(size:14*map.sizing.assistant(map.uiScale)))
+                    .fixedSize(horizontal:false,vertical:true)
+            }.frame(maxWidth:.infinity).accessibilityLabel("卫星地名和对话字号预览")
             DisclosureGroup("分别调节",isExpanded:$fine) {
                 VStack(spacing:8) {
-                    sizeRow("文字", "font", $map.sizing.fontScale, 0.75...1.6)
+                    sizeRow("界面文字", "font", $map.sizing.fontScale, 0.75...1.6)
+                    sizeRow("卫星地名", "satellite", $map.sizing.satelliteLabelScale, 0.75...1.8)
+                    sizeRow("GPT 对话", "assistant", $map.sizing.assistantFontScale, 0.75...2)
                     sizeRow("按钮", "button", $map.sizing.buttonScale, 0.7...1.5)
                     sizeRow("浮窗与侧栏", "panel", $map.sizing.panelScale, 0.75...1.5)
                     sizeRow("内容间距", "spacing", $map.sizing.spacingScale, 0.6...1.5)
                     Divider()
                     sizeRow("整体缩放", "overall", $map.uiScale, 0.75...1.6)
-                    Text("每格 5%。各项相对整体缩放调节。选预设会重置这五项，保留左右栏的基准宽度。")
+                    Text("每格 5%。卫星地名独立于界面缩放。GPT 对话适用于所有模型。切换预设会重设各项比例，保留左右栏基准宽度。")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 }.padding(.top,8)
             }.accessibilityIdentifier("size-fine")

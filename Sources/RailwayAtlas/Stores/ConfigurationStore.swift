@@ -106,6 +106,8 @@ final class ConfigurationStore: ObservableObject {
         value.layers.enrichWikiColours = map.enrichWikiColours
         value.interface.uiScale = map.uiScale
         value.interface.fontScale = map.sizing.fontScale
+        value.interface.assistantFontScale = map.sizing.assistantFontScale
+        value.interface.satelliteLabelScale = map.sizing.satelliteLabelScale
         value.interface.buttonScale = map.sizing.buttonScale
         value.interface.panelScale = map.sizing.panelScale
         value.interface.spacingScale = map.sizing.spacingScale
@@ -196,7 +198,8 @@ final class ConfigurationStore: ObservableObject {
         map.showsMetroColors = value.layers.showsMetroColors
         if map.enrichWikiColours != value.layers.enrichWikiColours { map.enrichWikiColours = value.layers.enrichWikiColours }
         map.uiScale = value.interface.uiScale
-        map.sizing = InterfaceSizing(fontScale:value.interface.fontScale, buttonScale:value.interface.buttonScale, panelScale:value.interface.panelScale, spacingScale:value.interface.spacingScale)
+        map.sizing = InterfaceSizing(fontScale:value.interface.fontScale, buttonScale:value.interface.buttonScale, panelScale:value.interface.panelScale, spacingScale:value.interface.spacingScale,
+                                   assistantFontScale:value.interface.assistantFontScale, satelliteLabelScale:value.interface.satelliteLabelScale)
         map.panelWidth = value.interface.panelWidth
         map.panelVisible = value.interface.panelVisible
         map.panelSize = value.interface.panelSize

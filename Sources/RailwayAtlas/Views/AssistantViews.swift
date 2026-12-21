@@ -401,6 +401,7 @@ struct AtlasAssistantView: View {
     #endif
     #if os(iOS)
     @State private var optionsPresented = false
+    @ScaledMetric(relativeTo:.body) private var mobileReadingSize: CGFloat = 16
     @State private var focusedReply: AssistantTurn?
     @FocusState private var writing: Bool
     #endif
@@ -422,7 +423,7 @@ struct AtlasAssistantView: View {
         .sheet(isPresented: $settingsPresented) { AtlasSettingsView(initialPage: .gpt) }
         #if os(iOS)
         .fullScreenCover(item: $focusedReply) { turn in
-            AssistantReadingRoom(turn: turn)
+            AssistantReadingRoom(turn: turn).environment(\.atlasUIScale,readingScale)
         }
         #endif
         #if os(macOS)
@@ -471,7 +472,7 @@ struct AtlasAssistantView: View {
             Divider()
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("输入问题", text: $assistant.question, axis: .vertical)
-                    .lineLimit(1...4).focused($writing)
+                    .font(.system(size:mobileReadingSize*readingScale)).lineLimit(1...4).focused($writing)
                     .textFieldStyle(.plain).padding(9)
                     .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
                     .accessibilityIdentifier("gpt-question")
@@ -558,7 +559,7 @@ struct AtlasAssistantView: View {
             if !readingOnly {
                 HStack(alignment:.bottom,spacing:8) {
                     TextField("输入问题",text:$assistant.question,axis:.vertical)
-                        .atlasFont(.body).lineLimit(1...5).textFieldStyle(.plain)
+                        .font(.system(size:14*readingScale)).lineLimit(1...5).textFieldStyle(.plain)
                         .padding(10).frame(maxWidth:.infinity,minHeight:38,alignment:.leading)
                         .atlasPanelDecoration(.quaternary.opacity(0.25),in:RoundedRectangle(cornerRadius:11),
                                               border:.secondary.opacity(0.24))
@@ -753,14 +754,22 @@ struct AtlasAssistantView: View {
         }
     }
 
+    private var readingScale:Double { map.sizing.assistant(map.uiScale) }
+    private var streamFont:Font {
+        #if os(iOS)
+        .system(size:mobileReadingSize*readingScale)
+        #else
+        .system(size:14*readingScale)
+        #endif
+    }
     private var messageList: some View {
-    LazyVStack(alignment: .leading, spacing: 18 * uiScale) {
+    LazyVStack(alignment: .leading, spacing: 18 * map.sizing.spacing(uiScale)) {
         if assistant.turns.isEmpty {
             Text("例如：这条线路连接哪些地区？所选区段的速度与运营方是什么？")
                 .foregroundStyle(.secondary).atlasPadding(.vertical, 20)
         }
         ForEach(assistant.turns) { turn in
-            VStack(alignment: .leading, spacing: 6 * uiScale) {
+            VStack(alignment: .leading, spacing: 6 * map.sizing.spacing(uiScale)) {
                 #if os(iOS)
                 if turn.role == "assistant" {
                     HStack {
@@ -785,7 +794,7 @@ struct AtlasAssistantView: View {
                         .help("快照 \(reference.id.uuidString)\n\(reference.featureIDs.joined(separator: "\n"))")
                 }
                 if turn.role == "assistant" {
-                    AssistantMarkdownView(turn.text)
+                    AssistantMarkdownView(turn.text).environment(\.atlasUIScale,readingScale)
                     if turn.searchRequested || turn.searched {
                         Label(turn.searched ? "本次已联网搜索" : "本次未执行联网搜索",
                               systemImage: turn.searched ? "globe" : "text.bubble")
@@ -810,7 +819,7 @@ struct AtlasAssistantView: View {
                     }
                     AssistantCopyMenu(turn: turn)
                 } else {
-                    AssistantMarkdownView(turn.text, plain: true)
+                    AssistantMarkdownView(turn.text, plain: true).environment(\.atlasUIScale,readingScale)
                     if turn.state == .failed || turn.state == .cancelled {
                         HStack {
                             Text(turn.state == .failed ? "未完成 · 已保留问题" : "已停止")
@@ -821,7 +830,7 @@ struct AtlasAssistantView: View {
                         }.atlasFont(.caption)
                     }
                     if turn.id==assistant.partialID,!assistant.partialAnswer.isEmpty {
-                        Text(verbatim:assistant.partialAnswer).textSelection(.enabled)
+                        Text(verbatim:assistant.partialAnswer).font(streamFont).textSelection(.enabled)
                             .frame(maxWidth:.infinity,alignment:.leading)
                             .accessibilityIdentifier("assistant-stream")
                     }

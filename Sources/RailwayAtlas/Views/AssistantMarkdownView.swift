@@ -14,6 +14,12 @@ private typealias AssistantNativeColor = UIColor
 /// A reply is one text document so selection can cross paragraphs and code.
 struct AssistantMarkdownView: View {
     @Environment(\.atlasUIScale) private var scale
+    #if os(iOS)
+    @ScaledMetric(relativeTo:.body) private var mobileReadingSize:CGFloat = 16
+    private var nativeScale:Double { scale * mobileReadingSize / 14 }
+    #else
+    private var nativeScale:Double { scale }
+    #endif
     let text: String
     let plain: Bool
     init(_ text: String, plain: Bool = false) { self.text = text; self.plain = plain }
@@ -30,7 +36,7 @@ struct AssistantMarkdownView: View {
         #endif
     }
     private var selectable: some View {
-        AssistantSelectableText(value: AssistantRichText.render(text, scale: scale, plain: plain))
+        AssistantSelectableText(value: AssistantRichText.render(text, scale: nativeScale, plain: plain))
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

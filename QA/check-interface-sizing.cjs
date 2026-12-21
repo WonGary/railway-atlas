@@ -26,6 +26,15 @@ withBrowser(async({browser,url})=>{
   const start=await metrics();assert.equal(start.prefs,.9);assert.equal(start.base,333);
   const presets=p.locator('.size-presets button');
   assert.deepEqual(await presets.allTextContents(),["超小","小","中","大","超大"]);
+  const compact=p.locator(".size-compact");
+  await compact.click();
+  const custom=await metrics();
+  assert.equal(custom.chosen,"预设 · 大字紧凑");
+  assert.equal(custom.overflow,0);
+  assert.deepEqual(await p.evaluate(()=>{
+    const m=AtlasPrefs.value;
+    return [m.fontScale,m.buttonScale,m.spacingScale,m.panelScale,m.satelliteLabelScale,m.assistantFontScale];
+  }),[1.2,.8,.75,.95,1.25,1.3]);
   let prior=0;
   for(const i of [0,1,2,3,4]){
     await presets.nth(i).click();
@@ -61,6 +70,41 @@ withBrowser(async({browser,url})=>{
     await p.locator(".size-actions button").click();
     assert.deepEqual(await metrics(),original);
   }
+  await compact.click();
+  if(process.env.ATLAS_SCREEN_DIR && w===1440)await p.locator('#interfaceSizing').screenshot({path:path.join(process.env.ATLAS_SCREEN_DIR,'compact.png')});
+  await p.evaluate(()=>{
+    document.querySelector("#assistantPanel").hidden=false;
+    document.querySelector("#assistantConfig").open=false;
+    const log=document.querySelector("#conversation");
+    log.replaceChildren();
+    addMessage("user","从成都西去广元，下一站是哪一站？");
+    addMessage("assistant","下一站是广元。\n\n**乘车提示**  请提前准备。\n\n|车次|出发|\n|---|---|\n|V546|08:16|");
+    const live=document.createElement("div");
+    live.className="assistant-stream";live.textContent="下一站是广元。";log.append(live);
+  });
+  const pop=await ctx.newPage();pop.setDefaultTimeout(8000);
+  await pop.goto(url+"?assistant=1",{waitUntil:"domcontentloaded"});
+  const point=(page,selector)=>page.locator(selector).first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
+  const snapshot=async()=>Promise.all([".message.user .message-body",".message.assistant .message-body",".assistant-stream","#questionInput"].map(s=>point(p,s)));
+  for(const scale of [1.3,1,2,.75,1.3]) {
+    await set("assistantFontScale",scale);
+    await pop.waitForFunction(n=>Math.abs(parseFloat(getComputedStyle(document.querySelector("#questionInput")).fontSize)-n)<.01,13*scale);
+    const fonts=await snapshot();
+    assert.ok(fonts.every(v=>Math.abs(v-13*scale)<.01),JSON.stringify(fonts));
+    assert.equal((await metrics()).font,custom.font);
+    assert.equal(await p.evaluate(()=>AtlasPrefs.value.satelliteLabelScale),1.25);
+    if(w===1440 && process.env.ATLAS_SCREEN_DIR && [1,1.3].includes(scale))
+      await p.locator('#conversation').screenshot({path:path.join(process.env.ATLAS_SCREEN_DIR,'conversation-'+scale+'.png')});
+  }
+  await pop.close();
+  await p.evaluate(()=>document.querySelector(".message.assistant button").click());
+  assert.ok(Math.abs(await point(p,"#replyReaderBody")-20.8)<.01);
+  await p.evaluate(()=>document.querySelector("#replyReader").close());
+  await set("satelliteLabelScale",1.8);
+  assert.ok((await snapshot()).every(v=>Math.abs(v-16.9)<.01));
+  await p.reload({waitUntil:"domcontentloaded"});await show();
+  assert.deepEqual(await p.evaluate(()=>[AtlasPrefs.value.satelliteLabelScale,AtlasPrefs.value.assistantFontScale]),[1.8,1.3]);
+  console.log("PASS",w,"compact, independent labels, questions, live and rich replies, reader, second window, reload");
   assert.deepEqual(errors,[]);await ctx.close();
  }
  console.log('PASS presets, independent settings, legacy config, restart, restore and viewport containment');

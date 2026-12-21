@@ -47,6 +47,8 @@
   "interface": {
     "uiScale": 1,
     "fontScale": 1,
+    "assistantFontScale": 1,
+    "satelliteLabelScale": 1,
     "buttonScale": 1,
     "panelScale": 1,
     "spacingScale": 1,

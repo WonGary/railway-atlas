@@ -2249,7 +2249,10 @@ function updateBasemapAppearance() {
   const imagery = mode === "online" && ["esri-satellite", "esri-hybrid", "satellite", "hybrid"].includes(baseID);
   const hybrid = imagery && baseID.endsWith("hybrid");
   $("satelliteLabelControls").hidden = !hybrid;
-  if (hybrid) state.satelliteLabels.setPrefersChinese(prefersChineseSatelliteLabels);
+  if (hybrid) {
+    state.satelliteLabels.setLabelScale(AtlasPrefs.value.satelliteLabelScale);
+    state.satelliteLabels.setPrefersChinese(prefersChineseSatelliteLabels);
+  }
   document.documentElement.dataset.mapTheme = dark ? "dark" : "light";
   // 底图说明收进“?”；标题行显示当前底图与外观；已是深色简洁底图时不再显示一键切换。
   const help = $("basemapHelp");

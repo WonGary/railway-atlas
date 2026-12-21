@@ -38,7 +38,15 @@ for (const [i, [id, url, sourceKey, include]] of inputs.entries()) {
     [sourceKey]: {type, tiles, minzoom, maxzoom, url: tileJSON, attribution}}, layers};
 }
 // Keep the bundled Web and WKWebView renderers on the same label rules.
-function satelliteLabelStyle(source, prefersChinese) {
+function satelliteLabelStyle(source, prefersChinese, labelScale = 1) {
+  const scale = Math.max(.75, Math.min(1.8, labelScale));
+  // Preserve top-level zoom interpolation and all stop positions.
+  function scaledSize(value = 16) {
+    if (typeof value === "number") return value * scale;
+    if (value[0] === "interpolate")
+      return value.map((v,i)=>i>=4 && i%2===0 ? scaledSize(v) : v);
+    return scale === 1 ? value : ["*",value,scale];
+  }
   const style = satelliteStyles[source], data = globalThis.atlasSatelliteContext;
   if (!data) throw Error("卫星地名资料缺失");
   const within = rings => ["within", {type:"MultiPolygon",coordinates:rings.map(ring=>[ring])}];
@@ -59,7 +67,8 @@ function satelliteLabelStyle(source, prefersChinese) {
       /village|hamlet/.test(layer.id) ? 10 : /town/.test(layer.id) ? 8 :
       /city$/.test(layer.id) ? 5 : /capital/.test(layer.id) ? 3 : 0);
     ordinary.push({...layer,minzoom,filter:["all",...tests],
-      layout:place && prefersChinese ? {...layer.layout,"text-field":field} : layer.layout});
+      layout:{...layer.layout,"text-size":scaledSize(layer.layout["text-size"]),
+        ...(place && prefersChinese ? {"text-field":field} : {})}});
   }
   // Only build the GeoJSON once. A language change keeps both line sources.
   if (!data.geo) {
@@ -90,7 +99,7 @@ function satelliteLabelStyle(source, prefersChinese) {
       maxzoom:data.labels.find(p=>p.kind===kind&&p.lo===lo).hi,
       filter:["all",["==",["get","kind"],kind],["==",["get","lo"],lo]],
       layout:{"text-field":["get","name"],"text-font":source==="versaTiles"?["noto_sans_regular"]:["Noto Sans Regular"],
-        "text-size":sizes[kind],"text-padding":kind==="place"?5:9,"text-max-width":7,
+        "text-size":scaledSize(sizes[kind]),"text-padding":kind==="place"?5:9,"text-max-width":7,
         "text-letter-spacing":kind==="country"?.14:.04},
       paint:{"text-color":kind==="place"?"#ffffff":"#fff0c5","text-halo-color":"#182431","text-halo-width":1.6}
     }));

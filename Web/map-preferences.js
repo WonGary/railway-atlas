@@ -41,12 +41,12 @@ const AtlasPrefs = (() => {
     showsStationEntrances:true,showsPassageSigns:true,
     categories:Object.keys(categories),networks:Object.keys(networks),forcedCategories:[],forcedNetworks:[],hiddenRoutes:[],
     metroWidthScale:1,railwayWidthScale:1,stationRadiusMultiplier:1.25,depotBrightness:.5,railwayPattern:true,viewportBuffer:.2,
-    basemapDarkness:0,prefersChineseSatelliteLabels:false,mapAppearance:"system",mode:"online",uiScale:1,fontScale:1,buttonScale:1,panelScale:1,spacingScale:1,panelWidth:320,inspectorWidth:380,panelSize:"medium",panelLayout:"floating",
+    basemapDarkness:0,prefersChineseSatelliteLabels:false,mapAppearance:"system",mode:"online",uiScale:1,fontScale:1,assistantFontScale:1,satelliteLabelScale:1,buttonScale:1,panelScale:1,spacingScale:1,panelWidth:320,inspectorWidth:380,panelSize:"medium",panelLayout:"floating",
     inspectorLayout:"docked",panelVisible:false,statusVisible:true,surfaceMode:"glass",surfaceOverrides:{},surfaceGroupOpacity:1,...surfaceDefaults,
     assistantPresentation:"sidebar",statusX:0,statusY:0,focusColor:"#D45212"
   };
   const ranges = {metroWidthScale:[.5,2],railwayWidthScale:[.5,2],stationRadiusMultiplier:[.5,3],depotBrightness:[.1,1],
-    viewportBuffer:[0,.5],basemapDarkness:[0,1],uiScale:[.75,1.6],fontScale:[.75,1.6],buttonScale:[.7,1.5],panelScale:[.75,1.5],spacingScale:[.6,1.5],panelWidth:[250,560],inspectorWidth:[200,560],
+    viewportBuffer:[0,.5],basemapDarkness:[0,1],uiScale:[.75,1.6],fontScale:[.75,1.6],assistantFontScale:[.75,2],satelliteLabelScale:[.75,1.8],buttonScale:[.7,1.5],panelScale:[.75,1.5],spacingScale:[.6,1.5],panelWidth:[250,560],inspectorWidth:[200,560],
     surfaceGroupOpacity:[0,1],...Object.fromEntries(surfaceGroups.map(([field]) => [field,[0,1]])),statusX:[-2000,2000],statusY:[-2000,2000]};
   const enums = {mode:["online","cached","offline"],mapAppearance:["system","light","dark"],panelSize:["small","medium","large"],panelLayout:["floating","docked"],
     inspectorLayout:["floating","docked"],assistantPresentation:["sidebar","floating","window"],surfaceMode:Object.keys(surfaceModes)};
@@ -88,6 +88,15 @@ const AtlasPrefs = (() => {
     const saved = readStored(key,null);
     try { p = validated(saved || {}); } catch { p = {...defaults}; }
     if (!saved && !readStored(STORAGE.layers,null)) p.mapAppearance = "dark";
+    if (state.assistantWindow) {
+      applySizing();
+      // A separate question window has no map and never calls setup().
+      window.addEventListener("storage",event=>{
+        if (event.key!==key && event.key!==null) return;
+        try { p=validated(readStored(key,null)||{}); } catch { return; }
+        applySizing();
+      });
+    }
     applySurface();
     MapWindows.setup();
   }
@@ -158,12 +167,17 @@ const AtlasPrefs = (() => {
     const root = document.documentElement.style;
     const bounded=(value,lo,hi)=>Math.min(hi,Math.max(lo,value));
     root.setProperty("--font-factor",bounded(p.fontScale,.70/p.uiScale,2/p.uiScale));
+    root.setProperty("--assistant-factor",bounded(p.assistantFontScale,.70/p.uiScale,2.4/p.uiScale));
+    root.setProperty("--satellite-factor",p.satelliteLabelScale);
+    state.satelliteLabels?.setLabelScale(p.satelliteLabelScale);
     root.setProperty("--button-factor",bounded(p.buttonScale,.65/p.uiScale,1.7/p.uiScale));
     root.setProperty("--panel-factor",p.panelScale);
     root.setProperty("--space-factor",p.spacingScale);
     root.setProperty("--left-size",Math.max(250,p.panelWidth*p.panelScale)+"px");
     root.setProperty("--right-size",Math.max(220,p.inspectorWidth*p.panelScale)+"px");
-    root.setProperty("--ui-scale",p.uiScale); root.setProperty("--left-height",Math.min(96,({small:43,medium:70,large:96})[p.panelSize]*p.panelScale)+"%");
+    root.setProperty("--ui-scale",p.uiScale);
+    if (!$("assistantPanel").hidden && $("questionInput").value) resizeQuestion();
+    root.setProperty("--left-height",Math.min(96,({small:43,medium:70,large:96})[p.panelSize]*p.panelScale)+"%");
   }
   function apply(redraw=true) {
     applySizing();
@@ -367,18 +381,25 @@ const AtlasPrefs = (() => {
       const sizes=section(s,"sizing","界面大小",true);
       sizes.id="interfaceSizing";
       const fields=[
-        ["fontScale","文字"],["buttonScale","按钮"],["panelScale","浮窗与侧栏"],
+        ["fontScale","界面文字"],["satelliteLabelScale","卫星地名"],["assistantFontScale","GPT 对话"],
+        ["buttonScale","按钮"],["panelScale","浮窗与侧栏"],
         ["spacingScale","内容间距"],["uiScale","整体缩放"]
       ];
       const presets=[
-        ["超小",.85,.75,.80,.65,1],["小",.95,.85,.90,.80,1],["中",1,1,1,1,1],
-        ["大",1.15,1.10,1.10,1.10,1],["超大",1.30,1.20,1.25,1.20,1]
+        ["超小",.85,1,.85,.75,.80,.65,1],["小",.95,1,.95,.85,.90,.80,1],["中",1,1,1,1,1,1,1],
+        ["大",1.15,1,1.15,1.10,1.10,1.10,1],["超大",1.30,1,1.30,1.20,1.25,1.20,1],
+        ["大字紧凑",1.20,1.25,1.30,.80,.95,.75,1]
       ];
       const actions=make("div"),preview=make("div"),copy=make("div"),level=make("output");
       actions.className="size-presets";actions.setAttribute("role","group");actions.setAttribute("aria-label","尺寸预设");
       preview.className="size-preview";
       copy.append(make("strong","成都西 → 广元"),make("small","08:16  ·  站台 3"));
-      preview.append(copy,make("span","上车"));sizes.append(actions,preview);
+      const compact=make("button","大字紧凑");
+      compact.type="button";compact.className="size-compact";
+      compact.onclick=()=>preset(5);
+      const reading=make("div");reading.className="size-reading";
+      reading.append(make("span","成都"),make("span","GPT · 下一站是广元。"));
+      preview.append(copy,make("span","上车"));sizes.append(compact,actions,preview,reading);
       const head=make("div"),fine=make("details");
       head.className="size-actions";fine.className="size-fine";fine.append(make("summary","分别调节"));
       head.append(level);sizes.append(head,fine);
@@ -395,11 +416,12 @@ const AtlasPrefs = (() => {
         row.append(slider);fine.append(row);
         return {k,slider,out};
       });
-      const info=make("p","每格 5%。各项相对整体缩放调节。预设保留左右栏的基准宽度。");
+      const info=make("p","每格 5%。卫星地名独立于界面缩放。GPT 对话适用于所有模型。切换预设会重设各项比例，保留左右栏基准宽度。");
       info.className="panel-note";fine.append(info);
       function sync(){
         const selected=presets.findIndex(([, ...values])=>values.every((v,i)=>p[fields[i][0]]===v));
         level.value=selected<0?"自定义":"预设 · "+presets[selected][0];
+        compact.setAttribute("aria-pressed",String(selected===5));
         [...actions.children].forEach((el,i)=>el.setAttribute("aria-pressed",String(i===selected)));
         rows.forEach(({k,slider,out})=>{
           out.value=Math.round(p[k]*100)+"%";slider.value=p[k];slider.setAttribute("aria-valuetext",out.value);
@@ -407,9 +429,12 @@ const AtlasPrefs = (() => {
       }
       function save(){sync();persist();applySizing()}
       function preset(i){fields.forEach(([k],j)=>{p[k]=presets[i][j+1]});save()}
-      presets.forEach(([name],i)=>button(actions,name,()=>preset(i)));
+      presets.slice(0,5).forEach(([name],i)=>button(actions,name,()=>preset(i)));
       button(head,"还原尺寸",()=>preset(2));sync();
       s.prepend(sizes);
+      // The local preview opens with the reading preset on first use only.
+      if (location.hostname==="127.0.0.1" && new URLSearchParams(location.search).get("sizing")==="compact"
+          && !readStored(key,null)) preset(5);
     }
     const ui=section(s,"ui","浮窗与侧栏",false);
     toggle(ui,"panelVisible","桌面打开地图时展开工作区",false);
@@ -433,7 +458,7 @@ const AtlasPrefs = (() => {
   const nativeFields={
     layers:"categories networks hiddenRoutes forcedCategories forcedNetworks automaticDetail prioritizesUrbanTransit showsNationalMetroOverview showsStations showsStationLayouts showsStationOutlines showsConcourses showsPlatforms showsPassengerPassages showsPlatformNumbers showsStationEntrances showsPassageSigns showsLabels showsMetroColors",
     rendering:"metroWidthScale railwayWidthScale stationRadiusMultiplier depotBrightness railwayPattern viewportBuffer focusColor",
-    interface:"uiScale fontScale buttonScale panelScale spacingScale panelWidth panelVisible panelSize panelLayout panelBackgroundOpacity inspectorWidth inspectorLayout inspectorBackgroundOpacity surfaceMode surfaceGroupOpacity lineFocusOpacity scaleOpacity zoomOpacity playbackOpacity statusVisible statusX statusY"
+    interface:"uiScale fontScale assistantFontScale satelliteLabelScale buttonScale panelScale spacingScale panelWidth panelVisible panelSize panelLayout panelBackgroundOpacity inspectorWidth inspectorLayout inspectorBackgroundOpacity surfaceMode surfaceGroupOpacity lineFocusOpacity scaleOpacity zoomOpacity playbackOpacity statusVisible statusX statusY"
   };
   function importedMapSettings(data) {
     if (!isRecord(data) || data.version!==1) throw Error("请选择版本 1 的地图设置 JSON。");

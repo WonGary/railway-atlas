@@ -14,7 +14,7 @@ enum InterfaceScreens {
         guard let window else{throw DataError.invalid("缺少测试窗口")}
         let fixture=directory.appendingPathComponent("sample-sizing.json")
         let old=try AtlasConfiguration.decode(Data(#"{"version":1,"interface":{"uiScale":0.9,"panelWidth":335}}"#.utf8))
-        guard old.interface.fontScale==1,old.interface.buttonScale==1,old.interface.panelScale==1,old.interface.spacingScale==1 else{throw DataError.invalid("旧配置尺寸不兼容")}
+        guard old.interface.assistantFontScale==1,old.interface.satelliteLabelScale==1,old.interface.fontScale==1,old.interface.buttonScale==1,old.interface.panelScale==1,old.interface.spacingScale==1 else{throw DataError.invalid("旧配置尺寸不兼容")}
         try old.encoded().write(to:fixture)
         let model=RailwayMapStore(),assistant=AssistantStore(),config=ConfigurationStore(url:fixture)
         config.bind(map:model,assistant:assistant)
@@ -30,15 +30,27 @@ enum InterfaceScreens {
             try await Task.sleep(for:.milliseconds(400))
             if [0,2,4].contains(i){_=try await OnlineUIValidation.capture("map-"+label,directory:directory,window:window)}
         }
+        model.applySizePreset(5)
+        guard model.sizing.fontScale==1.2,model.controlScale==0.8,model.sizing.spacingScale==0.75,
+              model.windowScale==0.95,model.sizing.assistantFontScale==1.3,model.sizing.satelliteLabelScale==1.25 else{throw DataError.invalid("大字紧凑预设错误")}
+        let sample = "从成都西出发，下一站是广元。"
+        for (factor, expected) in [(0.75,10.5),(1.0,14.0),(1.3,18.2),(2.0,28.0)] {
+            model.sizing.assistantFontScale=factor
+            let result=AssistantRichText.render(sample,scale:model.sizing.assistant(model.uiScale))
+            guard let font=result.attribute(.font,at:0,effectiveRange:nil) as? NSFont,
+                  abs(font.pointSize-expected)<0.01,model.sizing.satelliteLabelScale==1.25,model.controlScale==0.8
+            else{throw DataError.invalid("对话字体错误")}
+        }
         model.resetSizing()
         model.sizing.fontScale=1.3
         guard model.controlScale==1,model.windowScale==1 else{throw DataError.invalid("修改文字改变了按钮或浮窗")}
+        model.sizing.satelliteLabelScale=1.55;model.sizing.assistantFontScale=1.45
         model.sizing.buttonScale=0.8;model.sizing.spacingScale=0.8;model.sizing.panelScale=1.15
         try await Task.sleep(for:.milliseconds(850))
         let restored=RailwayMapStore(),other=ConfigurationStore(url:fixture)
         other.bind(map:restored,assistant:AssistantStore())
         guard restored.sizing==model.sizing,restored.panelWidth==335,restored.windowScale==1.15 else{throw DataError.invalid("尺寸没有持久化")}
-        store.sizing=model.sizing;store.showSettings=true
+        store.applySizePreset(5);store.showSettings=true
         try await Task.sleep(for:.seconds(1))
         guard window.attachedSheet != nil else{throw DataError.invalid("设置没有打开")}
         _=try await OnlineUIValidation.capture("sizing",directory:directory,window:window)
@@ -46,7 +58,7 @@ enum InterfaceScreens {
         for _ in 0..<20 where window.attachedSheet != nil { try await Task.sleep(for:.milliseconds(100)) }
         store.resetSizing()
         guard store.sizing==InterfaceSizing(),store.uiScale==1 else{throw DataError.invalid("还原尺寸失败")}
-        try Data("PASS 5 presets, independent font, layout, save, reload, reset, legacy config\n".utf8).write(to:directory.appendingPathComponent("sizing.txt"))
+        try Data("PASS 6 presets, independent satellite and assistant scales, measured native response text at 10.5/14/18.2/28 pt, independent font, layout, save, reload, reset, legacy config\n".utf8).write(to:directory.appendingPathComponent("sizing.txt"))
     }
 
     static func run(store: RailwayMapStore, directory: URL) async throws {

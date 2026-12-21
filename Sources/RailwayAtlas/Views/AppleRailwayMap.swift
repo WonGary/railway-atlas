@@ -521,7 +521,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             #if os(iOS)
             satelliteStack.update(map, source: source, style: style, template: template,
                                   customDatum: store.alignment, dark: dark, preferredLabels: store.satelliteLabelSource,
-                                  prefersChinese: store.prefersChineseSatelliteLabels)
+                                  prefersChinese: store.prefersChineseSatelliteLabels, labelScale:store.sizing.satelliteLabelScale)
             #else
             let external = source.isVector || template != nil
             let imagery = external && style != .standard
@@ -556,7 +556,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             }
             let grid = SatelliteLayers(source, style, template, customDatum: store.alignment)
             satelliteLabels.configure(source: labelSource, prefersChinese: store.prefersChineseSatelliteLabels,
-                                      alignment: grid.labelDatum ?? source.defaultAlignment, map: map)
+                                      alignment: grid.labelDatum ?? source.defaultAlignment, map: map, labelScale:store.sizing.satelliteLabelScale)
             #endif
         }
 

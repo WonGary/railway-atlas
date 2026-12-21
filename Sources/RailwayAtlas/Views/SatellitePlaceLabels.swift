@@ -10,6 +10,7 @@ import WebKit
 final class SatellitePlaceLabels: NSObject, WKScriptMessageHandler {
     private(set) var source: SatelliteLabelSource?
     private(set) var prefersChinese = false
+    private var labelScale = 1.0
     private(set) var frame: SatelliteLabelFrame?
     private(set) var namesCount = 0
     private(set) var roadNames: [String] = []
@@ -35,7 +36,14 @@ final class SatellitePlaceLabels: NSObject, WKScriptMessageHandler {
     }
 
     func configure(source next: SatelliteLabelSource?, prefersChinese newPreference: Bool,
-                   alignment newAlignment: MapAlignment, map: MKMapView) {
+                   alignment newAlignment: MapAlignment, map: MKMapView, labelScale newScale:Double = 1) {
+        if labelScale != newScale {
+            labelScale = newScale
+            // Keep the previous overlay visible until its replacement is ready.
+            renderedRect = .null
+            requestedRect = .null
+            serial += 1
+        }
         guard source != next || (next != nil && (alignment != newAlignment || prefersChinese != newPreference || self.map !== map)) else {
             if next != nil { visibleRegionChanged(map) }
             return
@@ -116,7 +124,7 @@ final class SatellitePlaceLabels: NSObject, WKScriptMessageHandler {
         requestedRect = rect
         requestedSize = size
         requestedScale = scale
-        let request: [String: Any] = ["source": source.rawValue, "prefersChinese": prefersChinese,
+        let request: [String: Any] = ["source": source.rawValue, "prefersChinese": prefersChinese, "labelScale":labelScale,
             "width": size.width, "height": size.height,
             "center": [center.longitude, center.latitude], "zoom": zoom, "scale": min(2, max(1, scale)), "revision": revision]
         page.callAsyncJavaScript("window.renderLabels(request)", arguments: ["request": request], in: nil, in: .page) {

@@ -111,6 +111,8 @@ public struct AtlasConfiguration: Codable, Sendable {
     public struct InterfaceSettings: Codable, Sendable {
         public var uiScale = 1.0
         public var fontScale = 1.0
+        public var assistantFontScale = 1.0
+        public var satelliteLabelScale = 1.0
         public var buttonScale = 1.0
         public var panelScale = 1.0
         public var spacingScale = 1.0
@@ -326,6 +328,8 @@ public struct AtlasConfiguration: Codable, Sendable {
         try number(rendering.viewportBuffer, 0...0.5, "视野边缘预绘制比例")
         try number(map.basemapDarkness, 0...1, "底图暗化")
         try number(interface.uiScale, 0.75...1.6, "界面缩放")
+        try number(interface.assistantFontScale, 0.75...2, "GPT 字号")
+        try number(interface.satelliteLabelScale, 0.75...1.8, "卫星地名")
         try number(interface.fontScale, 0.75...1.6, "文字大小")
         try number(interface.buttonScale, 0.7...1.5, "按钮大小")
         try number(interface.panelScale, 0.75...1.5, "浮窗大小")

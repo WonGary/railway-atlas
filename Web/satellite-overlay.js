@@ -22,11 +22,19 @@ const AtlasSatelliteOverlay = (() => {
   }
   const Labels=L.Layer.extend({
     options:{attribution:AtlasVectorBasemap.openFreeMapAttribution},
+    setLabelScale(scale) {
+      if (this._labelScale === scale) return;
+      this._labelScale = scale;
+      clearTimeout(this._sizeTimer);
+      if (this._labelsMap) this._sizeTimer = setTimeout(()=>{
+        this._labelsMap?.setStyle(satelliteLabelStyle("openFreeMap",this._prefersChinese,this._labelScale));
+      },80);
+    },
     setPrefersChinese(enabled) {
       if (this._prefersChinese === enabled) return;
       this._prefersChinese = enabled;
       // The hybrid layers share one renderer, even across imagery switches.
-      this._labelsMap?.setStyle(satelliteLabelStyle("openFreeMap", enabled));
+      this._labelsMap?.setStyle(satelliteLabelStyle("openFreeMap", enabled, this._labelScale));
     },
     onAdd(map) {
       let pane=map.getPane("satellitePlaceLabels");
@@ -53,7 +61,7 @@ const AtlasSatelliteOverlay = (() => {
         if(this._surface!==surface)return;
         const c=map.getCenter();
         const gl=this._labelsMap=new maplibregl.Map({
-          container:surface,style:satelliteLabelStyle("openFreeMap", this._prefersChinese),center:[c.lng,c.lat],zoom:map.getZoom()-1,
+          container:surface,style:satelliteLabelStyle("openFreeMap", this._prefersChinese, this._labelScale),center:[c.lng,c.lat],zoom:map.getZoom()-1,
           interactive:false,attributionControl:false,fadeDuration:0,
           localIdeographFontFamily:"PingFang SC, Microsoft YaHei, sans-serif",
           canvasContextAttributes:{alpha:true}
@@ -64,6 +72,7 @@ const AtlasSatelliteOverlay = (() => {
       }).catch(warn);
     },
     onRemove(map) {
+      clearTimeout(this._sizeTimer);
       map.off("move resize viewreset zoom",this._sync);
       const surface=this._surface;this._surface=null;this._width=this._height=null;
       this._labelsMap?.remove();this._labelsMap=null;surface?.remove();
