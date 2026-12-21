@@ -91,14 +91,14 @@ public enum SatelliteNameTile {
         ctx.clear(CGRect(x: 0, y: 0, width: n, height: n))
         ctx.translateBy(x: 0, y: CGFloat(n)); ctx.scaleBy(x: scale, y: -scale)
         var occupied: [CGRect] = [], names = Set<String>()
-        let anchors = geography?.draw(ctx,target:target,datum:datum) ?? []
+        let anchors = geography?.draw(ctx,target:target,datum:datum,labelScale:labelScale) ?? []
         let ordinary = parents.flatMap {
             $1.satelliteSymbols(in: $0, target: target, datum: datum, prefersChinese: prefersChinese, geography: geography)
         }
         let symbols = (anchors + ordinary).sorted {
             ($0.priority, $0.text, $0.at.x, $0.at.y) < ($1.priority, $1.text, $1.at.x, $1.at.y)
         }
-        for s in symbols where occupied.count < 32 && !names.contains(s.text) {
+        for s in symbols where s.priority < -50 || (occupied.count < 32 && !names.contains(s.text)) {
             let size = s.size * min(1.8,max(0.75,labelScale))
             let font = CTFontCreateWithName("PingFangSC-Medium" as CFString, size, nil)
             let line = CTLineCreateWithAttributedString(NSAttributedString(string: s.text, attributes: [
@@ -106,11 +106,14 @@ public enum SatelliteNameTile {
             let w = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
             let transform = CGAffineTransform(translationX: s.at.x, y: s.at.y).rotated(by: s.angle)
             let rect = CGRect(x: -w/2-2, y: -size/2-2, width: w+4, height: size+4).applying(transform)
-            guard s.priority < 0 || CGRect(x: 0, y: 0, width: 256, height: 256).contains(rect), !occupied.contains(where: { $0.intersects(rect) }) else { continue }
-            names.insert(s.text); occupied.append(rect)
+            guard s.priority < 0 || CGRect(x: 0, y: 0, width: 256, height: 256).contains(rect), s.priority < -50 || !occupied.contains(where: { $0.intersects(rect) }) else { continue }
+            if s.priority >= -50 { names.insert(s.text) }
+            occupied.append(rect)
             ctx.saveGState(); ctx.concatenate(transform); ctx.scaleBy(x: 1, y: -1)
             ctx.setLineJoin(.round); ctx.setLineWidth(2.6)
-            ctx.setStrokeColor(gray: 0.10, alpha: 0.9); ctx.setFillColor(gray: 1, alpha: 1)
+            ctx.setStrokeColor(gray: 0.10, alpha: 0.9)
+            if s.priority < -50 {ctx.setFillColor(red:1,green:0.91,blue:0.67,alpha:1)}
+            else {ctx.setFillColor(gray: 1, alpha: 1)}
             let origin = CGPoint(x: -w/2, y: -(CTFontGetAscent(font) - CTFontGetDescent(font))/2)
             ctx.textMatrix = .identity; ctx.textPosition = origin; ctx.setTextDrawingMode(.fillStroke); CTLineDraw(line, ctx)
             ctx.textPosition = origin; ctx.setTextDrawingMode(.fill); CTLineDraw(line, ctx)

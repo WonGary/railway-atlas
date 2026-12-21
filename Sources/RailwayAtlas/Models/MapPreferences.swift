@@ -169,8 +169,14 @@ final class Connectivity: ObservableObject {
 struct InterfaceSizing: Equatable, Sendable {
     var fontScale=1.0, buttonScale=1.0, panelScale=1.0, spacingScale=1.0
     var assistantFontScale = 1.0, satelliteLabelScale = 1.0
+    var stationLabelScale=1.0, transitLabelScale=1.0, highlightLabelScale=1.0, platformLabelScale=1.0, stationLabelDensity=1.0
     static let compact = Self(fontScale:1.20, buttonScale:0.80, panelScale:0.95, spacingScale:0.75,
-                              assistantFontScale:1.30, satelliteLabelScale:1.25)
+                              assistantFontScale:1.30, satelliteLabelScale:1.25,
+                              stationLabelScale:1.3, transitLabelScale:1.15, highlightLabelScale:1.35, platformLabelScale:1.2, stationLabelDensity:1)
+    func station(_ kind:StationKind, highlighted:Bool, base:Double)->Double {
+        let transit = kind == .metro || kind == .tram || kind == .interchange
+        return base * (highlighted ? highlightLabelScale : transit ? transitLabelScale : stationLabelScale)
+    }
     func assistant(_ base:Double) -> Double { min(2.4, max(0.70,base * assistantFontScale)) }
     static let presets:[(String,Self)] = [
         ("超小",.init(fontScale:0.85,buttonScale:0.75,panelScale:0.80,spacingScale:0.65,assistantFontScale:0.85)),

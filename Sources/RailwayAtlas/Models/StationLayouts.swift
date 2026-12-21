@@ -305,8 +305,9 @@ extension RailwayMapStore {
             guard let text = feature.accessLabel ?? feature.platformLabel, !text.isEmpty,
                   !(feature.labelOwner.map(ids.contains) ?? false) else { return false }
             let badge = feature.kind != .platform
-            let width = badge ? PlatformNumberPlacement.diameter(text, scale: uiScale) : max(13, CGFloat(text.count) * 7.5 + 5) * uiScale
-            let height = badge ? width : 17 * uiScale
+            let scale = uiScale * sizing.platformLabelScale
+            let width = badge ? PlatformNumberPlacement.diameter(text, scale: scale) : max(13, CGFloat(text.count) * 7.5 + 5) * scale
+            let height = badge ? width : 17 * scale
             let offsets = displaced ? PlatformNumberPlacement.entranceOffsets(width: width) : [CGPoint.zero]
             for anchor in feature.labelAnchors {
                 let origin = project(anchor)

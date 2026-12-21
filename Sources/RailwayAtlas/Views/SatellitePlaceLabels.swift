@@ -13,6 +13,8 @@ final class SatellitePlaceLabels: NSObject, WKScriptMessageHandler {
     private var labelScale = 1.0
     private(set) var frame: SatelliteLabelFrame?
     private(set) var namesCount = 0
+    private(set) var countryCount = 0
+    private(set) var borderNames:[String] = []
     private(set) var roadNames: [String] = []
     private(set) var lastError: String?
     private weak var map: MKMapView?
@@ -67,6 +69,22 @@ final class SatellitePlaceLabels: NSObject, WKScriptMessageHandler {
         visibleRegionChanged(map)
     }
 
+    // The WK page requests only data files named by the bundled digest index.
+    private final class CellReader:NSObject,WKScriptMessageHandlerWithReply {
+        func userContentController(_ controller:WKUserContentController, didReceive message:WKScriptMessage,
+                                   replyHandler:@escaping @MainActor @Sendable (Any?,String?)->Void) {
+            guard message.frameInfo.isMainFrame,let name=message.body as? String,
+                  name.range(of:#"^[0-9]{1,2}-[0-9]{1,2}-[a-f0-9]{16}\.json$"#,options:.regularExpression) != nil,
+                  let file=Bundle.main.url(forResource:name,withExtension:nil,subdirectory:"frontiers") else {
+                replyHandler(nil,"无对应边界分块");return
+            }
+            Task { @MainActor in
+                let source=await Task.detached(priority:.utility){try? String(contentsOf:file,encoding:.utf8)}.value
+                replyHandler(source,source==nil ? "边界分块读取失败":nil)
+            }
+        }
+    }
+
     private func startPage() {
         let path = "Resources/SatelliteLabels"
         var file = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: path)
@@ -82,6 +100,7 @@ final class SatellitePlaceLabels: NSObject, WKScriptMessageHandler {
         }
         configuration.userContentController.addUserScript(WKUserScript(
             source: "globalThis.atlasSatelliteContext=" + json, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        configuration.userContentController.addScriptMessageHandler(CellReader(), contentWorld:.page, name:"atlasFrontier")
         let receiver = Receiver()
         receiver.target = self
         configuration.userContentController.add(receiver, name: "satelliteLabels")
@@ -149,6 +168,8 @@ final class SatellitePlaceLabels: NSObject, WKScriptMessageHandler {
               encoded.utf8.count < 24_000_000, let bytes = Data(base64Encoded: encoded),
               let decoder = CGImageSourceCreateWithData(bytes as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(decoder, 0, nil) else { return }
+        countryCount = data["countries"] as? Int ?? 0
+        borderNames = data["pairs"] as? [String] ?? []
         namesCount = data["count"] as? Int ?? 0
         roadNames = data["roads"] as? [String] ?? []
         if lastError == nil || namesCount > 0 { retry?.cancel(); retry = nil }

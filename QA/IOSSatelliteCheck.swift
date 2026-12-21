@@ -96,7 +96,7 @@ import RailwayCore
                        && map.annotations.contains(where: { $0 === station }), "scaling only changes label tiles")
         }
         let target = RailTile(z: 1, x: 1, y: 0)
-        let bytes = Data(#"{"labels":[{"name":"成都","kind":"place","lo":0,"hi":18,"x":90,"y":66.51326044}],"lines":[],"protected":[],"admin":[]}"#.utf8)
+        let bytes = Data(#"{"labels":[{"name":"中国","kind":"country","lo":0,"hi":18,"x":90,"y":66.51326044}],"lines":[],"protected":[],"admin":[]}"#.utf8)
         let geography = try SatelliteGeography(bytes)
         var previous = 0
         for factor in [0.75,1.0,1.25,1.8] {
@@ -116,6 +116,38 @@ import RailwayCore
         }
         set(.esri, .satellite)
         try expect(stack.base === unchanged && stack.names == nil, "pure imagery removes chosen provider")
+        if CommandLine.arguments.count == 2 {
+            let root=URL(fileURLWithPath:CommandLine.arguments[1])
+            let data=try Data(contentsOf:root.appendingPathComponent("context.json"))
+            let local=try SatelliteGeography(data,detailDirectory:root.appendingPathComponent("frontiers"))
+            let fallback=try SatelliteGeography(data,detailDirectory:nil)
+            for (site,lon,lat) in [("Manzhouli",117.38,49.60),("Oder",14.50,52.40),("Shanghai",121.14,31.28)] {
+                let z=12,side=Double(1<<z)
+                let x=Int((lon+180)/360*side),y=Int((1-asinh(tan(lat * .pi/180)) / .pi)*side/2)
+                var detailed=0,paired=0
+                for a in x-3...x+3 {
+                    for b in y-3...y+3 {
+                        let key=RailTile(z:z,x:a,y:b)
+                        func draw(_ geo:SatelliteGeography)throws->Data {
+                            try SatelliteNameTile.png(target:key,datum:.wgs84,parents:[],scale:1,geography:geo,labelScale:1.25)
+                        }
+                        let png=try draw(local)
+                        if png != (try draw(fallback)){detailed+=1}
+                        let bitmap=try require(NSBitmapImageRep(data:png))
+                        var gold=0
+                        for v in stride(from:0,to:256,by:2){
+                            for u in stride(from:0,to:256,by:2) {
+                                guard let c=bitmap.colorAt(x:u,y:v),c.alphaComponent>0.97,c.redComponent>0.88 else{continue}
+                                if c.greenComponent>0.886 && c.greenComponent<0.94 && c.blueComponent<0.75 {gold+=1}
+                            }
+                        }
+                        if gold>8 {paired+=1}
+                    }
+                }
+                print(site,"of 49 tiles",detailed,"changed with detail,",paired,"with border lettering")
+                try expect(detailed>0 && paired>0,"detailed boundary line and lettering")
+            }
+        }
         if CommandLine.arguments.count == 4 {
             let out = URL(fileURLWithPath: CommandLine.arguments[3])
             for (i, tile) in [RailTile(z:13,x:6767,y:2792),RailTile(z:13,x:6764,y:2790)].enumerated() {

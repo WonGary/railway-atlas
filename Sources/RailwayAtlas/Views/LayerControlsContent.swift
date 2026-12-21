@@ -139,7 +139,7 @@ struct LayerControlsContent: View {
                 Toggle("优先显示中文地名", isOn: $store.prefersChineseSatelliteLabels)
                     .atlasFont(.caption)
                     .help("没有中文名的地方仍显示原名。铁路站名可单独设置。")
-                Text("国名和藏南地名使用中文。虚线表示未定界或其他分隔线。")
+                Text("放大后按视野读取详细边界。国名和藏南地名使用中文，未定界或其他分隔线用虚线。")
                     .atlasFont(.caption2).foregroundStyle(.secondary)
             }
             DisclosureGroup("底图来源") {

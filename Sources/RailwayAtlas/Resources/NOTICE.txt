@@ -84,3 +84,11 @@ Each JSON preserves its bounding box, input SHA256, source URL and newest
 included OSM object timestamp. Reproduce with Scripts/build-metro-snapshots.py
 and pyosmium. These are fallback snapshots, not live coverage guarantees.
 An online relation response replaces the corresponding snapshot tile.
+
+卫星地图近景陆界与沿线注记 · 2026-12-22
+中国陆界和省界采用天地图 2026 年 10 月省级文件原始顶点，沿用原已定界和未定界分类。天地图数据由干旱区生态与资源科学数据中心分发（CC BY 4.0），来源地图审图号 GS（2024）0650 号仅属原图。
+https://dcxjegi.cn/portal/metadata/899cdd10-14f1-4cfa-8a97-c652f59e7b4e
+境外陆界采用 UN Map 2019-01-01 的 Boundary Lines 原始线形。特殊界线、停战线、分隔线和主权基地界限分别按来源分类，以虚线显示。联合国对本图采用的名称、界线及其法律地位不作背书。沿界行政区名参考 Natural Earth Admin 1 (1:10m, 5.1.1, Public Domain)，仅用于地名匹配，没有用其边界替换上述线形。国名参考联合国统计司 M49 中文表。边界分块与底图影像可能来自不同年份或比例尺。本图不提供完整海域界线，不用于界址认定。
+https://www.arcgis.com/home/item.html?id=ad0c649755114b3cb3be0091696129df
+https://www.arcgis.com/home/item.html?id=aedd7859f01a47ada9019dca344b644f
+https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-1-states-provinces/

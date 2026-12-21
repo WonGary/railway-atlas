@@ -173,7 +173,7 @@ const RailMapLayers = (() => {
       };
       const select = at => inspect(title,{...tags,membership:(feature.routes || []).map(route => route.name).filter(Boolean).join("、")},!feature.coordinates,at,open());
       if (feature.coordinates) MapHit.bind(item, e => select(e.latlng));
-      else StationLabels.bind(item, title, {id:feature.id, minZoom:13, important:StationLabels.prominent(tags, feature.routes),
+      else StationLabels.bind(item, title, {id:feature.id, transit:AtlasPrefs.classify(tags).urban, minZoom:13, important:StationLabels.prominent(tags, feature.routes),
         open: () => select(item.getLatLng())});
       item.addTo(region);
     }
@@ -431,7 +431,7 @@ const RailMapLayers = (() => {
                   const important = StationLabels.prominent(tags);
                   if (name && z >= 12 && px >= 0 && py >= 0 && px < size && py < size) {
                     canvas.stationNames.push({
-                      name, id:feature.id ?? name, minZoom:12, tileZoom:z, radius,
+                      name, id:feature.id ?? name, transit:AtlasPrefs.classify(tags).urban, minZoom:12, tileZoom:z, radius,
                       important, latlng, open
                     });
                   }

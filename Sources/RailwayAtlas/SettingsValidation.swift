@@ -95,6 +95,39 @@ enum SettingsValidation {
         window.contentView = map
         window.orderFront(nil)
         defer { window.orderOut(nil) }
+        if CommandLine.arguments.contains("--frontiers-check") {
+            let sites:[(String,Coordinate,Double,[String])] = [
+                ("world", Coordinate(36,103),3,[]),("manzhouli",Coordinate(49.60,117.38),11,["俄罗斯","内蒙古"]),
+                ("dandong",Coordinate(40.112,124.395),12,["辽宁","朝鲜"]),("oder",Coordinate(52.40,14.50),9,["德国","波兰"]),
+                ("shanghai",Coordinate(31.28,121.14),10,["上海","江苏"])
+            ]
+            store.satelliteBasemapSource = .esri
+            store.satelliteLabelSource = .openFreeMap
+            store.prefersChineseSatelliteLabels=true
+            store.applySizePreset(5)
+            var notes=[String]()
+            for (name,center,z,expected) in sites {
+                let scale=MKMapRect.world.width/(512*pow(2,z))
+                let w=map.bounds.width*scale,h=map.bounds.height*scale
+                applyBasemap(store,renderer,map,.hybrid)
+                map.setVisibleMapRect(MKMapRect(x:center.mapPoint.x-w/2,y:center.mapPoint.y-h/2,width:w,height:h),animated:false)
+                let labels=renderer.satelliteLabels
+                labels.visibleRegionChanged(map)
+                for _ in 0..<130 {
+                    try await Task.sleep(for:.milliseconds(200))
+                    if labels.hasFrame(for:map),labels.namesCount>0 {break}
+                }
+                try await Task.sleep(for:.seconds(2))
+                let ok = labels.hasFrame(for:map) && (expected.isEmpty ?
+                  labels.namesCount>0 && labels.countryCount==labels.namesCount :
+                  labels.borderNames.contains { title in expected.allSatisfy{title.contains($0)} })
+                notes.append("\(ok ? "PASS":"FAIL") \(name) count=\(labels.namesCount) countries=\(labels.countryCount) pairs=\(labels.borderNames) error=\(labels.lastError ?? "-")")
+                try notes.joined(separator:"\n").write(to:directory.appendingPathComponent("frontiers.txt"),atomically:true,encoding:.utf8)
+                _=try await OnlineUIValidation.capture(name,directory:directory,window:window)
+            }
+            if notes.contains(where:{$0.hasPrefix("FAIL")}) {throw DataError.invalid("卫星标注未通过，见 frontiers.txt")}
+            return
+        }
         let sites = [("haidian", Coordinate(39.982, 116.311), "中关村", Coordinate(39.9826574, 116.3103787)),
                      ("paris", Coordinate(48.8738, 2.2950), "Charles de Gaulle – Étoile", Coordinate(48.8738, 2.2950))]
         var notes = [String]()

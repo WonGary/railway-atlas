@@ -11,6 +11,17 @@ import "./check-station-coordinates.mjs";
 const root = fileURLToPath(new URL("../Web/",import.meta.url));
 const text = file=>fs.readFileSync(join(root,file),"utf8");
 const json = file=>JSON.parse(text(file));
+const atlas=json("satellite-labels/context.json");
+const frontierFiles=new Set();
+for (const [cell,item] of Object.entries(atlas.detailIndex)){
+  const name=cell+"-"+item.hash.slice(0,16)+".json";
+  const data=fs.readFileSync(join(root,"satellite-labels/frontiers",name));
+  assert.equal(data.length,item.bytes);
+  assert.equal(createHash("sha256").update(data).digest("hex"),item.hash);
+  frontierFiles.add(name);
+}
+assert.deepEqual(frontierFiles,new Set(fs.readdirSync(join(root,"satellite-labels/frontiers")).filter(n=>n.endsWith(".json"))));
+console.log("卫星地图详细边界分块检查通过",frontierFiles.size);
 const metroFeed=json("data/metro-updates/manifest.json");
 assert.equal(metroFeed.version,1);
 assert.equal(new Set(metroFeed.chunks.map(c=>c.city)).size,metroFeed.chunks.length);

@@ -16,9 +16,9 @@ const StationLabels = (() => {
     if (map && !frame) frame = requestAnimationFrame(layout);
   }
 
-  function bind(marker, name, {id = name, important = false, minZoom = Infinity, selected, focused=false, open} = {}) {
+  function bind(marker, name, {id = name, important = false, minZoom = Infinity, selected, focused=false, transit=false, open} = {}) {
     if (!name) return marker;
-    const station = {marker, name: String(name), id, important, minZoom, selected, focused, open};
+    const station = {marker, name: String(name), id, important, minZoom, selected, focused, transit, open};
     byMarker.set(marker, station);
     if (open) MapHit.bind(marker, open, {important, focused});
     const add = () => { markers.add(station); schedule(); };
@@ -36,9 +36,9 @@ const StationLabels = (() => {
     return marker;
   }
 
-  function show(station, latlng, direction, gap, kind) {
+  function show(station, latlng, direction, gap, kind, scale) {
     const offset = direction === "right" ? gap : -gap;
-    const className = `station-label station-label-${kind}`;
+    const className = `station-label station-label-${kind} station-zoom-${Math.round(scale*10000)}`;
     let tip = shown.get(station);
     if (tip && map.hasLayer(tip) && tip.options.direction === direction && tip.options.offset.x === offset && tip.options.className === className) return;
     tip?.remove();
@@ -46,12 +46,14 @@ const StationLabels = (() => {
     text.textContent = station.name;
     tip = L.tooltip({direction, offset: L.point(offset, 0), className, opacity: 1, interactive: false, permanent: true})
       .setContent(text).setLatLng(latlng).addTo(map);
+    tip.getElement()?.style.setProperty("--station-scale",scale);
+    tip.update();
     shown.set(station, tip);
   }
 
   function layout() {
     frame = null;
-    const {showsLabels, uiScale} = AtlasPrefs.value;
+    const prefs=AtlasPrefs.value, {showsLabels, uiScale} = prefs;
     const zoom = map.getZoom(), size = map.getSize();
     const candidates = [];
     function collect(station) {
@@ -73,13 +75,15 @@ const StationLabels = (() => {
     const family = getComputedStyle(map.getContainer()).fontFamily;
     for (const {station, latlng, x, y, kind} of candidates) {
       if (overview && station!==hovered && kind!=="selected" && kind!=="focus" &&
-          anchors.some(p=>Math.hypot(p.x-x,p.y-y)<(zoom<10.5?110:76)*uiScale)) continue;
-      const fontSize = (kind === "regular" ? 12.5 : kind === "major" ? 13 : 14) * uiScale;
+          anchors.some(p=>Math.hypot(p.x-x,p.y-y)<(zoom<10.5?110:76)*uiScale/prefs.stationLabelDensity)) continue;
+      const scale=uiScale*(["selected","focus"].includes(kind) ? prefs.highlightLabelScale :
+        station.transit ? prefs.transitLabelScale : prefs.stationLabelScale);
+      const fontSize = (kind === "regular" ? 12.5 : kind === "major" ? 13 : 14) * scale;
       measure.font = `${kind === "regular" ? 500 : 600} ${fontSize}px ${family}`;
-      const width = Math.ceil(Math.min(140 * uiScale, measure.measureText(station.name).width));
+      const width = Math.ceil(Math.min(140 * scale, measure.measureText(station.name).width));
       const height = Math.ceil(fontSize * 1.3);
       const radius = station.marker?.getRadius() ?? station.radius * 2 ** (zoom - station.tileZoom);
-      const gap = Math.ceil(radius + 4 * uiScale);
+      const gap = Math.ceil(radius + 4 * scale);
       // Opposite platforms and overlapping data sources often name the same stop.
       const repeats = byName.get(station.name) || [];
       if (repeats.some(p => Math.hypot(x - p.x, y - p.y) < 55 * uiScale)) continue;
@@ -98,7 +102,7 @@ const StationLabels = (() => {
       repeats.push({x, y});
       byName.set(station.name, repeats);
       accepted.add(station);
-      show(station, latlng, direction, gap, kind);
+      show(station, latlng, direction, gap, kind, scale);
     }
     for (const [station, tip] of shown) {
       if (!accepted.has(station)) { tip.remove(); shown.delete(station); }

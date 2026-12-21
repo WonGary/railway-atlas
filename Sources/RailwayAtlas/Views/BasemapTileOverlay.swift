@@ -132,7 +132,7 @@ final class SatelliteNameTileOverlay: MKTileOverlay {
                 let keys = SatelliteNameTile.parents(for: target, datum: datum)
                 guard !keys.isEmpty else { throw URLError(.badURL) }
                 var decoded: [(RailTile, StreetBasemapTile)] = []
-                for key in keys {
+                for key in keys where target.z>=6 {
                     if let labels = try? await BasemapNetwork.shared.parent(source: source, z: key.z,
                         x: key.x, y: key.y, namesOnly: true) {
                         decoded.append((key, labels))

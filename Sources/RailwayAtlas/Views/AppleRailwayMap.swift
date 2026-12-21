@@ -194,9 +194,11 @@ struct AppleRailwayMap: PlatformMapRepresentable {
         let numbersEnabled = [store.showsPlatformNumbers, store.showsStationEntrances, store.showsPassageSigns,
                               store.showsStationLayouts, !store.historyMapActive]
         if coordinator.labelRevision != store.labelRevision || coordinator.uiScale != store.uiScale || labelContrastChanged
+            || coordinator.stationSizing != store.sizing
             || coordinator.layoutDataRevision != store.layoutDataRevision || coordinator.numbersEnabled != numbersEnabled
             || layoutChanged {
             coordinator.uiScale = store.uiScale
+            coordinator.stationSizing = store.sizing
             coordinator.labelRevision = store.labelRevision
             coordinator.layoutDataRevision = store.layoutDataRevision
             coordinator.numbersEnabled = numbersEnabled
@@ -451,6 +453,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
         var overlayOrder: [ObjectIdentifier] = []
         var lastViewport: MKCoordinateRegion?
         var labelRevision = -1
+        var stationSizing = InterfaceSizing()
         var uiScale = 1.0
         var lightStationLabels = false
         var layoutDataRevision = -1
@@ -774,8 +777,10 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             #else
             let density = view.window?.screen.scale ?? view.traitCollection.displayScale
             #endif
+            let highlighted = store.selection?.id == station.id || store.lineFocus?.includes(station) == true
+            let textScale = store.sizing.station(appearance.kind, highlighted:highlighted, base:store.uiScale)
             let configuration = StationAnnotationView.SymbolConfiguration(appearance: appearance,
-                title: label ? station.name : nil, uiScale: store.uiScale, density: density, lightText: lightStationLabels)
+                title: label ? station.name : nil, uiScale: textScale, density: density, lightText: lightStationLabels)
             if let view = view as? StationAnnotationView {
                 view.activateStation = { [weak self] in
                     guard let self else { return false }
@@ -788,8 +793,8 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             }
             symbolUpdates += 1
             view.image = StationSymbol.image(appearance, title: configuration.title,
-                                             uiScale: store.uiScale, displayScale: density, lightText: configuration.lightText)
-            view.centerOffset = CGPoint(x: label ? 74 * store.uiScale : 0, y: 0)
+                                             uiScale: textScale, displayScale: density, lightText: configuration.lightText)
+            view.centerOffset = CGPoint(x: label ? 74 * textScale : 0, y: 0)
         }
         private func setFocusOpacity(_ view: MKAnnotationView, member: Bool) {
             #if os(macOS)
@@ -837,7 +842,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                     #endif
                 }
                 let style = PlatformNumberAnnotation.Style(text: placement.text, kind: placement.kind, title: placement.title,
-                                                          scale: store.uiScale, light: lightStationLabels, density: density, leader: leader)
+                                                          scale: store.uiScale * store.sizing.platformLabelScale, light: lightStationLabels, density: density, leader: leader)
                 if let old = platformAnnotations[placement.id], old.style == style {
                     if old.coordinate.latitude != coordinate.latitude || old.coordinate.longitude != coordinate.longitude {
                         old.coordinate = coordinate
@@ -873,14 +878,14 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             let minSpacing: CGFloat = zoom < 10.5 ? 110 : 76
             for (annotation, view, appearance) in symbols {
                 let point = map.convert(annotation.coordinate, toPointTo: map)
-                let scale = store.uiScale
                 let member = store.lineFocus?.includes(annotation.station) == true
                 let selected = annotation.station.id == store.selection?.id
+                let scale = store.sizing.station(appearance.kind, highlighted:member || selected, base:store.uiScale)
                 let wantsLabel = map.bounds.contains(point)
                     && (selected || store.showsLabels && (member || RailDisplayPolicy.labelVisible(appearance.kind, zoom: zoom)))
                 var label=false
                 if wantsLabel && (!overview || member || selected || !anchors.contains(where: {
-                    hypot(point.x - $0.x, point.y - $0.y) < minSpacing * scale
+                    hypot(point.x - $0.x, point.y - $0.y) < minSpacing * store.uiScale / store.sizing.stationLabelDensity
                 })) {
                     let rect=StationSymbol.titleBounds(annotation.station.name,style:appearance,scale:scale)
                         .offsetBy(dx:point.x,dy:point.y).insetBy(dx:-4*scale,dy:-2*scale)

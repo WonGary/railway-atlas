@@ -1,6 +1,6 @@
 const VERSION = "1.1.2";
 if(typeof importScripts==="function")importScripts("station-directory/rail-offline/version.js");
-const SHELL = `railway-atlas-web-${VERSION}-3-${self.railOfflineEdition}-stable-catalog1-sizing2`;
+const SHELL = `railway-atlas-web-${VERSION}-3-${self.railOfflineEdition}-stable-catalog1-frontiers2`;
 // Retain immutable track, station and timetable chunks. City projections are versioned below.
 const DETAILS = "railway-atlas-detail-0.7.0";
 const base = self.registration.scope;
@@ -108,6 +108,20 @@ self.addEventListener("fetch", event => {
       // File servers may canonicalize index.html to "./". A navigation in
       // manual redirect mode rejects that cached redirect chain when offline.
       return page.redirected ? new Response(page.body, {headers:page.headers, status:page.status}) : page;
+    })());
+  } else if (/^satellite-labels\/frontiers\/\d+-\d+-[a-f0-9]{16}\.json$/.test(path)) {
+    event.respondWith((async()=>{
+      const cache=await caches.open(SHELL),key=address(path);
+      const hit=await cache.match(key);
+      if(hit)return hit;
+      const r=await fetch(request);
+      if(r.ok && !r.redirected) {
+        const bytes=await r.clone().arrayBuffer();
+        const sum=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+        if(path.endsWith([...sum.slice(0,8)].map(b=>b.toString(16).padStart(2,"0")).join("")+".json"))
+          try{await cache.put(key,r.clone());}catch{}
+      }
+      return r;
     })());
   } else if (files.includes(path) || /^data\/rail\/4-\d+-\d+\.pbf$/.test(path)) {
     event.respondWith((async () => {

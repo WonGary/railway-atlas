@@ -745,6 +745,7 @@ function buildMetroCityLayers(city, detail) {
     stationRoutes.set(station.id, routesAtStop);
     marker.options.atlasColors=[...new Set(routesAtStop.map(r=>r.color).filter(Boolean))].sort();
     StationLabels.bind(marker, station.name, {
+      transit:true,
       open: () => selectMetroStation(city, station),
       id: station.id, minZoom: StationLabels.prominent({}, routesAtStop) ? 10 : 13, important: StationLabels.prominent({}, routesAtStop),
       selected: () => state.selectedMetroStation?.city.id === city.id && state.selectedMetroStation.station.id === station.id
@@ -2258,7 +2259,7 @@ function updateBasemapAppearance() {
   const help = $("basemapHelp");
   help.hidden = mode !== "online";
   help.title = baseID.endsWith("-vector") ? "底图显示街道、水域和地名。线路、站名及站区由铁道漫游绘制。"
-    : imagery ? (hybrid ? "国名和藏南地名使用中文，其他地名可切换。国界实线与未定界、其他分隔线的虚线分开绘制。铁路站名单独控制。"
+    : imagery ? (hybrid ? "世界视野优先显示国名。放大后按需载入详细边界，沿线标注两侧名称。国名和藏南地名使用中文，其他地名可切换。国界实线与未定界、其他分隔线的虚线分开绘制。铁路站名单独控制。"
       : "纯卫星影像。线路和站名来自铁道漫游。")
     : "这款底图自带标注。选择「简洁街道」可避免和铁路图层重叠。";
   const option = $("baseLayer").selectedOptions[0];

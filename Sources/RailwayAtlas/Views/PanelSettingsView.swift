@@ -207,6 +207,15 @@ struct InterfaceSizeControls:View {
                 VStack(spacing:8) {
                     sizeRow("界面文字", "font", $map.sizing.fontScale, 0.75...1.6)
                     sizeRow("卫星地名", "satellite", $map.sizing.satelliteLabelScale, 0.75...1.8)
+                    DisclosureGroup("车站名与站区标注") {
+                        VStack(spacing:8) {
+                            sizeRow("铁路车站名","stationLabelScale",$map.sizing.stationLabelScale,0.6...2)
+                            sizeRow("地铁与市域站名","transitLabelScale",$map.sizing.transitLabelScale,0.6...2)
+                            sizeRow("选中与高亮站名","highlightLabelScale",$map.sizing.highlightLabelScale,0.6...2)
+                            sizeRow("站台与出入口","platformLabelScale",$map.sizing.platformLabelScale,0.6...2)
+                            sizeRow("总览站名密度","stationLabelDensity",$map.sizing.stationLabelDensity,0.6...2)
+                        }.padding(.top,6)
+                    }
                     sizeRow("GPT 对话", "assistant", $map.sizing.assistantFontScale, 0.75...2)
                     sizeRow("按钮", "button", $map.sizing.buttonScale, 0.7...1.5)
                     sizeRow("浮窗与侧栏", "panel", $map.sizing.panelScale, 0.75...1.5)

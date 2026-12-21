@@ -33,6 +33,13 @@ enum InterfaceScreens {
         model.applySizePreset(5)
         guard model.sizing.fontScale==1.2,model.controlScale==0.8,model.sizing.spacingScale==0.75,
               model.windowScale==0.95,model.sizing.assistantFontScale==1.3,model.sizing.satelliteLabelScale==1.25 else{throw DataError.invalid("大字紧凑预设错误")}
+        let profile=model.sizing
+        guard profile.station(.railway,highlighted:false,base:1)==1.30,
+              profile.station(.metro,highlighted:false,base:1)==1.15,
+              profile.station(.metro,highlighted:true,base:1)==1.35,
+              profile.platformLabelScale==1.2,profile.stationLabelDensity==1 else {
+            throw DataError.invalid("车站名分组字号不符")
+        }
         let sample = "从成都西出发，下一站是广元。"
         for (factor, expected) in [(0.75,10.5),(1.0,14.0),(1.3,18.2),(2.0,28.0)] {
             model.sizing.assistantFontScale=factor
@@ -44,6 +51,8 @@ enum InterfaceScreens {
         model.resetSizing()
         model.sizing.fontScale=1.3
         guard model.controlScale==1,model.windowScale==1 else{throw DataError.invalid("修改文字改变了按钮或浮窗")}
+        model.sizing.stationLabelScale=1.4;model.sizing.transitLabelScale=0.85
+        model.sizing.highlightLabelScale=1.7;model.sizing.platformLabelScale=1.25;model.sizing.stationLabelDensity=1.15
         model.sizing.satelliteLabelScale=1.55;model.sizing.assistantFontScale=1.45
         model.sizing.buttonScale=0.8;model.sizing.spacingScale=0.8;model.sizing.panelScale=1.15
         try await Task.sleep(for:.milliseconds(850))
@@ -58,7 +67,7 @@ enum InterfaceScreens {
         for _ in 0..<20 where window.attachedSheet != nil { try await Task.sleep(for:.milliseconds(100)) }
         store.resetSizing()
         guard store.sizing==InterfaceSizing(),store.uiScale==1 else{throw DataError.invalid("还原尺寸失败")}
-        try Data("PASS 6 presets, independent satellite and assistant scales, measured native response text at 10.5/14/18.2/28 pt, independent font, layout, save, reload, reset, legacy config\n".utf8).write(to:directory.appendingPathComponent("sizing.txt"))
+        try Data("PASS 6 presets, station, metro, focus and platform groups, overview density, independent satellite and assistant scales, measured native response text at 10.5/14/18.2/28 pt, independent font, layout, save, reload, reset, legacy config\n".utf8).write(to:directory.appendingPathComponent("sizing.txt"))
     }
 
     static func run(store: RailwayMapStore, directory: URL) async throws {

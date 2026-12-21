@@ -113,6 +113,11 @@ public struct AtlasConfiguration: Codable, Sendable {
         public var fontScale = 1.0
         public var assistantFontScale = 1.0
         public var satelliteLabelScale = 1.0
+        public var stationLabelScale = 1.0
+        public var transitLabelScale = 1.0
+        public var highlightLabelScale = 1.0
+        public var platformLabelScale = 1.0
+        public var stationLabelDensity = 1.0
         public var buttonScale = 1.0
         public var panelScale = 1.0
         public var spacingScale = 1.0
@@ -329,6 +334,11 @@ public struct AtlasConfiguration: Codable, Sendable {
         try number(map.basemapDarkness, 0...1, "底图暗化")
         try number(interface.uiScale, 0.75...1.6, "界面缩放")
         try number(interface.assistantFontScale, 0.75...2, "GPT 字号")
+        try number(interface.stationLabelScale, 0.6...2, "铁路车站名")
+        try number(interface.transitLabelScale, 0.6...2, "地铁与市域站名")
+        try number(interface.highlightLabelScale, 0.6...2, "选中与高亮站名")
+        try number(interface.platformLabelScale, 0.6...2, "站台与出入口")
+        try number(interface.stationLabelDensity, 0.6...2, "总览站名密度")
         try number(interface.satelliteLabelScale, 0.75...1.8, "卫星地名")
         try number(interface.fontScale, 0.75...1.6, "文字大小")
         try number(interface.buttonScale, 0.7...1.5, "按钮大小")

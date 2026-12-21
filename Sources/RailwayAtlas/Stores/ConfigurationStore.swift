@@ -108,6 +108,11 @@ final class ConfigurationStore: ObservableObject {
         value.interface.fontScale = map.sizing.fontScale
         value.interface.assistantFontScale = map.sizing.assistantFontScale
         value.interface.satelliteLabelScale = map.sizing.satelliteLabelScale
+        value.interface.stationLabelScale = map.sizing.stationLabelScale
+        value.interface.transitLabelScale = map.sizing.transitLabelScale
+        value.interface.highlightLabelScale = map.sizing.highlightLabelScale
+        value.interface.platformLabelScale = map.sizing.platformLabelScale
+        value.interface.stationLabelDensity = map.sizing.stationLabelDensity
         value.interface.buttonScale = map.sizing.buttonScale
         value.interface.panelScale = map.sizing.panelScale
         value.interface.spacingScale = map.sizing.spacingScale
@@ -199,7 +204,12 @@ final class ConfigurationStore: ObservableObject {
         if map.enrichWikiColours != value.layers.enrichWikiColours { map.enrichWikiColours = value.layers.enrichWikiColours }
         map.uiScale = value.interface.uiScale
         map.sizing = InterfaceSizing(fontScale:value.interface.fontScale, buttonScale:value.interface.buttonScale, panelScale:value.interface.panelScale, spacingScale:value.interface.spacingScale,
-                                   assistantFontScale:value.interface.assistantFontScale, satelliteLabelScale:value.interface.satelliteLabelScale)
+                                   assistantFontScale:value.interface.assistantFontScale, satelliteLabelScale:value.interface.satelliteLabelScale,
+                                   stationLabelScale:value.interface.stationLabelScale,
+                                   transitLabelScale:value.interface.transitLabelScale,
+                                   highlightLabelScale:value.interface.highlightLabelScale,
+                                   platformLabelScale:value.interface.platformLabelScale,
+                                   stationLabelDensity:value.interface.stationLabelDensity)
         map.panelWidth = value.interface.panelWidth
         map.panelVisible = value.interface.panelVisible
         map.panelSize = value.interface.panelSize

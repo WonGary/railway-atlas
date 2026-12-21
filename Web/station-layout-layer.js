@@ -108,7 +108,7 @@ const StationLayoutLayer = (() => {
     refresh();
   }
   function refreshNumbers(entries, enabled, p) {
-    const scale=p.uiScale;
+    const scale=p.uiScale*p.platformLabelScale;
     const keep=new Set(), occupied=[];
     const candidates=enabled ? entries.filter(({feature:f})=>f.labelAnchors?.length &&
       (f.kind==="platform" && p.showsPlatformNumbers && f.platformLabel ||
