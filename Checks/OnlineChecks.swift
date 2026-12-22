@@ -87,6 +87,10 @@ enum OnlineChecks {
         TileProtocol.state.configure(data: fixture, status: 200)
         let repository = RailwayTileRepository(directory: root.appendingPathComponent("a"), session: session)
         let first = try await repository.load(key)
+        let headers=TileProtocol.state.sentHeaders
+        try check(headers.0?.hasPrefix("RailwayAtlas/") == true &&
+                  headers.0?.contains("https://github.com/WonGary/railway-atlas") == true &&
+                  headers.1 == nil,"native tiles send identifiable User-Agent without a fabricated Referer")
         let second = try await repository.load(key)
         try check(!first.cached && second.cached && TileProtocol.state.requestCount == 1, "second load reads SQLite without network")
         let reopened = RailwayTileRepository(directory: root.appendingPathComponent("a"), session: session)
@@ -371,7 +375,9 @@ private final class ProtocolState: @unchecked Sendable {
     private var data = Data()
     private var status = 200
     private var count = 0
+    private var userAgent:String?,referer:String?
     private var routes: [String: (Data, Int, String, TimeInterval)] = [:]
+    var sentHeaders:(String?,String?) {lock.lock();defer{lock.unlock()};return(userAgent,referer)}
     func configure(data: Data, status: Int) {
         lock.lock(); defer { lock.unlock() }
         self.data = data; self.status = status; routes = [:]
@@ -381,9 +387,11 @@ private final class ProtocolState: @unchecked Sendable {
         routes[host + path] = (data, status, cacheControl, delay)
     }
     var requestCount: Int { lock.lock(); defer { lock.unlock() }; return count }
-    func next(_ url: URL) -> (Data, Int, String, TimeInterval) {
+    func next(_ request:URLRequest) -> (Data, Int, String, TimeInterval) {
         lock.lock(); defer { lock.unlock() }
-        count += 1
+        count += 1;userAgent=request.value(forHTTPHeaderField:"User-Agent")
+        referer=request.value(forHTTPHeaderField:"Referer")
+        let url=request.url!
         return routes[(url.host ?? "") + url.path] ?? routes[url.host ?? ""] ?? (data, status, "max-age=600", 0)
     }
 }
@@ -394,7 +402,7 @@ private final class TileProtocol: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
-        let (data, status, control, delay) = Self.state.next(request.url!)
+        let (data, status, control, delay) = Self.state.next(request)
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
                                        headerFields: ["Cache-Control": control])!
         let work = DispatchWorkItem { [weak self] in

@@ -486,8 +486,9 @@ public actor RailwayTileRepository {
         try Task.checkCancellation()
         var request = URLRequest(url: url)
         request.timeoutInterval = key.layer.isMetro ? 18 : key.layer == .overview ? 30 : 8
-        request.setValue("RailwayAtlas/0.1.3 (native OSM railway viewer)", forHTTPHeaderField: "User-Agent")
-        request.setValue("railwayatlas://map", forHTTPHeaderField: "Referer")
+        let version=(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).flatMap{$0.isEmpty ? nil:$0} ?? "1.1.2"
+        request.setValue("RailwayAtlas/\(version) (https://github.com/WonGary/railway-atlas)", forHTTPHeaderField: "User-Agent")
+        // Native clients are not web pages. Do not fabricate a browser Referer.
         request.setValue("gzip, deflate", forHTTPHeaderField: "Accept-Encoding")
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, [200, 204].contains(http.statusCode) else {
