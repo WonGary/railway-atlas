@@ -1,0 +1,9 @@
+PREFIX k:<https://www.openstreetmap.org/wiki/Key:>
+PREFIX geo:<http://www.opengis.net/ont/geosparql#>
+PREFIX osm:<https://www.openstreetmap.org/>
+SELECT ?node ?name ?shape WHERE {
+  ?node a osm:node; k:railway "station"; k:name ?name; geo:hasGeometry/geo:asWKT ?shape .
+  FILTER NOT EXISTS { ?node k:station "subway" }
+  FILTER NOT EXISTS { ?node k:station "light_rail" }
+  FILTER NOT EXISTS { ?node k:subway "yes" }
+}

@@ -193,6 +193,20 @@ enum OnlineChecks {
                   "expired backup cache is refreshed while failed primary backs off")
 
         TileProtocol.state.configure(data: Data(), status: 503)
+        let coalesced=RailwayTileRepository(directory:root.appendingPathComponent("coalesced"),session:session)
+        TileProtocol.state.configure(data:Data(),status:403)
+        _=try? await coalesced.routingTile(key)
+        TileProtocol.state.route(host:"tiles.versatiles.org",data:versa,status:200,delay:0.1)
+        let beforeShared=TileProtocol.state.requestCount
+        let twin=try await withThrowingTaskGroup(of:RailTileResult.self){ group in
+            for _ in 0..<4 { group.addTask {try await coalesced.load(key)} }
+            var values=[RailTileResult]()
+            for try await hit in group {values.append(hit)}
+            return values
+        }
+        try check(twin.count==4 && twin.allSatisfy{$0.fallback} && TileProtocol.state.requestCount==beforeShared+1,"four simultaneous consumers share one independent fallback tile")
+        let reused=try await coalesced.viewportCached([key],source:RailwayTileRepository.defaultSource)
+        try check(reused.count==1 && reused.first?.features.lines.count==1 && TileProtocol.state.requestCount==beforeShared+1,"viewport reuses fallback without contacting blocked provider")
         let lowRepo = RailwayTileRepository(directory: root.appendingPathComponent("low"), session: session)
         let blocked=RailwayTileRepository(directory:root.appendingPathComponent("denied"),session:session)
         TileProtocol.state.configure(data:Data(),status:403)
@@ -206,6 +220,11 @@ enum OnlineChecks {
             }
         }
         try check(TileProtocol.state.requestCount==initial+1,"403 suppresses repeated routing requests")
+        await blocked.retrySources(respectDenials:true)
+        let paused=await blocked.primaryPaused(RailwayTileRepository.defaultSource)
+        let medium=RailTileKey(layer:.stationsMedium,tile:RailTile(z:7,x:66,y:44))
+        let forced=try? await blocked.load(medium,refresh:true)
+        try check(paused && forced==nil && TileProtocol.state.requestCount==initial+1,"viewport refresh respects explicit access denial")
         await blocked.retrySources()
         TileProtocol.state.configure(data:fixture,status:200)
         let recovered=try await blocked.routingTile(key)

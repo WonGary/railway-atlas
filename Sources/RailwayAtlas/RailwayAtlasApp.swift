@@ -13,6 +13,9 @@ struct RailwayAtlasApp: App {
     #endif
     init() {
         let map = RailwayMapStore(), assistant = AssistantStore(), configuration = ConfigurationStore()
+        if CommandLine.arguments.contains("--ui-smoke") && CommandLine.arguments.contains("--rail-speed-check") {
+            map.mapMode = .offline
+        }
         configuration.bind(map: map, assistant: assistant)
         _store = StateObject(wrappedValue: map)
         _assistant = StateObject(wrappedValue: assistant)

@@ -37,7 +37,9 @@ public enum RailTileContinuity {
             features.lines = features.lines.flatMap { original -> [RailLine] in
                 // MVT buffers can extend beyond a tile. Trim those too so
                 // adjacent tiles cannot reintroduce a second shifted stroke.
-                var parts = RailGeometryClip.segments(original.coordinates, inside: bounds)
+                let coords=original.coordinates
+                var parts = coords.count>=2 && coords.allSatisfy({bounds.contains($0)}) && !zip(coords,coords.dropFirst()).contains(where:{$0.0==$0.1})
+                    ? [coords] : RailGeometryClip.segments(coords, inside: bounds)
                 for overlap in overlaps {
                     parts = parts.flatMap { NationalMetroDisplay.outside($0, bounds: overlap) }
                     if parts.isEmpty { break }

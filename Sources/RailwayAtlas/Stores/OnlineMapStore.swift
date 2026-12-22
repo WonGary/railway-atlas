@@ -56,6 +56,7 @@ extension RailwayMapStore {
         wikiColourLoading = false
         let generation = UUID()
         viewportGeneration = generation
+        requestFirstFrame(plan,generation:generation)
         let repository = tileRepository, source = tileSource
         let online = mapMode == .apple
         tileZoom = plan.zoom
@@ -63,13 +64,14 @@ extension RailwayMapStore {
         onlineStatus = online ? "读取缓存并更新视野…" : "读取视野内缓存…"
         onlineError = nil
         failedTiles = 0
+        railAccessPaused = false
         fallbackTiles = 0
         tilesExpected = plan.keys.filter { !$0.layer.isMetro }.count
         tilesReady = 0
         viewportWork = Task { [weak self] in
             do {
-                if !force { try await Task.sleep(for: .milliseconds(220)) }
-                let cached = try await repository.cached(plan.keys, source: source)
+                if !force { try await Task.sleep(for: .milliseconds(65)) }
+                let cached = try await repository.viewportCached(plan.keys, source: source)
                 guard !Task.isCancelled, let self, self.viewportGeneration == generation else { return }
                 var received = Set(cached.map(\.key))
                 var replacements = Set(cached.filter {
@@ -96,8 +98,12 @@ extension RailwayMapStore {
                     }
                 }
                 self.tilesReady = received.filter { !$0.layer.isMetro }.count
-                self.publishTiles()
-                self.cacheStats = try await repository.stats()
+                if !self.tileFeatures.isEmpty || !self.onlineLines.isEmpty || !self.onlineStations.isEmpty {
+                    self.publishTiles()
+                }
+                let initialStats = try await repository.stats()
+                guard !Task.isCancelled,self.viewportGeneration==generation else{return}
+                self.cacheStats=initialStats
                 guard online else {
                     self.onlineLoading = false
                     self.onlineStatus = "缓存覆盖 \(self.tilesReady)/\(self.tilesExpected) · Z\(plan.zoom)"
@@ -106,16 +112,25 @@ extension RailwayMapStore {
                     }
                     return
                 }
-                self.onlineStatus = "加载视野内铁路 \(self.tilesReady)/\(self.tilesExpected)"
-                let fresh = Set(cached.filter { !$0.stale && !$0.fallback }.map(\.key))
-                let pending = plan.keys.filter { !$0.layer.isMetro && (force || !fresh.contains($0)) }
-                var remaining = pending
+                self.onlineStatus = "补充铁路细节 \(self.tilesReady)/\(self.tilesExpected)"
+                let fresh = Set(cached.filter { !$0.stale && (!$0.fallback || !force) }.map(\.key))
+                let pending = plan.keys.filter { !$0.layer.isMetro && !fresh.contains($0) }
+                let stations = pending.filter{$0.layer.isStations}
+                let tracks = pending.filter{!$0.layer.isStations}
+                var remaining = [RailTileKey]()
+                // Interleave the two layers in centre-first order. Do not queue all
+                // station work behind an entire screen of large track tiles.
+                for i in 0..<max(stations.count,tracks.count) {
+                    if i<tracks.count {remaining.append(tracks[i])}
+                    if i<stations.count {remaining.append(stations[i])}
+                }
+                var dirty=false
                 var running = 0
                 var lastPublished = Date.distantPast
                 var staleCount = 0
                 await withTaskGroup(of: TileAttempt.self) { group in
                     func fillSlots() {
-                        while running < 6, !remaining.isEmpty {
+                        while running < 6, !remaining.isEmpty, !Task.isCancelled {
                             let key = remaining.removeFirst()
                             running += 1
                             group.addTask {
@@ -139,7 +154,13 @@ extension RailwayMapStore {
                             self.tileFeatures = self.tileFeatures.filter { retained.contains($0.key) }
                             self.tileOrigins = self.tileOrigins.filter { retained.contains($0.key) }
                             self.fallbackKeys.formIntersection(retained)
-                            self.acceptTile(result)
+                            // A stale result is the same primary we already published.
+                            // A failed refresh must not trigger a second full assembly.
+                            if !result.cached || !cached.contains(where: {
+                                $0.key==result.key && $0.provider==result.provider && $0.fallback==result.fallback
+                            }) {
+                                if self.acceptTile(result) {dirty=true}
+                            }
                             if result.stale { staleCount += 1 }
                         } else {
                             self.failedTiles += 1
@@ -147,20 +168,31 @@ extension RailwayMapStore {
                         }
                         self.tilesReady = received.filter { !$0.layer.isMetro }.count
                         self.onlineStatus = self.tilesReady == self.tilesExpected ? "轨道已就绪" : "加载视野内铁路 \(self.tilesReady)/\(self.tilesExpected)"
-                        if Date().timeIntervalSince(lastPublished) > 0.8 {
+                        if dirty && Date().timeIntervalSince(lastPublished) > 0.8 {
+                            dirty=false
                             self.publishTiles()
-                            self.sourceStates = await repository.sourceStatus()
+                            let statuses=await repository.sourceStatus()
+                            guard !Task.isCancelled,self.viewportGeneration==generation else {group.cancelAll();break}
+                            self.sourceStates=statuses
                             lastPublished = .now
                         }
                         fillSlots()
                     }
                 }
                 guard !Task.isCancelled, self.viewportGeneration == generation else { return }
-                self.publishTiles()
+                if dirty {self.publishTiles()}
                 self.onlineLoading = false
-                self.cacheStats = try await repository.stats()
-                self.sourceStates = await repository.sourceStatus()
-                if self.failedTiles > 0 {
+                let finalStats=try await repository.stats()
+                let sources=await repository.sourceStatus()
+                let paused=await repository.primaryPaused(source)
+                guard !Task.isCancelled,self.viewportGeneration==generation else{return}
+                self.cacheStats=finalStats
+                self.sourceStates=sources
+                self.railAccessPaused=paused && self.failedTiles>0
+                if self.railAccessPaused {
+                    self.onlineStatus="详细图源暂停 · 已加载 \(self.tilesReady)/\(self.tilesExpected)"
+                    self.onlineError="主图源暂不可用，保留铁路概览和本地缓存。"
+                } else if self.failedTiles > 0 {
                     self.onlineStatus = "已加载 \(self.tilesReady)/\(self.tilesExpected) · \(self.failedTiles) 块待重试"
                 } else if staleCount > 0 {
                     self.onlineStatus = "使用已有缓存 · 部分更新暂不可用"
@@ -324,6 +356,21 @@ extension RailwayMapStore {
             }
             self.applyingConfiguration = true
             self.identityLedger = result.ledger
+            // Only retire the overview when a replacement is ready to draw.
+            self.committedRailKeys=Set(tiles.compactMap { key,value in
+                guard !key.layer.isMetro else{return nil}
+                if fallback.contains(key) && value.lines.isEmpty && value.stations.isEmpty{return nil}
+                return key
+            })
+            for key in requested where !key.layer.isMetro && !key.layer.isStations && !self.committedRailKeys.contains(key) {
+                let inherited=tiles.contains { parent,value in
+                    guard !parent.layer.isMetro,!parent.layer.isStations,parent.tile.z<key.tile.z,
+                          !value.lines.isEmpty else{return false}
+                    let shift=key.tile.z-parent.tile.z
+                    return key.tile.x>>shift==parent.tile.x && key.tile.y>>shift==parent.tile.y
+                }
+                if inherited {self.committedRailKeys.insert(key)}
+            }
             self.onlineLines = features.lines
             self.onlineStations = features.stations
             if !self.hiddenRoutes.isEmpty {
@@ -412,6 +459,7 @@ extension RailwayMapStore {
             let source = try RailwayTileRepository.normalizeSource(sourceDraft)
             tileSource = source
             UserDefaults.standard.set(source, forKey: "railway.tileSource")
+            committedRailKeys = []
             tileFeatures = [:]
             tileOrigins = [:]
             fallbackKeys = []
@@ -424,7 +472,7 @@ extension RailwayMapStore {
 
     func retryViewport() {
         Task {
-            await tileRepository.retrySources()
+            await tileRepository.retrySources(respectDenials:true)
             // Cancel/drain the active job and reset attempts/deadlines together;
             // clearing only completed keys makes old attempts look active.
             refreshViewport(force: true)
@@ -532,4 +580,135 @@ struct AtlasPlace: Identifiable {
         .init(name: "台北", coordinate: Coordinate(25.04, 121.54)),
         .init(name: "澳门", coordinate: Coordinate(22.17, 113.55), span: 0.12)
     ]
+}
+
+// Display-only. These small, indexed polylines never enter the routing graph,
+// the primary source cache, the feature index or the assistant's map context.
+struct RailFirstFrame:Sendable {
+    var lines:[RailTileKey:[RailCategory:[RailLine]]] = [:]
+    var stations:[RailTileKey:[RailStation]] = [:]
+}
+
+actor RailFirstReader {
+    static let shared=RailFirstReader()
+    private var bytes:Data?
+    private var hot:[RailTileKey:[RailCategory:[RailLine]]] = [:]
+    private var hotStops:[RailTile:[RailStation]] = [:]
+    private let bands:[RailCategory]=[.unknown,.below160,.speed160,.speed200,.speed250,.speed300,.speed350]
+
+    private struct Reader {
+        let raw:UnsafeRawBufferPointer
+        var pos:Int
+        let end:Int
+        mutating func read<T:FixedWidthInteger>(_:T.Type)->T? {
+            let n=MemoryLayout<T>.size
+            guard pos<=end-n else{return nil}
+            defer{pos+=n}
+            return T(littleEndian:raw.loadUnaligned(fromByteOffset:pos,as:T.self))
+        }
+    }
+    private func block(_ tile:RailTile, in raw:UnsafeRawBufferPointer,mainline:Bool=false)->Reader? {
+        let offset:Int
+        switch tile.z { case 2:offset=0;case 4:offset=16;case 6:offset=272;case 7:offset=mainline ? 20752:4368;default:return nil }
+        let header=8+(20752+16384+1)*4
+        guard tile.isValid,raw.count>=header else{return nil}
+        let index=8+4*(offset+(tile.x<<tile.z)+tile.y)
+        let start=header+Int(UInt32(littleEndian:raw.loadUnaligned(fromByteOffset:index,as:UInt32.self)))
+        let end=header+Int(UInt32(littleEndian:raw.loadUnaligned(fromByteOffset:index+4,as:UInt32.self)))
+        guard start<end,end<=raw.count else{return nil}
+        return Reader(raw:raw,pos:start,end:end)
+    }
+    private func ancestor(_ tile:RailTile,_ z:Int)->RailTile {
+        let shift=tile.z-z
+        return RailTile(z:z,x:tile.x>>shift,y:tile.y>>shift)
+    }
+    private func tracks(_ key:RailTileKey,_ raw:UnsafeRawBufferPointer)->[RailCategory:[RailLine]] {
+        if let prior=hot[key]{return prior}
+        let target=key.tile
+        let detailed=target.z>=8
+        let source=ancestor(target,detailed ? 7:target.z>=6 ? 6:target.z>=4 ? 4:2)
+        guard var r=block(source,in:raw,mainline:detailed) else{return [:]}
+        let bounds=target.bounds
+        let extent=detailed ? 16384:1024
+        let n=1<<(target.z-source.z), unit=extent/n
+        let left=(target.x-source.x*n)*unit,top=(target.y-source.y*n)*unit
+        var result=[RailCategory:[RailLine]]()
+        let prefix="overview/\(target.path)/"
+        while r.pos<r.end && !Task.isCancelled {
+            let id=r.pos
+            guard let band=r.read(UInt8.self),Int(band)<bands.count,let size=r.read(UInt16.self),
+                  size>1,r.pos+Int(size)*4<=r.end else{return [:]}
+            let category=bands[Int(band)]
+            var points=[Coordinate]()
+            var minX=Int.max,maxX=Int.min,minY=Int.max,maxY=Int.min
+            if detailed {
+                guard r.pos+8+Int(size)*4<=r.end else{return [:]}
+                minX=Int(r.read(UInt16.self)!);minY=Int(r.read(UInt16.self)!)
+                maxX=Int(r.read(UInt16.self)!);maxY=Int(r.read(UInt16.self)!)
+            } else {
+                let start=r.pos
+                for _ in 0..<Int(size) {
+                    let x=Int(r.read(Int16.self)!),y=Int(r.read(Int16.self)!)
+                    minX=min(x,minX);maxX=max(x,maxX);minY=min(y,minY);maxY=max(y,maxY)
+                }
+                r.pos=start
+            }
+            guard minX<=left+unit,maxX>=left,minY<=top+unit,maxY>=top else{r.pos+=Int(size)*4;continue}
+            points.reserveCapacity(Int(size))
+            for _ in 0..<Int(size) {
+                let x=Double(r.read(Int16.self)!),y=Double(r.read(Int16.self)!)
+                points.append(source.coordinate(x,y,extent:Double(extent)))
+            }
+            let parts=n==1 ? [points]:RailGeometryClip.segments(points,inside:bounds)
+            for (part,coords) in parts.enumerated() where coords.count>=2 {
+                result[category,default:[]].append(RailLine(id:prefix+"\(id)/\(part)",name:"铁路概览",
+                    coordinates:coords,tags:["railway":"rail","atlas:displayOnly":"yes"]))
+            }
+        }
+        if !Task.isCancelled {hot[key]=result}
+        return result
+    }
+    private func stations(_ tile:RailTile,_ raw:UnsafeRawBufferPointer)->[RailStation] {
+        let source=ancestor(tile,7)
+        if hotStops[source]==nil {
+            guard var r=block(source,in:raw) else{return []}
+            var pins=[RailStation]()
+            while r.pos<r.end {
+                guard let id=r.read(UInt64.self),let lon=r.read(Int32.self),let lat=r.read(Int32.self),
+                      let count=r.read(UInt16.self),r.pos+Int(count)<=r.end else{return []}
+                let name=String(decoding:raw[r.pos..<r.pos+Int(count)],as:UTF8.self)
+                r.pos+=Int(count)
+                pins.append(RailStation(id:"rapid/node/\(id)",name:name,
+                    coordinate:Coordinate(Double(lat)/1e7,Double(lon)/1e7),
+                    tags:["railway":"station","atlas:osm":"node/\(id)","atlas:source":"OpenStreetMap · 车站快照"]))
+            }
+            hotStops[source]=pins
+        }
+        let bounds=tile.bounds
+        return (hotStops[source] ?? []).filter{bounds.contains($0.coordinate)}
+    }
+    func read(_ keys:[RailTileKey],url:URL) throws ->RailFirstFrame {
+        try Task.checkCancellation()
+        if bytes==nil {
+            let data=try Data(contentsOf:url,options:.mappedIfSafe)
+            guard data.prefix(8).elementsEqual("RAILV002".utf8) else{throw DataError.invalid("铁路概览索引无效")}
+            bytes=data
+        }
+        if hot.count>72 { hot=hot.filter{keys.contains($0.key)} }
+        if hotStops.count>48 {hotStops.removeAll(keepingCapacity:true)}
+        return try bytes!.withUnsafeBytes{ raw in
+            var frame=RailFirstFrame()
+            for key in keys where !key.layer.isMetro {
+                try Task.checkCancellation()
+                if key.layer.isStations && key.tile.z>=10 {
+                    let pins=stations(key.tile,raw)
+                    if !pins.isEmpty{frame.stations[key]=pins}
+                } else if !key.layer.isStations && (2...12).contains(key.tile.z) {
+                    let rows=tracks(key,raw)
+                    if !rows.isEmpty{frame.lines[key]=rows}
+                }
+            }
+            return frame
+        }
+    }
 }

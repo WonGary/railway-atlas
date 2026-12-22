@@ -128,6 +128,12 @@ struct ContentView: View {
                 return
             }
             #endif
+            #if os(macOS)
+            if CommandLine.arguments.contains("--ui-smoke") && CommandLine.arguments.contains("--rail-speed-check") {
+                await OnlineUIValidation.runIfRequested(store:store,assistant:assistant)
+                return
+            }
+            #endif
             await store.start()
             let args = CommandLine.arguments
             if args.contains(JourneyInspectionValidation.flag),

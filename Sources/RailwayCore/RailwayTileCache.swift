@@ -93,6 +93,15 @@ final class RailwayTileCache: @unchecked Sendable {
     }
     deinit { sqlite3_close(db) }
 
+    func contains(_ key:RailTileKey,source:String) throws ->Bool {
+        let q=try prepare("SELECT 1 FROM tiles WHERE source=? AND layer=? AND z=? AND x=? AND y=?")
+        defer {sqlite3_finalize(q)}
+        bind(key,source:source,to:q)
+        let status=sqlite3_step(q)
+        guard status==SQLITE_DONE || status==SQLITE_ROW else{throw error()}
+        return status==SQLITE_ROW
+    }
+
     func read(_ key: RailTileKey, source: String) throws -> CachedRailTile? {
         let q = try prepare("SELECT data,fetched,expires FROM tiles WHERE source=? AND layer=? AND z=? AND x=? AND y=?")
         defer { sqlite3_finalize(q) }

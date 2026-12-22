@@ -148,7 +148,10 @@ public enum RailUrbanService {
     }
 
     public static func hasExplicitService(_ tags: [String: String]) -> Bool {
-        evidenceKeys.contains { !values(tags[$0]).isDisjoint(with: serviceValues) }
+        evidenceKeys.contains { key in
+            guard let value=tags[key] else{return false}
+            return !values(value).isDisjoint(with:serviceValues)
+        }
     }
 
     /// Retain lifecycle metadata on supported relations; visibility decides if
@@ -171,10 +174,10 @@ public enum RailUrbanService {
     }
 
     public static func line(_ tags: [String: String], routes: [RailRoute]) -> Bool {
-        guard permitsPassengerService(tags) else { return false }
-        return RailCategory.urbanTypes.contains(tags["railway"] ?? "")
+        let candidate = RailCategory.urbanTypes.contains(tags["railway"] ?? "")
             || (["rail", "narrow_gauge"].contains(tags["railway"] ?? "") && hasExplicitService(tags))
             || routes.contains { route($0.tags) }
+        return candidate && permitsPassengerService(tags)
     }
 
     public static func station(_ tags: [String: String], routes: [RailRoute]) -> Bool {
@@ -202,6 +205,9 @@ public enum RailSpeed {
 
     /// km/h by default. Conditional, design and non-numeric limits are not guessed.
     public static func parse(_ raw: String) -> Double? {
+        // Integer km/h is by far the common case in vector tiles.
+        if !raw.isEmpty, raw.utf8.allSatisfy({ (48...57).contains($0) }),
+           let n=Double(raw),n>0,n.isFinite {return n}
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard let match = expression.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)),
               let numberRange = Range(match.range(at: 1), in: value),
@@ -404,6 +410,7 @@ extension RailLine {
     public var appearance: RailAppearance { appearance(showMetroColors: true) }
 
     public func appearance(showMetroColors: Bool, depotBrightness: Double = 0.5) -> RailAppearance {
+        let category=self.category
         let urbanLifecycle = category == .construction && RailCategory.isUrbanLifecycle(tags)
         guard showMetroColors else {
             return RailAppearance(category: category, colors: [], isUrbanLifecycle: urbanLifecycle)

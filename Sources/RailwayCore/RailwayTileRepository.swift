@@ -30,6 +30,11 @@ public actor RailwayTileRepository {
     private let cacheCapacity: Int
     private let session: URLSession
     private var unavailableUntil: [String: Date] = [:]
+    private var deniedUntil:[String:Date]=[:]
+    private let pausedDefault:Bool
+    public func primaryPaused(_ source:String)->Bool {
+        (pausedDefault && source==Self.defaultSource) || (deniedUntil[source] ?? .distantPast) > .now
+    }
     private var lastFailure: [String: Date] = [:]
     private var sourceMessages: [String: String] = [:]
     private var openFreeMapTemplate: String?
@@ -48,6 +53,7 @@ public actor RailwayTileRepository {
     ]
 
     public init(directory: URL, session: URLSession? = nil, cacheCapacity: Int = RailCacheStats.capacity) {
+        pausedDefault = Bundle.main.object(forInfoDictionaryKey:"RailwayPublicSourcePaused") as? Bool == true
         databaseURL = directory.appendingPathComponent("railways.railcache")
         self.cacheCapacity = cacheCapacity
         let configuration = URLSessionConfiguration.ephemeral
@@ -97,7 +103,7 @@ public actor RailwayTileRepository {
             return RailTileResult(key: key, features: try decodedCache(previous, key: key, source: source), cached: true, stale: false)
         }
         do {
-            guard unavailableUntil[source, default: .distantPast] < .now else {
+            guard !primaryPaused(source),unavailableUntil[source, default: .distantPast] < .now else {
                 throw DataError.invalid(sourceMessages[source] ?? "图源暂不可用，请稍后重试")
             }
             return try await fetchAndSave(URL(string: "\(source)/\(key.path)")!, key: key, source: source)
@@ -118,6 +124,10 @@ public actor RailwayTileRepository {
             return cached.features
         }
         let features = try Self.decode(entry.data, key: key)
+        remember(features,entry:entry,identity:identity)
+        return features
+    }
+    private func remember(_ features:RailTileFeatures,entry:CachedRailTile,identity:String) {
         let cost = features.lines.reduce(0) { $0 + $1.coordinates.count * 16 + 512 } + features.stations.count * 768
             + features.memberships.reduce(0) { $0 + 96 + $1.value.count * 128 }
         if let old = decoded.removeValue(forKey: identity) { decodedCost -= old.cost }
@@ -129,7 +139,47 @@ public actor RailwayTileRepository {
                   let removed = decoded.removeValue(forKey: oldest) else { break }
             decodedCost -= removed.cost
         }
-        return features
+    }
+
+    // SQLite stays actor-isolated. Decode a bounded number of independent
+    // primary blobs concurrently; do not block the actor for a whole viewport.
+    public func viewportCached(_ keys:[RailTileKey],source:String) async throws ->[RailTileResult] {
+        let db=try database()
+        var out=[RailTileResult](),queue=[RailTileKey]()
+        for key in keys {
+            try Task.checkCancellation()
+            if key.layer.isMetro {out += try cached([key],source:source);continue}
+            if try db.contains(key,source:source) {queue.append(key)}
+            else if Self.supportsBackup(key) {out += try cached([key],source:source)}
+        }
+        return try await withThrowingTaskGroup(of:(RailTileKey,CachedRailTile,RailTileFeatures?).self){group in
+            var it=queue.makeIterator(),active=0
+            while true {
+                try Task.checkCancellation()
+                while active<3,let key=it.next() {
+                    guard let entry=try? db.read(key,source:source) else{continue}
+                    let id=source+"|"+key.path
+                    if var hit=decoded[id],hit.fetched==entry.fetched {
+                        hit.used = .now;decoded[id]=hit
+                        out.append(RailTileResult(key:key,features:hit.features,cached:true,stale:entry.expires < .now))
+                    } else {
+                        active+=1
+                        group.addTask {
+                            try Task.checkCancellation()
+                            return (key,entry,try? Self.decode(entry.data,key:key))
+                        }
+                    }
+                }
+                guard active>0,let (key,entry,features)=try await group.next() else{break}
+                active-=1
+                guard let features else{out += try cached([key],source:source);continue}
+                try Task.checkCancellation()
+                remember(features,entry:entry,identity:source+"|"+key.path)
+                out.append(RailTileResult(key:key,features:features,cached:true,stale:entry.expires < .now))
+            }
+            let order=Dictionary(keys.enumerated().map{($1,$0)},uniquingKeysWith:min)
+            return out.sorted{order[$0.key,default:0]<order[$1.key,default:0]}
+        }
     }
 
     public func cached(_ keys: [RailTileKey], source: String) throws -> [RailTileResult] {
@@ -146,7 +196,9 @@ public actor RailwayTileRepository {
                 let cacheKey = Self.backupKey(key, layer: layer)
                 if let entry = try? db.read(cacheKey, source: url),
                    let features = try? decodedCache(entry, key: cacheKey, source: url) {
-                    return RailTileResult(key: key, features: Self.subset(features, for: key), cached: true,
+                    let subset=Self.subset(features,for:key)
+                    guard !subset.lines.isEmpty || !subset.stations.isEmpty else{continue}
+                    return RailTileResult(key: key, features: subset, cached: true,
                                           stale: entry.expires < .now, provider: name, fallback: true)
                 }
             }
@@ -271,8 +323,7 @@ public actor RailwayTileRepository {
         if Self.supportsBackup(key) {
             return try await loadFast(key, source: source, previous: previous, refresh: refresh)
         }
-        var errors: [String] = []
-        if refresh || unavailableUntil[source, default: .distantPast] < .now {
+        if !primaryPaused(source) && (refresh || unavailableUntil[source, default: .distantPast] < .now) {
             let started = Date()
             do {
                 let result = try await fetchAndSave(URL(string: "\(source)/\(key.path)")!, key: key, source: source)
@@ -281,43 +332,34 @@ public actor RailwayTileRepository {
             } catch {
                 if Task.isCancelled { throw CancellationError() }
                 markFailed(source, error: error)
-                errors.append("OpenRailwayMap：\(error.localizedDescription)")
             }
         }
-        if let previous, let features = try? Self.decode(previous.data, key: key) {
+        if let previous, let features = try? decodedCache(previous,key:key,source:source) {
             return RailTileResult(key: key, features: features, cached: true, stale: true)
         }
-        guard Self.supportsBackup(key) else {
-            throw DataError.invalid(key.layer.isStations
-                ? "车站主源暂不可用。备用源的车站需放大后显示；已有缓存仍可浏览。"
-                : "全国铁路概览主源暂不可用。已保留缓存；可放大到城市使用备用源，或重试当前视野。")
-        }
-        // Independent tile hosts with different schemas, not aliases of the same server.
-        for (name, url, layer) in Self.backups {
-            do {
-                let backup = try await loadBackup(key, name: name, source: url, layer: layer, refresh: refresh)
-                return backup
-            } catch {
-                if Task.isCancelled { throw CancellationError() }
-                errors.append("\(name)：\(error.localizedDescription)")
-            }
-        }
-        throw DataError.invalid(errors.isEmpty ? "数据源暂不可用，已保留缓存" : errors.joined(separator: "；"))
+        if primaryPaused(source) {throw DataError.invalid("主图源未允许当前应用访问，已保留本地资料。")}
+        throw DataError.invalid(key.layer.isStations
+            ? "主图源暂不可用，放大可查看本地车站快照。"
+            : "详细铁路暂不可用，保留本地概览和已有缓存。")
     }
 
     public func cachedParents(_ keys: [RailTileKey], source: String) throws -> [RailTileResult] {
-        var candidates = Set<RailTileKey>()
+        var candidates = Set<RailTileKey>(), misses=Set<RailTileKey>()
         for key in keys where !key.layer.isMetro {
+            try Task.checkCancellation()
             let minimum = key.layer.isStations ? 10 : 3
             guard key.tile.z > minimum else { continue }
             for z in stride(from: key.tile.z - 1, through: minimum, by: -1) {
                 let shift = key.tile.z - z
                 let tile = RailTile(z: z, x: key.tile.x >> shift, y: key.tile.y >> shift)
                 let parent = RailTileKey(layer: key.layer.isStations ? .stations : z < 7 ? .overview : .tracks, tile: tile)
-                if let _ = try database().read(parent, source: source) {
+                if candidates.contains(parent){break}
+                if misses.contains(parent){continue}
+                if try database().contains(parent,source:source) {
                     candidates.insert(parent)
                     break
                 }
+                misses.insert(parent)
             }
         }
         return try cached(Array(candidates), source: source)
@@ -353,7 +395,7 @@ public actor RailwayTileRepository {
     /// A slow primary must not hold every viewport tile hostage. Start the
     /// independent backups after a short head start and cancel losing transfers.
     private func loadFast(_ key: RailTileKey, source: String, previous: CachedRailTile?, refresh: Bool) async throws -> RailTileResult {
-        let primaryEnabled = refresh || unavailableUntil[source, default: .distantPast] < .now
+        let primaryEnabled = !primaryPaused(source) && (refresh || unavailableUntil[source, default: .distantPast] < .now)
         return try await withThrowingTaskGroup(of: RailTileResult?.self) { group in
             if primaryEnabled {
                 group.addTask {
@@ -394,7 +436,7 @@ public actor RailwayTileRepository {
                         // fresh backup win the race and erase urban geometry.
                         continue
                     }
-                    if result.fallback && primaryEnabled {
+                    if result.fallback && primaryEnabled && !primaryPaused(source) && (unavailableUntil[source] ?? .distantPast) < .now {
                         unavailableUntil[source] = max(unavailableUntil[source] ?? .distantPast, Date().addingTimeInterval(30))
                         sourceMessages[source] = "响应较慢 · 暂时优先备用源"
                     }
@@ -402,7 +444,7 @@ public actor RailwayTileRepository {
                     return result
                 }
             }
-            if let previous, let features = try? Self.decode(previous.data, key: key) {
+            if let previous, let features = try? decodedCache(previous,key:key,source:source) {
                 return RailTileResult(key: key, features: features, cached: true, stale: true)
             }
             throw DataError.invalid("当前区域数据源暂不可用，已保留缓存；可重试当前视野")
@@ -452,6 +494,7 @@ public actor RailwayTileRepository {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status == 403 {
                 let id = healthSource ?? source
+                deniedUntil[id] = Date().addingTimeInterval(900)
                 lastFailure[id] = .now
                 sourceMessages[id] = "HTTP 403 · 图源拒绝访问，保留已有缓存"
                 unavailableUntil[id] = max(unavailableUntil[id] ?? .distantPast, Date().addingTimeInterval(15 * 60))
@@ -471,6 +514,7 @@ public actor RailwayTileRepository {
             let entry = CachedRailTile(data: data, fetched: .now,
                                       expires: Date().addingTimeInterval(Self.maxAge(http.value(forHTTPHeaderField: "Cache-Control"))))
             try database().save(key, source: source, entry: entry)
+            if !key.layer.isMetro {remember(features,entry:entry,identity:source+"|"+key.path)}
         }
         return RailTileResult(key: key, features: features, cached: false, stale: false)
     }
@@ -530,7 +574,7 @@ public actor RailwayTileRepository {
             if key.layer == .metroNetwork, let coverage = try cachedMetroNetwork(key, source: source) {
                 return coverage
             }
-            if let previous, let features = try? Self.decode(previous.data, key: key) {
+            if let previous, let features = try? decodedCache(previous,key:key,source:source) {
                 return RailTileResult(key: key, features: features, cached: true, stale: true, provider: "OSM 整线缓存")
             }
             throw DataError.invalid("地铁整线关系暂不可用，已保留缓存；可重试补齐")
@@ -555,7 +599,7 @@ public actor RailwayTileRepository {
                 errors.append(endpoint.title)
             }
         }
-        if let previous, let features = try? Self.decode(previous.data, key: key) {
+        if let previous, let features = try? decodedCache(previous,key:key,source:source) {
             return RailTileResult(key: key, features: features, cached: true, stale: true, provider: "OSM 线路色缓存")
         }
         throw DataError.invalid("线路色服务暂不可用：\(errors.joined(separator: " / "))")
@@ -600,17 +644,53 @@ public actor RailwayTileRepository {
         return result
     }
 
+    private struct BackupTransfer {
+        let id=UUID()
+        let task:Task<RailTileResult,Error>
+        var users:Set<UUID>
+    }
+    private var transfers=[RailTileKey:BackupTransfer]()
+    private func releaseBackup(_ key:RailTileKey,_ id:UUID,_ user:UUID) {
+        guard var t=transfers[key],t.id==id,t.users.remove(user) != nil else{return}
+        if t.users.isEmpty {
+            t.task.cancel()
+            transfers.removeValue(forKey:key)
+        } else {transfers[key]=t}
+    }
+    // Both the station and track requests use the same fallback MVT. At Z15
+    // up to four sibling cells also share that exact Z14 transfer.
+    private func sharedBackup(_ url:URL,key:RailTileKey,source:String) async throws ->RailTileResult {
+        try Task.checkCancellation()
+        let user=UUID()
+        var t:BackupTransfer
+        if let current=transfers[key] { t=current }
+        else {
+            t=BackupTransfer(task:Task {try await self.fetchAndSave(url,key:key,source:source)},users:[])
+        }
+        t.users.insert(user)
+        transfers[key]=t
+        let id=t.id,task=t.task
+        defer {releaseBackup(key,id,user)}
+        let result=try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            Task {await self.releaseBackup(key,id,user)}
+        }
+        try Task.checkCancellation()
+        return result
+    }
+
     private func loadBackup(_ key: RailTileKey, name: String, source: String, layer: RailTileLayer, refresh: Bool) async throws -> RailTileResult {
         let cacheKey = Self.backupKey(key, layer: layer)
         let previous = try database().read(cacheKey, source: source)
         if !refresh, let entry = previous, entry.expires > .now,
-           let features = try? Self.decode(entry.data, key: cacheKey) {
+           let features = try? decodedCache(entry,key:cacheKey,source:source) {
             return RailTileResult(key: key, features: Self.subset(features, for: key), cached: true,
                                   stale: false, provider: name, fallback: true)
         }
         let started = Date()
         do {
-            if !refresh, unavailableUntil[source, default: .distantPast] > .now { throw DataError.invalid("暂时退避") }
+            if primaryPaused(source) || (!refresh && unavailableUntil[source, default: .distantPast] > .now) { throw DataError.invalid("暂时退避") }
             try Task.checkCancellation()
             let url: URL
             if layer == .openMapTiles {
@@ -619,9 +699,7 @@ public actor RailwayTileRepository {
                 url = URL(string: template.replacingOccurrences(of: "{z}", with: "\(tile.z)")
                     .replacingOccurrences(of: "{x}", with: "\(tile.x)").replacingOccurrences(of: "{y}", with: "\(tile.y)"))!
             } else { url = URL(string: "\(source)/tiles/osm/\(cacheKey.tile.path)")! }
-            // Stay in the viewport's structured task, so panning away cancels
-            // the transfer instead of leaving detached fallback downloads.
-            let result = try await fetchAndSave(url, key: cacheKey, source: source)
+            let result = try await sharedBackup(url,key:cacheKey,source:source)
             markAvailable(source, since: started, message: "可用 · 基础轨道（无速度属性）")
             return RailTileResult(key: key, features: Self.subset(result.features, for: key),
                                   cached: result.cached, stale: result.stale, provider: name, fallback: true)
@@ -659,6 +737,7 @@ public actor RailwayTileRepository {
     }
 
     private func markFailed(_ source: String, error: Error) {
+        if primaryPaused(source) || (unavailableUntil[source] ?? .distantPast) > .now {return}
         lastFailure[source] = .now
         unavailableUntil[source] = max(unavailableUntil[source] ?? .distantPast, Date().addingTimeInterval(90))
         sourceMessages[source] = "暂不可用 · \(error.localizedDescription)"
@@ -670,12 +749,15 @@ public actor RailwayTileRepository {
         unavailableUntil[source] = nil
     }
 
-    public func retrySources() { unavailableUntil = [:] }
+    public func retrySources(respectDenials:Bool=false) {
+        if !respectDenials {deniedUntil=[:]}
+        unavailableUntil=deniedUntil
+    }
 
     public func sourceStatus() -> [RailSourceStatus] {
         let sources = [("OpenRailwayMap", Self.defaultSource)] + Self.backups.map { ($0.0, $0.1) }
             + [DataEndpoint.vk, .community, .primary].map { ($0.title, $0.rawValue) }
-        return sources.map { RailSourceStatus(id: $0.1, name: $0.0, status: sourceMessages[$0.1] ?? "备用就绪 · 尚未请求") }
+        return sources.map { RailSourceStatus(id: $0.1, name: $0.0, status: pausedDefault && $0.1==Self.defaultSource ? "HTTP 403 · 服务端未允许应用来源，暂停自动请求" : sourceMessages[$0.1] ?? "备用就绪 · 尚未请求") }
     }
 
     public func exportCache(to url: URL) throws { try database().export(to: url) }

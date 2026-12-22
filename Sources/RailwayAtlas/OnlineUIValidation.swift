@@ -22,6 +22,10 @@ enum OnlineUIValidation {
         var observations: [String] = []
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if arguments.contains("--rail-speed-check") {
+                try await RailwaySpeedValidation.run(directory)
+                NSApp.terminate(nil); return
+            }
             if arguments.contains("--crtransfer-sync-check") || arguments.contains("--crtransfer-reopen-check") {
                 let sync = arguments.contains("--crtransfer-sync-check")
                 let probe = directory.appendingPathComponent(sync ? "cr-sync.json" : "cr-reopen.json")

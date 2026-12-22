@@ -833,7 +833,7 @@ final class RailwayMapStore: ObservableObject {
             wikiWork?.cancel()
             wikiWork = nil
             wikiAttempted = []
-            publishTiles()
+            if !tileFeatures.isEmpty || !onlineLines.isEmpty { publishTiles() }
         }
     }
     @Published var wikiColourStatus = "浏览城市时自动补充百科线路色"
@@ -989,6 +989,72 @@ final class RailwayMapStore: ObservableObject {
 
     let tileRepository: RailwayTileRepository
     var viewportWork: Task<Void, Never>?
+    var firstFrameWork:Task<Void,Never>?
+    private var firstFrame=RailFirstFrame()
+    var committedRailKeys=Set<RailTileKey>()
+    @Published private(set) var overviewSegments=0
+    @Published private(set) var stationSnapshotCount=0
+    @Published var railAccessPaused=false
+
+    func requestFirstFrame(_ plan:RailTilePlan,generation:UUID) {
+        firstFrameWork?.cancel()
+        guard mapMode != .offline,let url=Self.resourceURL("rail-first",extension:"bin") else{return}
+        firstFrameWork=Task(priority:.userInitiated) { [weak self] in
+            do {
+                let value=try await RailFirstReader.shared.read(plan.keys,url:url)
+                guard let self,!Task.isCancelled,viewportGeneration==generation,mapMode != .offline else{return}
+                let hadData = !firstFrame.lines.isEmpty || !firstFrame.stations.isEmpty
+                firstFrame=value
+                if hadData || !value.lines.isEmpty || !value.stations.isEmpty {
+                    visibleNeedsRebuild=true
+                    rebuildVisible()
+                }
+            } catch { /* A missing supplementary file must not stop the main source. */ }
+        }
+    }
+    private func addOverview(to grouped:inout [RailAppearance:[RailLine]],policy:RailVisibilityPolicy)->Int {
+        guard mapMode != .offline,policy.networkVisible(.railway),let bounds=renderBounds else{return 0}
+        var count=0
+        for key in firstFrame.lines.keys.sorted(by:{$0.path<$1.path}) where !committedRailKeys.contains(key) {
+            guard (lastTileKeys.isEmpty || lastTileKeys.contains(key)),let groups=firstFrame.lines[key] else{continue}
+            for (band,lines) in groups where policy.categoryVisible(band) {
+                let style=RailAppearance(category:band,colors:[])
+                for line in lines {
+                    if linePaths[line.id]==nil {
+                        let parts=line.coordinates.allSatisfy {bounds.contains($0)} ? [line.coordinates] : RailGeometryClip.segments(line.coordinates,inside:bounds)
+                        if parts.isEmpty {continue}
+                        let path=CGMutablePath()
+                        for part in parts {
+                            for (j,v) in part.enumerated(){
+                                let m=v.mapPoint, p=CGPoint(x:m.x,y:m.y)
+                                if j==0 {path.move(to:p)} else{path.addLine(to:p)}
+                            }
+                        }
+                        linePaths[line.id]=path.copy()
+                        clippedGeometry[line.id]=parts
+                    }
+                    grouped[style,default:[]].append(line)
+                    count+=1
+                }
+            }
+        }
+        return count
+    }
+    private func addStationSnapshot(to pins:inout [RailStation],policy:RailVisibilityPolicy)->Int {
+        guard mapMode != .offline,showsStations,policy.networkVisible(.railway),let bounds=renderBounds else{return 0}
+        guard displayZoom>=10 || !automaticDetail else{return 0}
+        var count=0,seen=Set(pins.map{$0.tags["atlas:osm"] ?? $0.id})
+        let byName=Dictionary(grouping:pins,by:{$0.name})
+        for (key,rows) in firstFrame.stations where !committedRailKeys.contains(key) && lastTileKeys.contains(key) {
+            for row in rows where bounds.contains(row.coordinate) {
+                guard seen.insert(row.tags["atlas:osm"] ?? row.id).inserted,
+                      !(byName[row.name] ?? []).contains(where:{RailTrackJourney.metres($0.coordinate,row.coordinate)<250})
+                else{continue}
+                if let pin=policy.visible(row){pins.append(pin);count+=1}
+            }
+        }
+        return count
+    }
     var metroWork: Task<Void, Never>?
     var metroGeneration = UUID()
     var metroKeys: [RailTileKey] = []
@@ -1145,6 +1211,10 @@ final class RailwayMapStore: ObservableObject {
         if CommandLine.arguments.contains("--render-performance") { mapMode = .offline }
         if !onlineStarted {
             onlineStarted = true
+            if mapMode != .offline && firstFrameWork==nil && !CommandLine.arguments.contains("--ui-smoke") {
+                requestFirstFrame(RailTilePlan(bounds:MapBounds(region:region),width:viewportWidth),
+                                  generation:viewportGeneration)
+            }
             Task.detached(priority: .utility) { _ = BundledMetroPalette.cityCount }
             if !CommandLine.arguments.contains("--ui-smoke"), showsNationalMetroOverview {
                 loadNationalMetroOverview()
@@ -1215,6 +1285,7 @@ final class RailwayMapStore: ObservableObject {
     }
 
     func station(withID id: String) -> RailStation? {
+        if id.hasPrefix("rapid/node/") {return visibleStations.first{$0.id==id}}
         if id.hasPrefix("cn-node:"),let pin=ChinaRailOffline.atID[id]{return pin.stop.pin}
         if let pin=stationBoardPins.first(where:{ $0.id==id }) { return pin }
         if id.hasPrefix("line-entry:"),let p=NationalDirectoryPins.byName[String(id.dropFirst("line-entry:".count))],p.id==id {return p}
@@ -1356,6 +1427,9 @@ final class RailwayMapStore: ObservableObject {
             grouped[style, default: []].append(line)
         }
         visibleLines = visible
+        // Supplemental strokes are never part of visibleLines, selection, search or routing.
+        let quickCount=addOverview(to:&grouped,policy:policy)
+        if quickCount != overviewSegments { overviewSegments=quickCount }
         var displayedStations = showsStations ? candidateStations.compactMap { i in
             policy.visible(sourceStations[i], facts: prepared.stationDisplay[i])
         } : []
@@ -1379,6 +1453,8 @@ final class RailwayMapStore: ObservableObject {
                 }
             }
         }
+        let stationCount=addStationSnapshot(to:&displayedStations,policy:policy)
+        if stationCount != stationSnapshotCount {stationSnapshotCount=stationCount}
         visibleStations = displayedStations
         renderGroups = grouped.map { style, lines in
             let ids = lines.map(\.id)
@@ -1474,6 +1550,8 @@ final class RailwayMapStore: ObservableObject {
     }
 
     func changeMode(_ mode: MapMode) {
+        firstFrameWork?.cancel();firstFrame=RailFirstFrame();committedRailKeys=[]
+        railAccessPaused=false
         assemblyTask?.cancel()
         assemblyTask = nil
         assemblyID = UUID()

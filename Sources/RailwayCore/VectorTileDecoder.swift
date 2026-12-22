@@ -42,6 +42,7 @@ public enum VectorTileDecoder {
         guard isTrack || isStation else { return }
         var vertexBudget = 1_000_000
         for (index, feature) in features.enumerated() {
+            if index.isMultiple(of:256) {try Task.checkCancellation()}
             var r = ProtoReader(feature)
             var tags: [String: String] = [:], geometry = Data(), type: UInt64 = 0
             while let field = try r.field() {

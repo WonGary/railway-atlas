@@ -1,0 +1,7 @@
+PREFIX k:<https://www.openstreetmap.org/wiki/Key:>
+PREFIX geo:<http://www.opengis.net/ont/geosparql#>
+PREFIX osm:<https://www.openstreetmap.org/>
+SELECT ?way ?speed ?shape WHERE {
+ ?way a osm:way; k:railway "rail"; k:usage "main"; geo:hasGeometry/geo:asWKT ?shape .
+ OPTIONAL { ?way k:maxspeed ?speed }
+}

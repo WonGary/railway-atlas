@@ -34,7 +34,8 @@ struct PreparedMapData: Sendable {
         var counts: [RailCategory: Int] = [:], routes: [String: RailRoute] = [:]
         var routeLines: [String: [RailLine]] = [:], namedLines: [String: [RailLine]] = [:]
         self.lines = source.map { line in
-            let category = line.category
+            let display = RailLineDisplayFacts(line)
+            let category = display.category
             let bounds = MapBounds(points: line.coordinates)
             if line.tags["atlas:routeOverlay"] != "yes" { counts[category, default: 0] += 1 }
             for route in line.routes ?? [] {
@@ -47,8 +48,10 @@ struct PreparedMapData: Sendable {
                 let key = "named|\(line.tags["network"] ?? "")|\(line.tags["operator"] ?? "")|\(line.tags["name"] ?? "")|\(line.tags["ref"] ?? "")"
                 namedLines[key, default: []].append(line)
             }
-            return Line(display: RailLineDisplayFacts(line),
-                        bounds: bounds, baseStyle: line.appearance(showMetroColors: true, depotBrightness: 1),
+            let style = category == .urban ? line.appearance(showMetroColors:true, depotBrightness:1) :
+                RailAppearance(category:category, colors:[], isUrbanLifecycle:category == .construction && RailCategory.isUrbanLifecycle(line.tags))
+            return Line(display: display,
+                        bounds: bounds, baseStyle: style,
                         depot: line.tags["service"] != nil || line.tags["depot"] == "yes",
                         // A relation response may contain only one clipped
                         // part of a long OSM way. Keep its other base fragments.

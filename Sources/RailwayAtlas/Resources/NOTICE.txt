@@ -92,3 +92,9 @@ https://dcxjegi.cn/portal/metadata/899cdd10-14f1-4cfa-8a97-c652f59e7b4e
 https://www.arcgis.com/home/item.html?id=ad0c649755114b3cb3be0091696129df
 https://www.arcgis.com/home/item.html?id=aedd7859f01a47ada9019dca344b644f
 https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-1-states-provinces/
+
+铁路快速预览 · rail-first.bin
+© OpenStreetMap contributors (ODbL 1.0), https://www.openstreetmap.org/copyright
+数据通过 https://qlever.dev/api/osm-planet 提取。2026 年 12 月 22 日取得的干线与车站节点仅用于地图浏览。速度分类不能替代具体区间的运行限速。未提供完整支线、站场和站台资料。
+广域概览使用原有的 OpenStreetMap 速度分组及 Natural Earth 1:10m Railroads（公共领域）数据。
+https://www.naturalearthdata.com/downloads/10m-cultural-vectors/railroads/

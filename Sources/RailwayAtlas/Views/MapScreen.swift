@@ -483,11 +483,18 @@ struct MapScreen: View {
             if isShowing(.counter) {
                 HStack(spacing: 5 * uiScale) {
                     Image(systemName: store.mapMode.icon)
-                    Text("\(store.visibleLines.count) 区段 · \(store.visibleStations.count) 车站").monospacedDigit()
+                    if store.displayZoom<10 && store.visibleStations.isEmpty && store.automaticDetail && store.mapMode != .offline {
+                        Text("\(store.visibleLines.count + store.overviewSegments) 区段 · 放大查看车站").monospacedDigit()
+                    } else {
+                        Text("\(store.visibleLines.count + store.overviewSegments) 区段 · \(store.visibleStations.count) 车站").monospacedDigit()
+                    }
                     if store.mapMode != .apple {
                         Text(store.mapMode == .cached ? "· 缓存铁路" : "· 本地地图包").foregroundStyle(.secondary)
                     }
                 }.atlasFont(.caption2)
+            }
+            if store.mapMode != .offline && (store.overviewSegments>0 || store.stationSnapshotCount>0) {
+                Text(store.overviewSegments>0 ? (store.stationSnapshotCount>0 ? "含铁路概览和本地车站" : "含本地铁路概览") : "含本地车站快照").atlasFont(.caption2).foregroundStyle(.secondary)
             }
             if store.mapMode != .offline && store.showsNationalMetroOverview
                 && store.displayZoom < 8 && store.categories.contains(.urban) {
@@ -504,10 +511,10 @@ struct MapScreen: View {
             }
             if store.mapMode != .offline && (store.failedTiles > 0 || store.onlineError != nil || store.metroNeedsRetry) {
                 HStack {
-                    Label(store.mapMode == .cached ? "部分层级未缓存" : "部分数据待补齐", systemImage: "exclamationmark.circle")
+                    Label(store.mapMode == .cached ? "部分层级未缓存" : store.railAccessPaused ? "主图源拒绝访问 · 已保留可用资料" : "部分数据待补齐", systemImage: "exclamationmark.circle")
                         .atlasFont(.caption2).foregroundStyle(.orange)
                     Spacer()
-                    if store.mapMode == .apple { Button("重试") { store.retryViewport() }.atlasFont(.caption2) }
+                    if store.mapMode == .apple && (!store.railAccessPaused || store.metroNeedsRetry) { Button("重试") { store.retryViewport() }.atlasFont(.caption2) }
                 }
             }
             if store.showsMetroPreview { Text("南昌整线预览 · 联网后更新").atlasFont(.caption2).foregroundStyle(.secondary) }
