@@ -22,6 +22,12 @@ final class RailwayMapStore: ObservableObject {
     }()
     @Published var stationBoardPins: [RailStation] = [] { didSet { visibleNeedsRebuild = true } }
     @Published private(set) var lineFocus: MapLineFocus?
+    @Published private(set) var routeProfileRoute: RailRoute?
+    @Published private(set) var routeProfile: RailRouteProfile?
+    @Published private(set) var routeProfileIntervals: [RailRouteProfileInterval] = []
+    @Published private(set) var routeProfileStatus = ""
+    @Published private(set) var routeProfileLoading = false
+    private var routeProfileWork: Task<Void, Never>?
     typealias OverviewLoad = @Sendable (String, [String]?) async throws -> LineOverviewReader.Result?
     private let loadOverview: OverviewLoad
     typealias StationLookup = @Sendable (LineOverviewReader.Result, InspectionLine) async throws -> [RailStation]
@@ -280,7 +286,82 @@ final class RailwayMapStore: ObservableObject {
         loadDirections(MetroCitySpec.at(Coordinate(region.center.latitude,region.center.longitude)))
     }
 
+    func locateProfile(_ profile:RailRouteProfile,_ component:Int,_ km:Double) {
+        guard lineFocus?.relationID == profile.relationID, profile.parts.indices.contains(component) else {return}
+        let path = profile.parts[component]
+        var remaining = km * 1000
+        for i in 1..<path.count {
+            let a = path[i-1], b = path[i]
+            let distance = RailTrackJourney.metres(a,b)
+            if remaining <= distance || i == path.count-1 {
+                let f = min(1,max(0,remaining/max(0.000001,distance)))
+                releaseLineFit()
+                region = MKCoordinateRegion(center:CLLocationCoordinate2D(latitude:a.latitude+(b.latitude-a.latitude)*f,
+                    longitude:a.longitude+(b.longitude-a.longitude)*f),span:MKCoordinateSpan(latitudeDelta:0.018,longitudeDelta:0.025))
+                cameraRevision += 1
+                return
+            }
+            remaining -= distance
+        }
+    }
+
+    func prepareRouteProfile(_ route: RailRoute) {
+        routeProfileWork?.cancel()
+        routeProfileWork = nil
+        routeProfileRoute = route
+        routeProfile = nil
+        routeProfileIntervals = []
+        let rawID = route.id.hasPrefix("relation/") ? String(route.id.dropFirst("relation/".count)) : ""
+        let queryable = !rawID.isEmpty && rawID.allSatisfy { $0 >= "0" && $0 <= "9" }
+        routeProfileStatus = queryable ? "" : "当前地图源未提供可查询的 OSM 关系编号。"
+        routeProfileLoading = false
+    }
+
+    func loadRouteProfile() {
+        guard let route = routeProfileRoute, mapMode == .apple else { return }
+        routeProfileWork?.cancel()
+        routeProfile = nil
+        routeProfileIntervals = []
+        routeProfileStatus = "正在读取全线几何…"
+        routeProfileLoading = true
+        let relationID = route.id, camera = cameraRevision
+        routeProfileWork = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let value = try await tileRepository.loadRouteProfile(relationID: relationID)
+                guard !Task.isCancelled, routeProfileRoute?.id == relationID, lineFocus?.relationID == relationID else { return }
+                let loadedLines = activeLines
+                let intervals = await Task.detached(priority: .userInitiated) {
+                    value.intervals(for: loadedLines)
+                }.value
+                guard !Task.isCancelled, routeProfileRoute?.id == relationID, lineFocus?.relationID == relationID else { return }
+                routeProfile = value
+                if route.name == route.id { routeProfileRoute?.name = value.label }
+                routeProfileIntervals = intervals
+                routeProfileStatus = ""
+                if var focus = lineFocus, focus.relationID == relationID, focus.directionID == nil {
+                    focus.paths = value.parts
+                    focus.revision = UUID()
+                    lineFocus = focus
+                    if camera == cameraRevision { fitLine(value.parts.flatMap { $0 }) }
+                }
+            } catch {
+                guard !Task.isCancelled, routeProfileRoute?.id == relationID, lineFocus?.relationID == relationID else { return }
+                routeProfile = nil
+                routeProfileStatus = "全线几何暂不可用：\(error.localizedDescription)"
+            }
+            routeProfileLoading = false
+        }
+    }
+
     func clearLineFocus() {
+        routeProfileWork?.cancel()
+        routeProfileWork = nil
+        routeProfileRoute = nil
+        routeProfile = nil
+        routeProfileIntervals = []
+        routeProfileStatus = ""
+        routeProfileLoading = false
         cancelOverview()
         pendingDirection=nil
         releaseLineFit()
@@ -310,9 +391,12 @@ final class RailwayMapStore: ObservableObject {
         lineFocus = MapLineFocus(title: route.name, featureID: selectedLine?.id, routeKey: route.visibilityKey,
                                  relationID: route.id, paths: paths,
                                  pathColor: (route.tags["colour"] ?? route.tags["color"]).flatMap(RailColor.init))
+        prepareRouteProfile(route)
         fitLine(paths.flatMap { $0 })
-        pendingDirection = (route.id, true, cameraRevision)
-        loadDirections(MetroCitySpec.at(location))
+        if route.isUrbanTransit {
+            pendingDirection = (route.id, true, cameraRevision)
+            loadDirections(MetroCitySpec.at(location))
+        }
         labelRevision += 1
     }
 
@@ -330,8 +414,9 @@ final class RailwayMapStore: ObservableObject {
                                routes: (directions.byStop[stop.id] ?? [direction]).map(\.route))
         }
         stationBoardPins = pins
-        lineFocus = MapLineFocus(title: direction.name, paths: paths, pathColor: RailColor(direction.color),
-                                 directionID: direction.id, directionStops: ids)
+        lineFocus = MapLineFocus(title: direction.name, relationID: direction.id, paths: paths,
+                                 pathColor: RailColor(direction.color), directionID: direction.id, directionStops: ids)
+        prepareRouteProfile(direction.route)
         #if os(macOS)
         inspectorPane = .feature; inspectorVisible = true
         #endif

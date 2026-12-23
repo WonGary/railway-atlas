@@ -15,6 +15,250 @@ public struct Coordinate: Codable, Equatable, Sendable {
     }
 }
 
+public struct RailRouteProfileInterval: Identifiable, Equatable, Sendable {
+    public let wayReference: String
+    public let component: Int
+    public let startKilometres: Double
+    public let endKilometres: Double
+    public let tags: [String: String]
+    public var id: String {
+        "\(wayReference)/\(component)/\(Int((startKilometres * 1000).rounded()))/\(Int((endKilometres * 1000).rounded()))"
+    }
+}
+
+public struct RailRouteProfile: Equatable, Sendable {
+    public let relationID: String
+    public let label: String
+    /// Each API geometry component remains independent so branches are not
+    /// presented as one ordered train path.
+    public let parts: [[Coordinate]]
+    public let partLengthsKilometres: [Double]
+    public let lengthKilometres: Double
+    public let fetchedAt: Date
+    public var sourceURL: String { "https://openrailwaymap.app/api/route/\(relationID.replacingOccurrences(of: "relation/", with: ""))" }
+
+    public static func decode(_ data: Data, relationID: String, fetchedAt: Date = .now) throws -> Self {
+        let rawID = relationID.hasPrefix("relation/") ? String(relationID.dropFirst(9)) : ""
+        guard Int64(rawID).map({ $0 > 0 }) == true, rawID.allSatisfy({ $0 >= "0" && $0 <= "9" }), data.count <= 20_000_000,
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              root["type"] as? String == "Feature",
+              let geometry = root["geometry"] as? [String: Any],
+              let kind = geometry["type"] as? String,
+              let coordinates = geometry["coordinates"] as? [Any] else {
+            throw DataError.invalid("线路 API 返回了无法识别的几何")
+        }
+        guard let apiID = root["id"] as? NSNumber, CFGetTypeID(apiID) != CFBooleanGetTypeID(), apiID.stringValue == rawID else {
+            throw DataError.invalid("线路 API 返回了另一条关系")
+        }
+        func point(_ value: Any) -> Coordinate? {
+            guard let pair = value as? [Any], pair.count >= 2,
+                  let lon = pair[0] as? NSNumber, let lat = pair[1] as? NSNumber,
+                  CFGetTypeID(lon) != CFBooleanGetTypeID(), CFGetTypeID(lat) != CFBooleanGetTypeID(),
+                  lon.doubleValue.isFinite, lat.doubleValue.isFinite,
+                  abs(lon.doubleValue) <= 180, abs(lat.doubleValue) <= 85 else { return nil }
+            return Coordinate(lat.doubleValue, lon.doubleValue)
+        }
+        let rawParts: [[Any]]
+        switch kind {
+        case "LineString": rawParts = [coordinates]
+        case "MultiLineString":
+            rawParts = try coordinates.map { value in
+                guard let part = value as? [Any] else { throw DataError.invalid("线路几何分支格式无效") }
+                return part
+            }
+        default: throw DataError.invalid("线路几何类型暂不支持：\(kind)")
+        }
+        guard !rawParts.isEmpty, rawParts.count <= 128 else {
+            throw DataError.invalid("线路几何分支数量无效")
+        }
+        let parts = try rawParts.map { raw -> [Coordinate] in
+            guard raw.count >= 2 else { throw DataError.invalid("线路几何分支点数不足") }
+            let decoded = raw.compactMap(point)
+            guard decoded.count == raw.count else { throw DataError.invalid("线路几何含无效坐标") }
+            return decoded
+        }
+        let vertices = parts.reduce(0) { $0 + $1.count }
+        guard vertices <= 200_000 else {
+            throw DataError.invalid("线路几何点数超出上限")
+        }
+        func metres(_ a: Coordinate, _ b: Coordinate) -> Double {
+            let r = Double.pi / 180
+            let lat1 = a.latitude * r, lat2 = b.latitude * r
+            let dLat = lat2 - lat1, dLon = (b.longitude - a.longitude) * r
+            let h = sin(dLat / 2) * sin(dLat / 2) + cos(lat1) * cos(lat2) * sin(dLon / 2) * sin(dLon / 2)
+            return 6_371_008.8 * 2 * atan2(sqrt(h), sqrt(max(0, 1 - h)))
+        }
+        let lengths = parts.map { part in
+            zip(part, part.dropFirst()).reduce(0.0) { $0 + metres($1.0, $1.1) } / 1000
+        }
+        let properties = root["properties"] as? [String: Any] ?? [:]
+        let label = properties["label"] as? String ?? "铁路关系 \(relationID)"
+        return Self(relationID: "relation/\(rawID)", label: label, parts: parts,
+                    partLengthsKilometres: lengths, lengthKilometres: lengths.reduce(0, +), fetchedAt: fetchedAt)
+    }
+
+    /// Maps only exact relation-member way features onto API geometry. Ambiguous
+    /// branches and nearby non-member lines stay out of the profile.
+    public func intervals(for lines: [RailLine], toleranceMetres: Double = 12) -> [RailRouteProfileInterval] {
+        guard toleranceMetres.isFinite, toleranceMetres > 0,
+              parts.reduce(0, { $0 + $1.count }) <= 4_000 else { return [] }
+        func metres(_ a: Coordinate, _ b: Coordinate) -> Double {
+            let radians = Double.pi / 180
+            let lat1 = a.latitude * radians, lat2 = b.latitude * radians
+            let dLat = lat2 - lat1, dLon = (b.longitude - a.longitude) * radians
+            let h = sin(dLat / 2) * sin(dLat / 2) + cos(lat1) * cos(lat2) * sin(dLon / 2) * sin(dLon / 2)
+            return 6_371_008.8 * 2 * atan2(sqrt(h), sqrt(max(0, 1 - h)))
+        }
+        func sample(_ path: [Coordinate]) -> [Coordinate] {
+            guard path.count >= 2 else { return path }
+            let distances = zip(path, path.dropFirst()).map { metres($0.0, $0.1) }
+            let total = distances.reduce(0, +)
+            guard total.isFinite, total > 0 else { return [path[0], path[path.count - 1]] }
+            let count = min(64, max(2, Int(ceil(total / 50)) + 1))
+            guard total / Double(count - 1) <= 250 else { return [] }
+            var samples = [Coordinate]()
+            samples.reserveCapacity(count)
+            for index in 0..<count {
+                let target = total * Double(index) / Double(count - 1)
+                var cursor = 0.0
+                for segment in distances.indices {
+                    let length = distances[segment]
+                    if target <= cursor + length || segment == distances.count - 1 {
+                        let fraction = length > 0 ? min(1, max(0, (target - cursor) / length)) : 0
+                        let a = path[segment], b = path[segment + 1]
+                        samples.append(Coordinate(a.latitude + (b.latitude - a.latitude) * fraction,
+                                                   a.longitude + (b.longitude - a.longitude) * fraction))
+                        break
+                    }
+                    cursor += length
+                }
+            }
+            return samples
+        }
+        let indexedLengths = parts.map { part in zip(part, part.dropFirst()).map { metres($0.0, $0.1) } }
+        struct Projection { let kilometre: Double; let distance: Double; let ambiguous: Bool }
+        func project(_ point: Coordinate, onto path: [Coordinate], lengths: [Double]) -> Projection? {
+            guard path.count >= 2, lengths.count == path.count - 1 else { return nil }
+            let xScale = 111_195.0 * cos(point.latitude * .pi / 180)
+            let yScale = 111_195.0
+            var cumulative = 0.0
+            var bestDistance = Double.infinity, bestKilometre = 0.0
+            var alternateDistance = Double.infinity, alternateKilometre = 0.0
+            for index in 1..<path.count {
+                let a = path[index - 1], b = path[index]
+                let ax = (a.longitude - point.longitude) * xScale
+                let ay = (a.latitude - point.latitude) * yScale
+                let bx = (b.longitude - point.longitude) * xScale
+                let by = (b.latitude - point.latitude) * yScale
+                let dx = bx - ax, dy = by - ay
+                let denominator = dx * dx + dy * dy
+                let fraction = denominator > 0 ? min(1, max(0, -(ax * dx + ay * dy) / denominator)) : 0
+                let distance = hypot(ax + fraction * dx, ay + fraction * dy)
+                let segmentLength = lengths[index - 1]
+                let kilometre = cumulative + segmentLength * fraction / 1000
+                if distance < bestDistance {
+                    if bestDistance.isFinite && abs(kilometre - bestKilometre) > 0.15 {
+                        alternateDistance = bestDistance; alternateKilometre = bestKilometre
+                    }
+                    bestDistance = distance; bestKilometre = kilometre
+                } else if abs(kilometre - bestKilometre) > 0.15 && distance < alternateDistance {
+                    alternateDistance = distance; alternateKilometre = kilometre
+                }
+                cumulative += segmentLength / 1000
+            }
+            guard bestDistance.isFinite else { return nil }
+            let ambiguous = alternateDistance.isFinite && alternateDistance - bestDistance <= 15
+                && abs(alternateKilometre - bestKilometre) > 0.15
+            return Projection(kilometre: bestKilometre, distance: bestDistance, ambiguous: ambiguous)
+        }
+        var results = [RailRouteProfileInterval](), seen = Set<String>()
+        var examined = 0
+        for line in lines where line.coordinates.count >= 2 {
+            guard line.coordinates.allSatisfy(\.isValid) else { continue }
+            let matches: Bool
+            if line.tags["line_routes"]?.isEmpty == false {
+                matches = RailRouteProfileRelations.decode(tags: line.tags).contains { $0.id == relationID }
+            } else {
+                matches = line.tags["atlas:routeMatch"] == nil && (line.routes ?? []).contains { $0.id == relationID }
+            }
+            guard matches else { continue }
+            examined += 1
+            if examined > 64 { break }
+            let samples = sample(line.coordinates)
+            guard samples.count >= 2 else { continue }
+            var candidates = [(component: Int, projections: [Projection])] ()
+            for (component, path) in parts.enumerated() {
+                let projections = samples.compactMap { project($0, onto: path, lengths: indexedLengths[component]) }
+                guard projections.count == samples.count,
+                      projections.allSatisfy({ $0.distance <= toleranceMetres && !$0.ambiguous }) else { continue }
+                let deltas = zip(projections, projections.dropFirst()).map { $1.kilometre - $0.kilometre }
+                let forward = deltas.allSatisfy { $0 >= -0.02 }
+                let backward = deltas.allSatisfy { $0 <= 0.02 }
+                guard forward || backward else { continue }
+                let start = projections.map(\.kilometre).min() ?? 0
+                let end = projections.map(\.kilometre).max() ?? 0
+                let measured = zip(line.coordinates,line.coordinates.dropFirst()).reduce(0.0) { $0 + metres($1.0,$1.1) } / 1000
+                guard end - start >= 0.005, abs(end-start-measured) <= max(0.01, measured * 0.05) else { continue }
+                candidates.append((component, projections))
+            }
+            guard candidates.count == 1, let candidate = candidates.first else { continue }
+            let chainages = candidate.projections.map(\.kilometre)
+            let start = chainages.min() ?? 0, end = chainages.max() ?? 0
+            let way = line.tags["atlas:osm"] ?? line.id
+            let value = RailRouteProfileInterval(wayReference: way, component: candidate.component,
+                                                 startKilometres: start, endKilometres: end, tags: line.tags)
+            if seen.insert(value.id).inserted { results.append(value) }
+        }
+        return results.sorted {
+            $0.component == $1.component ? $0.startKilometres < $1.startKilometres : $0.component < $1.component
+        }
+    }
+
+}
+
+
+public enum RailRouteProfileRelations {
+    /// Route IDs are kept for inspection even when route type/service is not
+    /// sufficient to classify a way as passenger urban transit.
+    public static func decode(tags: [String: String]) -> [RailRoute] {
+        guard let raw = tags["line_routes"], !raw.isEmpty else { return [] }
+        var rows = [[String: Any]]()
+        if let data = raw.data(using: .utf8),
+           let decoded = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+            rows = decoded
+        }
+        if rows.isEmpty {
+            let compact = raw
+                .replacingOccurrences(of: "\\x1E", with: "\u{001E}")
+                .replacingOccurrences(of: "\\x1D", with: "\u{001D}")
+                .replacingOccurrences(of: "\\x1F", with: "\u{001F}")
+            let records = compact.split(whereSeparator: { $0 == "\u{001D}" || $0 == "\u{001F}" || $0 == "\n" })
+            for record in records {
+                let fields = record.split(separator: "\u{001E}", omittingEmptySubsequences: false)
+                guard fields.count >= 3 else { continue }
+                for index in stride(from: 0, to: fields.count - 2, by: 3) {
+                    rows.append(["route_id": String(fields[index]), "color": String(fields[index + 1]),
+                                 "label": String(fields[index + 2])])
+                }
+            }
+        }
+        var seen = Set<String>()
+        return rows.prefix(32).compactMap { row in
+            guard let rawID = row["route_id"].map({ String(describing: $0) }),
+                  !rawID.isEmpty, rawID.allSatisfy({ $0 >= "0" && $0 <= "9" }),
+                  seen.insert(rawID).inserted else { return nil }
+            var routeTags = row.compactMapValues { $0 as? String }
+            routeTags["colour"] = (row["colour"] ?? row["color"]) as? String
+            routeTags["route"] = row["route"] as? String
+                ?? (RailCategory.urbanTypes.contains(tags["railway"] ?? "") ? tags["railway"] : "train")
+            routeTags["atlas:routeSource"] = "OpenRailwayMap line_routes"
+            return RailRoute(id: "relation/\(rawID)",
+                             name: row["label"] as? String ?? row["name"] as? String ?? routeTags["ref"] ?? "铁路关系 \(rawID)",
+                             tags: routeTags)
+        }
+    }
+}
+
 public struct MapBounds: Codable, Equatable, Sendable {
     public var south: Double
     public var west: Double

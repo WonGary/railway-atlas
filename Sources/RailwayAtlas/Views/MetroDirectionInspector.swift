@@ -15,6 +15,7 @@ struct MetroDirectionInspector: View {
                     Button("反方向") { store.focusRelation(reverse.route) }
                 }
             }.buttonStyle(.bordered).controlSize(.small)
+            GlobalRouteProfileInspector(route:direction.route,store:store).id(direction.id)
             Text("\(direction.stopCoverage == "operator" ? "全线站点" : "已收录站点") · \(direction.stops.count)")
                 .font(.subheadline)
             if let note = direction.stopNote { Text("\(note)，站表可能不完整。").font(.caption).foregroundStyle(.secondary) }
@@ -38,10 +39,29 @@ struct MetroDirectionInspector: View {
 
 struct MetroCityBrowser: View {
     @EnvironmentObject private var store: RailwayMapStore
+    @State private var osmID = ""
     @State private var cityID = ""
     @State private var routeID = ""
     var body: some View {
         VStack(alignment:.leading,spacing:7) {
+            HStack {
+                TextField("全球线路 · OSM 编号",text:$osmID)
+                Button("查询") {
+                    store.selection = nil
+                    let id = "relation/" + osmID
+                    store.focusRelation(RailRoute(id:id,name:id,tags:["route":"train"]))
+                    #if os(macOS)
+                    store.inspectorPane = .feature
+                    store.inspectorVisible = true
+                    #endif
+                    store.loadRouteProfile()
+                }.disabled(store.mapMode != .apple || (Int64(osmID) ?? 0) <= 0 || osmID.contains("+"))
+            }
+            #if os(iOS)
+            if let route=store.routeProfileRoute, store.lineFocus?.relationID == route.id {
+                GlobalRouteProfileInspector(route:route,store:store).id(route.id)
+            }
+            #endif
             Picker("城市详情",selection:$cityID) {
                 Text("当前地图区域").tag("")
                 ForEach(MetroCitySpec.directory) { city in

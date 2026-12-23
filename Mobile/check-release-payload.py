@@ -39,6 +39,8 @@ class ArchiveTests(unittest.TestCase):
             with self.subTest(platform=platform), self.assertRaises(ValueError):
                 p.slots(platform, files)
             files[catalogue] = oid(b"edition")
+            files["Web/satellite-labels/frontiers/example.json"] = oid(b"border")
+            self.assertEqual(p.slots(platform, files)["frontiers/example.json"], oid(b"border"))
             expected = p.slots(platform, files)
             self.assertEqual(expected["timetable-editions.json"], oid(b"edition"))
             prefix = "Payload/Atlas.app/" if platform == "ios" else "Atlas.app/Contents/Resources/"

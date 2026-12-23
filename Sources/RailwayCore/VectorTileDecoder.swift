@@ -174,21 +174,7 @@ public enum VectorTileDecoder {
             }
             return result.isEmpty ? nil : result
         }
-        guard let raw = tags["line_routes"], let data = raw.data(using: .utf8),
-              let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
-        let result = list.prefix(32).compactMap { entry -> RailRoute? in
-            guard let id = entry["route_id"].map({ String(describing: $0) }), UInt64(id) != nil else { return nil }
-            var routeTags = entry.compactMapValues { $0 as? String }
-            routeTags["colour"] = (entry["colour"] ?? entry["color"]) as? String
-            routeTags["route"] = entry["route"] as? String
-                ?? (RailCategory.urbanTypes.contains(tags["railway"] ?? "") ? tags["railway"] : "train")
-            guard RailUrbanService.supportsRoute(routeTags) else { return nil }
-            for field in ["network", "network:en", "operator"] where routeTags[field] == nil {
-                routeTags[field] = tags[field]
-            }
-            return RailRoute(id: "relation/\(id)", name: entry["label"] as? String ?? entry["name"] as? String ?? "城市轨道",
-                             tags: routeTags)
-        }
+        let result = RailRouteProfileRelations.decode(tags: tags).filter { RailUrbanService.supportsRoute($0.tags) }
         return result.isEmpty ? nil : result
     }
 

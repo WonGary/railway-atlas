@@ -292,6 +292,8 @@ struct AtlasInspectorView: View {
                         .atlasPadding(14)
                 } else if let id=map.lineFocus?.directionID, let entry=map.directions.entries[id] {
                     MetroDirectionInspector(entry:entry).atlasPadding(14)
+                } else if let route = map.routeProfileRoute, map.lineFocus?.relationID == route.id {
+                    GlobalRouteProfileInspector(route:route,store:map).id(route.id).atlasPadding(14)
                 } else if map.lineFocus?.inspectionOwner == nil {
                     VStack(alignment: .leading, spacing: 12 * scale) {
                         Image(systemName: "cursorarrow.click.2")

@@ -25,10 +25,20 @@ public struct RailSourceStatus: Identifiable, Sendable {
 
 public actor RailwayTileRepository {
     public static let defaultSource = "https://openrailwaymap.app"
+    private static var applicationUserAgent: String {
+        let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "1.1.2"
+        return "RailwayAtlas/\(version) (https://github.com/WonGary/railway-atlas)"
+    }
     public let databaseURL: URL
     private var cache: RailwayTileCache?
     private let cacheCapacity: Int
     private let session: URLSession
+    private struct CachedRouteProfile {
+        let value: RailRouteProfile
+        let expires: Date
+    }
+    private var routeProfileCache: [String: CachedRouteProfile] = [:]
+    private var routeProfileNextRequestAt = Date.distantPast
     private var unavailableUntil: [String: Date] = [:]
     private var deniedUntil:[String:Date]=[:]
     private let pausedDefault:Bool
@@ -482,12 +492,71 @@ public actor RailwayTileRepository {
         return 86400
     }
 
+    /// Fetch one selected OSM relation through the OpenRailwayMap API.
+    /// This is on-demand, relation-keyed, and cached in memory for six hours.
+    public func loadRouteProfile(relationID: String, refresh: Bool = false) async throws -> RailRouteProfile {
+        let rawID = relationID.hasPrefix("relation/") ? String(relationID.dropFirst(9)) : ""
+        guard Int64(rawID).map({ $0 > 0 }) == true, rawID.allSatisfy({ $0 >= "0" && $0 <= "9" }), rawID.count <= 20 else {
+            throw DataError.invalid("这条线路没有可查询的 OSM 关系编号")
+        }
+        let canonicalID = "relation/\(rawID)"
+        if !refresh, let cached = routeProfileCache[canonicalID], cached.expires > .now {
+            return cached.value
+        }
+        while true {
+            let now = Date()
+            if routeProfileNextRequestAt <= now {
+                routeProfileNextRequestAt = now.addingTimeInterval(1)
+                break
+            }
+            guard routeProfileNextRequestAt.timeIntervalSinceNow <= 2 else { throw DataError.invalid("线路服务限流，请稍后再试") }
+            try await Task.sleep(for: .seconds(max(0,routeProfileNextRequestAt.timeIntervalSinceNow)))
+            try Task.checkCancellation()
+        }
+        guard let url = URL(string: "\(Self.defaultSource)/api/route/\(rawID)") else {
+            throw DataError.invalid("线路 API 地址无效")
+        }
+        var request = URLRequest(url: url, timeoutInterval: 18)
+        request.setValue(Self.applicationUserAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("gzip, deflate", forHTTPHeaderField: "Accept-Encoding")
+        let (data, response) = try await session.data(for: request)
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse else {
+            throw DataError.invalid("线路 API 没有返回 HTTP 状态")
+        }
+        guard http.statusCode == 200 else {
+            if http.statusCode == 429 {
+                let raw = http.value(forHTTPHeaderField: "Retry-After") ?? ""
+                let seconds = Double(raw)
+                var wait = seconds.flatMap { $0.isFinite && $0 > 0 ? min($0, 31536000) : nil }
+                if wait == nil {
+                    let formatter = DateFormatter()
+                    formatter.locale = Locale(identifier: "en_US_POSIX")
+                    formatter.timeZone = TimeZone(secondsFromGMT: 0)
+                    formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+                    if let date = formatter.date(from: raw) {
+                        wait = max(1, date.timeIntervalSinceNow)
+                    } else { wait = 60 }
+                }
+                routeProfileNextRequestAt = max(routeProfileNextRequestAt, Date().addingTimeInterval(wait ?? 60))
+            }
+            throw DataError.invalid("OpenRailwayMap 线路 API HTTP \(http.statusCode)")
+        }
+        let profile = try RailRouteProfile.decode(data, relationID: canonicalID)
+        routeProfileCache = routeProfileCache.filter { $0.value.expires > .now }
+        if routeProfileCache.count >= 64, let oldest = routeProfileCache.min(by: { $0.value.expires < $1.value.expires })?.key {
+            routeProfileCache.removeValue(forKey: oldest)
+        }
+        routeProfileCache[canonicalID] = CachedRouteProfile(value: profile, expires: Date().addingTimeInterval(6 * 60 * 60))
+        return profile
+    }
+
     private func fetchAndSave(_ url: URL, key: RailTileKey, source: String, healthSource: String? = nil) async throws -> RailTileResult {
         try Task.checkCancellation()
         var request = URLRequest(url: url)
         request.timeoutInterval = key.layer.isMetro ? 18 : key.layer == .overview ? 30 : 8
-        let version=(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).flatMap{$0.isEmpty ? nil:$0} ?? "1.1.2"
-        request.setValue("RailwayAtlas/\(version) (https://github.com/WonGary/railway-atlas)", forHTTPHeaderField: "User-Agent")
+        request.setValue(Self.applicationUserAgent, forHTTPHeaderField: "User-Agent")
         // Native clients are not web pages. Do not fabricate a browser Referer.
         request.setValue("gzip, deflate", forHTTPHeaderField: "Accept-Encoding")
         let (data, response) = try await session.data(for: request)

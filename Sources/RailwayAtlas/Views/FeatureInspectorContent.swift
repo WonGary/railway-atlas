@@ -121,6 +121,10 @@ struct FeatureInspectorContent: View {
             }
             essentials(model)
             routeSection(model)
+            if let route = store.routeProfileRoute, store.lineFocus?.relationID == route.id, store.lineFocus?.directionID == nil {
+                GlobalRouteProfileInspector(route: route, store: store).id(route.id)
+                Divider()
+            }
             interchangeSection(model)
             if !model.countries.isEmpty {
                 ForEach(model.countries) { country in
@@ -226,7 +230,9 @@ struct FeatureInspectorContent: View {
     }
 
     private func routeSection(_ model: FeatureInspectorModel) -> some View {
-        VStack(alignment: .leading, spacing: 6 * uiScale) {
+        let knownRelations = Set(model.routes.map(\.id))
+        let profileRelations = model.isStation ? [] : RailRouteProfileRelations.decode(tags: model.tags).filter { !knownRelations.contains($0.id) }
+        return VStack(alignment: .leading, spacing: 6 * uiScale) {
             FeatureInspectorText(value: model.interchange != nil ? "换乘关联线路" : model.featureColor != nil ? "要素标注色" :
                                     (model.isStation ? "关联线路" : "所属线路"), font: .caption2)
                 .foregroundStyle(.secondary)
@@ -272,10 +278,15 @@ struct FeatureInspectorContent: View {
                     FeatureInspectorText(value: color.hex, font: .caption.monospaced())
                         .textSelection(.enabled)
                 }
-            } else if store.directions.byStop[model.item.osmReference ?? ""] == nil &&
+            } else if profileRelations.isEmpty && store.directions.byStop[model.item.osmReference ?? ""] == nil &&
                         (model.isStation ? ChinaRailOffline.members(item.name,at:item.coordinate).isEmpty : (store.lineFocus?.inspectionDirectory == nil && store.lineFocus?.offlineRow == nil)) {
                 FeatureInspectorText(value: "未提供线路记录", font: .caption)
                     .foregroundStyle(.secondary)
+            }
+            if !profileRelations.isEmpty {
+                FeatureInspectorText(value: "OSM 线路关系 · 按关系编号查询详情", font: .caption2)
+                    .foregroundStyle(.secondary)
+                ForEach(profileRelations, id: \.id) { route in focusButton(route, compact: false) }
             }
         }
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
@@ -728,6 +739,170 @@ private struct FeatureInspectorTagList: View {
             }
         }
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+@MainActor
+struct GlobalRouteProfileInspector: View {
+    let route: RailRoute
+    @ObservedObject var store: RailwayMapStore
+    private let fields: [(String, String)] = [
+        ("管理网络 · 轨道段", "network"), ("管理方 · 轨道段", "operator"),
+        ("限速", "maxspeed"), ("轨距", "gauge"), ("供电", "electrified"), ("电压", "voltage"),
+        ("桥梁", "bridge"), ("隧道", "tunnel"), ("用途", "usage"), ("列控","train_protection")
+    ]
+
+    @State private var expanded = true
+    private func describe(_ interval: RailRouteProfileInterval) -> String {
+        let attributes = fields.compactMap { title, key in interval.tags[key].map { "\(title) \($0)" } }
+        return String(format:"段 %d · %.3f–%.3f km",interval.component+1,interval.startKilometres,interval.endKilometres)
+            + "  " + attributes.joined(separator:" · ")
+    }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(store.routeProfile?.label ?? route.name).font(.headline)
+                Button(store.routeProfileLoading ? "读取中…" : "查看沿线详情") { store.loadRouteProfile() }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .disabled(store.mapMode != .apple || store.routeProfileLoading || !route.id.hasPrefix("relation/"))
+                if store.routeProfileLoading { ProgressView().controlSize(.small) }
+                if !store.routeProfileStatus.isEmpty {
+                    Text(store.routeProfileStatus).foregroundStyle(.secondary)
+                }
+                if let profile = store.routeProfile, profile.relationID == route.id {
+                    HStack(spacing: 8) {
+                        Text("图上轨迹 · \(profile.lengthKilometres, format: .number.precision(.fractionLength(1))) km")
+                            .font(.headline.monospacedDigit())
+                        Text("\(profile.parts.count) 个独立段")
+                            .foregroundStyle(.secondary)
+                    }
+                    Link("OpenRailwayMap API · \(route.id)", destination: URL(string: profile.sourceURL)!)
+                        .font(.caption2)
+                    Text("几何长度不代表某一列车的运行方向或行程里程。").foregroundStyle(.secondary)
+                    let metadata = [("线路编号", route.tags["ref"]), ("网络", route.tags["network"]),
+                                    ("运营方", route.tags["operator"]), ("起点", route.tags["from"]), ("终点", route.tags["to"]) ]
+                    ForEach(metadata.compactMap { label, value in value.map { (label, $0) } }, id: \.0) { item in
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(item.0).foregroundStyle(.secondary)
+                            Text(item.1).textSelection(.enabled)
+                        }
+                    }
+                    if let entry = store.directions.entries[route.id], !entry.direction.stops.isEmpty {
+                        Text("有序站点 · \(entry.direction.stops.count) · \(entry.city) · OSM \(entry.date)")
+                            .font(.caption.weight(.medium))
+                        Text("按资料原序排列，间距不代表里程。").foregroundStyle(.secondary)
+                        RouteProfileStationStrip(stops: entry.direction.stops)
+                    } else {
+                        Text("暂无可核实的停站顺序。")
+                            .foregroundStyle(.secondary)
+                    }
+                    let mapped = store.routeProfileIntervals.filter { item in
+                        fields.contains { item.tags[$0.1]?.isEmpty == false }
+                    }
+                    RouteProfilePlot(profile:profile, intervals:mapped, store:store)
+                    if mapped.isEmpty {
+                        Text("当前地图暂无可定位的轨道属性。").foregroundStyle(.secondary)
+                    } else {
+                        DisclosureGroup("已载入区段 · \(mapped.count)") {
+                            ForEach(mapped) { interval in
+                                Button(describe(interval)) {
+                                    store.locateProfile(profile,interval.component,(interval.startKilometres+interval.endKilometres)/2)
+                                }.buttonStyle(.plain).font(.caption2)
+                            }
+                        }
+                    }
+                    Text("各段从零起算。灰色为未标注或未匹配，属性仅取自加载时的地图。").foregroundStyle(.secondary)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text("OSM").foregroundStyle(.secondary)
+                    Text(route.id).textSelection(.enabled)
+                }
+            }
+            .font(.caption)
+            .padding(.top, 5)
+        } label: {
+            HStack(spacing: 6) {
+                Text("线路剖面").font(.subheadline.weight(.semibold))
+                if let profile = store.routeProfile, profile.relationID == route.id {
+                    Text("· \(profile.lengthKilometres, format: .number.precision(.fractionLength(1))) km")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .accessibilityIdentifier("global-rail-route-profile")
+    }
+}
+
+private struct RouteProfilePlot: View {
+    let profile: RailRouteProfile
+    let intervals: [RailRouteProfileInterval]
+    let store: RailwayMapStore
+    @State private var component = 0
+    @State private var fraction = 0.0
+    @State private var field = "maxspeed"
+    private var index: Int { min(component,profile.parts.count-1) }
+    private var length: Double { max(0.00001,profile.partLengthsKilometres[index]) }
+    private var current: [RailRouteProfileInterval] { intervals.filter { $0.component == index && $0.tags[field]?.isEmpty == false } }
+    var body: some View {
+        VStack(alignment:.leading,spacing:5) {
+            if profile.parts.count > 1 {
+                Picker("独立段", selection:$component) {
+                    ForEach(profile.parts.indices,id:\.self) { i in
+                        Text(String(format:"%d · %.2f km",i+1,profile.partLengthsKilometres[i])).tag(i)
+                    }
+                }
+            }
+            Picker("沿线",selection:$field) {
+                Text("限速").tag("maxspeed")
+                Text("轨距").tag("gauge")
+                Text("供电").tag("electrified")
+                Text("电压").tag("voltage")
+                Text("桥梁").tag("bridge")
+                Text("隧道").tag("tunnel")
+                Text("列控").tag("train_protection")
+            }
+            Canvas { context,size in
+                for item in current {
+                    let speed = field == "maxspeed" ? RailSpeed.parse(item.tags[field] ?? "") : nil
+                    let h = size.height * min(1,max(0.12,(speed ?? 210)/350))
+                    let x = size.width * item.startKilometres / length
+                    let width = size.width * (item.endKilometres-item.startKilometres) / length
+                    context.fill(Path(CGRect(x:x,y:size.height-h,width:width,height:h)),with:.color(.teal))
+                }
+                context.fill(Path(CGRect(x:(size.width-2)*fraction,y:0,width:2,height:size.height)),with:.color(.orange))
+            }.frame(height:34).background(Color.secondary.opacity(0.15)).clipped()
+            Slider(value:$fraction,in:0...1).accessibilityLabel("沿线位置")
+            let km = fraction * length
+            let values = Set(current.filter { $0.startKilometres <= km && km <= $0.endKilometres }.compactMap { $0.tags[field] })
+            Button(String(format:"定位 %.2f / %.2f km",km,length)) { store.locateProfile(profile,index,km) }
+            Text(values.isEmpty ? "该处暂无标注" : values.sorted().joined(separator:" / ")).monospacedDigit()
+        }.controlSize(.small)
+    }
+}
+
+private struct RouteProfileStationStrip: View {
+    let stops: [MetroDirection.Stop]
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 0) {
+                ForEach(Array(stops.enumerated()), id: \.offset) { index, stop in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 3) {
+                            Circle().fill(Color.accentColor).frame(width: 5, height: 5)
+                            Text(String(index + 1)).monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        Text(stop.name).lineLimit(1).fixedSize().font(.caption2)
+                    }
+                    .padding(.trailing, index == stops.count - 1 ? 0 : 8)
+                    if index < stops.count - 1 {
+                        Rectangle().fill(Color.secondary.opacity(0.35)).frame(width: 10, height: 1).padding(.trailing, 8)
+                    }
+                }
+            }
+            .padding(.vertical, 3)
+        }
+        .accessibilityIdentifier("global-rail-route-stops")
     }
 }
 

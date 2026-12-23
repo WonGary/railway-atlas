@@ -1154,6 +1154,8 @@ function selectMetroRoute(city, route, {fit = false} = {}) {
       ${route.stopNote?`<p class="muted">${escapeHTML(route.stopNote)}，站表可能不完整。</p>`:""}
       <div class="metro-stop-list">${stops.map((stop, index) => `<button class="metro-stop-button" data-metro-stop="${escapeHTML(stop.id)}"><span class="station-index">${String(index + 1).padStart(2, "0")}</span><span>${escapeHTML(stop.name || "未命名站点")}</span><span class="muted">${escapeHTML(({stop_entry_only:"只上客",stop_exit_only:"只下客"})[stop.role] || "")}</span></button>`).join("") || `<p class="muted">线路资料没有提供站序。</p>`}</div></div>
     <div class="info-block"><div class="info-label">数据来源</div><div class="info-value">${route.stopCoverage==="operator"?'<a href="https://www.bjsubway.com/station/zjgls/" target="_blank" rel="noopener">北京地铁站序</a> · ':''}${escapeHTML(city.name)} · OSM ${escapeHTML(city.sourceDate || "未记录")} · ODbL 1.0</div></div>`;
+  const profileRoot=document.createElement("div");$("infoContent").prepend(profileRoot);
+  RouteProfile.mount(profileRoot,route,{stops,onLoaded:data=>RouteProfile.intervals(data,RailMapLayers.routeProfileMembers(data.id)),sourceNote:`${city.name} · OSM ${city.sourceDate || "未记录"}`});
   $("infoContent").querySelectorAll("[data-metro-stop]").forEach(button => button.addEventListener("click", () => {
     const station = state.metroDetails.get(city.id)?.stations.find(item => item.id === button.dataset.metroStop);
     if (station) selectMetroStation(city, station);
@@ -1942,6 +1944,19 @@ function setupAssistant() {
 }
 
 function setupPanels() {
+  $("globalRouteLookup").onsubmit=event=>{
+    event.preventDefault();
+    const id="relation/"+$("globalRouteID").value;
+    let found=false;
+    for(const city of state.metroDetails.values()){
+      const route=city.routes.find(r=>r.id===id);
+      if(route){selectMetroRoute(city,route,{fit:true});found=true;break;}
+    }
+    if(!found)
+      RailMapLayers.inspect(id,{},false,null,{routeChoices:[{id,name:id}]});
+    const card=$("infoContent").querySelector(".global-route-profile");
+    if(card){card.open=true;card.scrollIntoView({block:"nearest"});}
+  };
   const playbackBar = $("playbackBar");
   new ResizeObserver(() => {
     const height = playbackBar.offsetHeight;

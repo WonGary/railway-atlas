@@ -55,6 +55,8 @@ def slots(kind, files):
                 continue
             if kind in ("android", "web"):
                 dest = name
+            elif kind in ("mac", "ios") and name.startswith("satellite-labels/frontiers/"):
+                dest = name.removeprefix("satellite-labels/")
             elif name.startswith(roots):
                 dest = name.removeprefix("data/")
             elif name in flat:
@@ -204,7 +206,7 @@ def verify(args):
                                        if n.startswith(prefix) and not n.endswith("/") and n[len(prefix):] not in expected)
         else:
             bad["unexpected"] = sorted(n[len(prefix):] for n in z.namelist()
-                                       if n.startswith(tuple(prefix+d for d in ("station-directory/", "world-stations/",
+                                       if n.startswith(tuple(prefix+d for d in ("frontiers/", "station-directory/", "world-stations/",
                                                                                   "RailGames/", "metro/", "games/")))
                                        and not n.endswith("/")
                                        and n[len(prefix):] not in expected)

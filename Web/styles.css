@@ -643,6 +643,23 @@ tr:last-child td { border-bottom: 0; }
 #lineGapList summary {cursor:pointer; white-space:nowrap}
 #lineGapList ul {position:absolute; top:100%; right:0; margin:.3em 0 0; padding:.5em .8em; list-style:none; width:max-content; max-width:min(65vw,25em); max-height:32vh; overflow:auto; border-radius:5px; background:#213438; color:#fff}
 #lineGapList li + li {margin-top:.35em}
+
+/* Global railway profile: compact distance and stop rows, with unknown fields visible. */
+.global-route-profile-list {display:flex;flex-direction:column;gap:5px;margin-top:.55em}
+.global-route-profile {min-width:0;border:1px solid var(--ui-border);border-radius:6px;padding:.3em .45em;background:var(--ui-surface-soft,transparent);font-size:calc(.84rem * var(--font-factor))}
+.global-route-profile > summary {cursor:pointer;font-weight:650;line-height:1.35}
+.route-profile-content {display:grid;gap:5px;padding:.45em 0 .2em;min-width:0}
+.route-profile-summary {font-size:1.02em;font-weight:650;font-variant-numeric:tabular-nums}
+.route-profile-distance {display:flex;gap:2px;height:5px;overflow:hidden;border-radius:4px;background:var(--ui-border)}
+.route-profile-distance span {display:block;min-width:2px;background:var(--accent,#3785a1);border-radius:4px}
+.route-profile-source {margin:0;font-size:.76em}
+.route-profile-fact {display:grid;grid-template-columns:minmax(4.5em,auto) 1fr;gap:.4em;align-items:baseline;line-height:1.35}
+.route-profile-fact span:first-child {color:var(--muted,#6e7a80)}
+.route-profile-stops-title {font-size:.82em;margin-top:.2em}
+.route-profile-stops {display:flex;gap:6px;overflow-x:auto;padding:2px 0 5px;scrollbar-width:thin}
+.route-profile-stops button {flex:none;max-width:11em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 5px;border-radius:4px;background:var(--ui-hover,rgba(128,128,128,.12));font-size:.76em}
+.route-profile-intervals {display:grid;gap:3px}.route-profile-interval {padding:.25em .35em;border-left:3px solid var(--accent,#3785a1);background:var(--ui-hover,rgba(128,128,128,.09));font-size:.76em;line-height:1.35}
+
 .line-focus-bar button {white-space:nowrap;padding:calc(.28em * var(--button-factor)) calc(.55em * var(--button-factor));color:#142a30;background:#fff;border-radius:5px}
 .map-shade {background:#000;opacity:0;pointer-events:none}
 .line-focused .leaflet-focusShade-pane {opacity:.50}
@@ -1221,3 +1238,16 @@ input, select, textarea { font-size:var(--fs-input); padding:7px 9px; }
 .size-reading span:first-child{flex:none;background:#264247;color:white;border-radius:6px;padding:4px 8px;font-size:calc(14px * var(--satellite-factor))}
 .size-reading span:last-child{font-size:calc(13px * var(--assistant-factor) * var(--ui-scale,1))}
 @media(pointer:coarse){#interfaceSizing .size-compact{min-height:44px}}
+
+.profile-plot,#globalRouteLookup {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px;margin:.45em 0}
+.profile-plot :is(input,select),#globalRouteLookup :is(input,label){min-width:0;width:100%}
+.profile-plot input,.profile-axis{grid-column:1/-1}
+.profile-axis{position:relative;height:40px;background:#879aa52b;overflow:hidden;border-radius:5px}
+.profile-axis i,.profile-axis::after{position:absolute;bottom:0}
+.profile-axis::after{content:"";left:clamp(0px,var(--pos),calc(100% - 2px));width:2px;height:100%;background:#ef9935}
+.profile-plot output{font-variant-numeric:tabular-nums}
+.route-profile-intervals{max-height:12em;overflow:auto}
+.global-route-profile summary,.route-profile-fact{overflow-wrap:anywhere}
+
+.profile-axis b{position:absolute;top:50%;transform:translate(-50%,-50%);width:8px;height:8px;border-radius:100%;border:2px solid #205768;background:white;cursor:pointer}
+.profile-axis::after{pointer-events:none}

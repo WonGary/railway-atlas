@@ -1,0 +1,25 @@
+// Offline regression using the original city directions and tagged regional ways.
+const fs=require("node:fs"), assert=require("node:assert/strict"),path=require("node:path");
+const read=file=>fs.readFileSync(path.join(__dirname,"../Web",file),"utf8");
+const profile=Function(read("route-profile.js")+"\nreturn RouteProfile;")();
+const city=JSON.parse(read("data/metro/nanchang.json"));
+const region=JSON.parse(read("data/regions/nanchang-preview.railmap"));
+const route=city.routes.find(r=>r.id==="relation/13502831");
+const lines=region.lines.map(line=>({...line,coordinates:line.coordinates.map(c=>[c.longitude,c.latitude])}));
+const mapped=profile.intervals(route,lines);
+assert.ok(mapped.length>0 && mapped.some(row=>row.tags.tunnel==="yes" && row.tags.maxspeed==="80"));
+console.log(route.id,mapped.map(r=>[r.component,r.way,r.tags.maxspeed,r.tags.voltage,r.tags.tunnel]));
+const axis={id:"relation/42",parts:[[[0,0],[.01,0],[.02,0]]]};
+const sample={coordinates:[[.005,0],[.015,0]],tags:{line_routes:"42\x1e\x1eA",maxspeed:"80",operator:"track owner"}};
+const [row]=profile.intervals(axis,[sample]);
+assert.ok(Math.abs(row.start-.556)<.002 && Math.abs(row.end-1.668)<.002);
+assert.equal(profile.relationsFrom(sample.tags)[0].tags.operator,undefined);
+assert.equal(profile.intervals({...axis,id:"relation/43"},[sample]).length,0);
+assert.equal(profile.intervals({...axis,parts:axis.parts.concat(axis.parts)},[sample]).length,0);
+assert.equal(profile.intervals(axis,[{...sample,coordinates:[[.005,.001],[.015,.001]]}]).length,0);
+assert.equal(profile.relationsFrom({line_routes:"1\x1E\x1EA\x1D2\x1E\x1EB"}).length,2);
+const alias={...sample,routes:[{id:axis.id}],tags:{"atlas:routeMatch":"推定",maxspeed:"80"}};
+assert.equal(profile.intervals(axis,[alias]).length,0);
+alias.tags.line_routes="43\x1e\x1eother";
+assert.equal(profile.intervals(axis,[alias]).length,0);
+console.log("PASS kilometre scale, identity, attribution, parallel and ambiguous branches");

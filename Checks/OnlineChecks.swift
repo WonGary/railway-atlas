@@ -26,6 +26,35 @@ enum OnlineChecks {
         try rejects("overflowing protobuf varint rejected") {
             _ = try VectorTileDecoder.decode(Data(repeating: 255, count: 12), key: key)
         }
+        let compactTags = ["line_routes": "9678583\u{001E}#BE1622\u{001E}Dulwich Hill to Central\u{001D}102767\u{001E}#FF0000\u{001E}Northern line"]
+        let profileRelations = RailRouteProfileRelations.decode(tags: compactTags)
+        try check(profileRelations.count == 2 && profileRelations.map(\.id) == ["relation/9678583", "relation/102767"]
+                  && profileRelations.first?.name == "Dulwich Hill to Central"
+                  && profileRelations.first?.tags["colour"] == "#BE1622",
+                  "global route inspection parses unit-separated relation IDs without guessing route type")
+        let compactTransit = tileFixture(tags: [("feature", "subway"), ("line_routes", compactTags["line_routes"]!)])
+        let compactDecoded = try VectorTileDecoder.decode(compactTransit, key: key)
+        try check(compactDecoded.lines.first?.routes?.count == 2
+                  && compactDecoded.lines.first?.routes?.first?.id == "relation/9678583",
+                  "urban compact route memberships retain relation identity in map styling")
+        let ordinaryCompact = tileFixture(tags: [("feature", "rail"), ("line_routes", compactTags["line_routes"]!)])
+        try check(try VectorTileDecoder.decode(ordinaryCompact, key: key).lines.first?.isUrbanTransit == false,
+                  "ordinary compact train relations do not promote a mainline to urban transit")
+
+        let shape = Data(#"{"type":"Feature","id":42,"geometry":{"type":"LineString","coordinates":[[0,0],[0.01,0],[0.02,0]]}}"#.utf8)
+        let sample = try RailRouteProfile.decode(shape, relationID:"relation/42")
+        let way = RailLine(id:"way/1",name:"test",coordinates:[Coordinate(0,0.005),Coordinate(0,0.015)],tags:["line_routes":"42\u{001E}\u{001E}test","maxspeed":"80"])
+        let result = sample.intervals(for:[way])
+        try check(result.count == 1 && abs(result[0].startKilometres-0.556)<0.002 && abs(result[0].endKilometres-1.668)<0.002, "profile chainage in km across two segments")
+        try rejects("synthetic identifier rejected") { _ = try RailRouteProfile.decode(shape, relationID:"tile-route/42") }
+        try rejects("wrong relation rejected") { _ = try RailRouteProfile.decode(shape, relationID:"relation/43") }
+        var other = way
+        other.tags["line_routes"]="43\u{001E}\u{001E}test"
+        try check(sample.intervals(for:[other]).isEmpty,"same geometry, different relation excluded")
+        other.routes = [RailRoute(id:"relation/42", name:"alias", tags:[:])]
+        try check(sample.intervals(for:[other]).isEmpty,"raw membership outranks a conflicting alias")
+        other.tags = ["atlas:routeMatch":"推定"]
+        try check(sample.intervals(for:[other]).isEmpty,"inferred route membership excluded from profile")
         let national = RailTilePlan(bounds: .china, width: 920)
         try check((3...5).contains(national.zoom) && !national.keys.isEmpty && national.keys.count <= 128, "nationwide tile plan is bounded")
         try check(!national.keys.contains { $0.layer.isMetro }, "nationwide browsing never runs a nationwide Overpass query")

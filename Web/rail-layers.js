@@ -33,13 +33,18 @@ const RailMapLayers = (() => {
   const tagColor = value => /^#[0-9a-f]{6}$/i.test(value || "") ? value : null;
   const urbanType = value => /^(subway|light_rail|monorail|tram)$/.test(value || "");
 
+  function routeChoicesFromTags(tags,provided=[]) {
+    return RouteProfile.relationsFrom(tags,provided);
+  }
+
   function inspect(name, tags, station = false, coordinate=null, focus=null) {
     if (station) LineFocus.station(name,null,coordinate,focus?.stopColors || (()=>[focusStyle(tags).color].filter(Boolean)));
     else if (focus?.parts?.length || focus?.match) LineFocus.set(name,focus.parts || [],focus.stops || [],{
       ...focus,backingStyle:()=>focusStyle(tags),fittedLine:true});
     else LineFocus.clear();
     state.selectedMetroStation = state.selectedMetroRoute = null;
-    state.selectedMapFeature={name,tags,station,coordinate:coordinate ? [coordinate.lat,coordinate.lng] : null};
+    const routeChoices=station?[]:routeChoicesFromTags(tags,focus?.routeChoices);
+    state.selectedMapFeature={name,tags,station,coordinate:coordinate ? [coordinate.lat,coordinate.lng] : null,routes:routeChoices};
     state.selectedStation = station ? name : "";
     $("favoriteStation").hidden = false;
     $("favoriteStation").textContent = state.favorites.has(mapFeatureKey(state.selectedMapFeature)) ? "★" : "☆";
@@ -54,6 +59,22 @@ const RailMapLayers = (() => {
     }
     const raw=document.createElement("details"), summary=document.createElement("summary"), data=document.createElement("pre");
     summary.textContent="原始属性";data.textContent=JSON.stringify(tags,null,2);raw.append(summary,data);$("infoContent").append(raw);
+    if(routeChoices.length){
+      const section=document.createElement("section");section.className="global-route-profile-list";
+      const heading=document.createElement("strong");heading.textContent="途经线路";section.append(heading);
+      for(const route of routeChoices){
+        const target=document.createElement("div");section.append(target);
+        RouteProfile.mount(target,route,{trackTags:tags,lookupStops:()=>routeProfileStops(route,coordinate),onLoaded:profile=>{
+          const intervals=RouteProfile.intervals(profile,routeProfileMembers(profile.id));
+          const paths=profile.parts.map(part=>part.map(([lon,lat])=>[lat,lon]));
+          if(route.name===route.id)$("infoTitle").textContent=profile.label;
+          const focus=LineFocus.set(profile.label,paths,[],{fittedLine:true,note:`OpenRailwayMap · ${profile.lengthKilometres.toFixed(1)} km`});
+          if(focus)LineFocus.fitSelection();
+          return intervals;
+        }});
+      }
+      $("infoContent").prepend(section);
+    }
     if (station) {
       if (!urbanType(tags.station || tags.subclass || tags.railway))
         StationMapBoard.mount($("infoContent"),tags["name:zh-Hans"] || tags["name:zh"] || name);
@@ -104,6 +125,50 @@ const RailMapLayers = (() => {
       samples.push({path,style:()=>focusStyle(tags)});
     }
     LineFocus.addTile({x,y,z},samples);
+  }
+  async function routeProfileStops(route, coordinate) {
+    for(const detail of state.metroDetails.values()){
+      const match=detail.routes.find(r=>r.id===route.id);
+      if(match?.stops.length)return {stops:match.stops,sourceNote:detail.name+" · OSM "+detail.sourceDate};
+    }
+    if(!coordinate)return null;
+    const area=city=>{const [south,west,north,east]=city.bounds;return Math.abs((north-south)*(east-west));};
+    const candidates=state.metroCities.filter(city=>city.data&&metroCityBounds(city).contains(coordinate))
+      .sort((a,b)=>area(a)-area(b));
+    const city=candidates[0];if(!city)return null;
+    const detail=await loadMetroCity(city);
+    const exact=detail?.routes.find(item=>item.id===route.id);
+    if(!exact?.stops?.length)return null;
+    return {stops:exact.stops,sourceNote:`${city.name} · OSM ${detail.sourceDate||"日期未记录"}`};
+  }
+  function routeProfileMembers(relationID) {
+    const result=[],seen=new Set();
+    for(const f of activeRegion?.lines||[]){
+      if(f.routes?.some(r=>r.id===relationID))
+        result.push({...f,coordinates:f.coordinates.map(p=>[p.longitude,p.latitude])});
+    }
+    if (!live || !map.hasLayer(live)) return result;
+    const zoom=live._tileZoom;
+    for (const tile of Object.values(live._tiles)) {
+      if (!tile.current || !tile.loaded || tile.coords.z!==zoom) continue;
+      const {x,y,z}=tile.coords;
+      for (const hit of tile.el.hits || []) {
+        if(hit.station || !hit.points || !RouteProfile.relationsFrom(hit.tags||{}).some(route=>route.id===relationID))continue;
+        const reference=hit.tags?.["atlas:osm"] || hit.id || "unknown";
+        const key=`${z}/${x}/${y}/${reference}/${hit.source||""}/${hit.points.length}`;
+        if(seen.has(key))continue;
+        seen.add(key);
+        const coordinates=hit.points.map(([px,py])=>{
+          const ll=map.unproject([x*256+px,y*256+py],z);return [ll.lng,ll.lat];
+        });
+        const tags={...hit.tags};
+        tags.maxspeed??=tags.speed_label;
+        tags.gauge??=tags.gauge0??tags.gauges;
+        tags.electrified??=tags.electrification_state;
+        if(coordinates.length>=2)result.push({id:reference,tags,coordinates});
+      }
+    }
+    return result;
   }
   function collectFocus(match) {
     if (match.name) for (const feature of activeRegion?.lines || []) {
@@ -171,7 +236,8 @@ const RailMapLayers = (() => {
         } else focus={stopColors:()=>stationColors(feature)};
         return focus;
       };
-      const select = at => inspect(title,{...tags,membership:(feature.routes || []).map(route => route.name).filter(Boolean).join("、")},!feature.coordinates,at,open());
+      const select = at => inspect(title,{...tags,membership:(feature.routes || []).map(route => route.name).filter(Boolean).join("、")},!feature.coordinates,at,
+        {...open(),routeChoices:feature.routes || []});
       if (feature.coordinates) MapHit.bind(item, e => select(e.latlng));
       else StationLabels.bind(item, title, {id:feature.id, transit:AtlasPrefs.classify(tags).urban, minZoom:13, important:StationLabels.prominent(tags, feature.routes),
         open: () => select(item.getLatLng())});
@@ -545,7 +611,7 @@ const RailMapLayers = (() => {
         const anonymous=!railName && hit.id==null;
         inspect(railName || hit.tags.ref || "轨道",hit.tags,false,latlng,
           anonymous ? {parts:[hit.points.map(([a,b])=>map.unproject([x*256+a,y*256+b],z))],styleForPart:()=>focusStyle(hit.tags)}
-            : {match,note:"沿线轨迹随地图补充"});
+            : {match,note:"沿线轨迹随地图补充",routeChoices:RouteProfile.relationsFrom(hit.tags||{})});
       });
     });
     return grid;
@@ -586,5 +652,5 @@ const RailMapLayers = (() => {
     };
     loadOverview().catch(error => { $("regionStatus").textContent = error.message; });
   }
-  return {setup,toggle,inspect,eachVisibleStation,setMetroCities,metroCoverage,collectFocus,clearSourceCache:()=>live?.clearSourceCache()};
+  return {setup,toggle,inspect,eachVisibleStation,setMetroCities,metroCoverage,collectFocus,routeProfileMembers,clearSourceCache:()=>live?.clearSourceCache()};
 })();

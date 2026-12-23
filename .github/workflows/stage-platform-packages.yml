@@ -67,6 +67,7 @@ jobs:
           python3 -B Scripts/build-release-pages.py --check
           node Portable/verify.mjs
           node QA/dispatch.cjs
+          node Scripts/check-route-profile.cjs
           python3 Portable/package.py out
           python3 Portable/package-points-extension.py out
       - name: Build and verify the universal native Mac app
@@ -160,7 +161,7 @@ jobs:
                           if process.poll() is not None or attempt == 59:
                               raise
                           time.sleep(0.25)
-                  for file in ["app.js","sw.js","guide/index.html","games/transfer-coverage.js"]:
+                  for file in ["app.js","route-profile.js","sw.js","guide/index.html","games/transfer-coverage.js"]:
                       with urllib.request.urlopen(base + file, timeout=5) as response:
                           assert response.read() == (pathlib.Path(scratch) / "Web" / file).read_bytes()
                   print(archive.name, receipt["sha256"], "launch and content passed")

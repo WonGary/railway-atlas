@@ -1,6 +1,6 @@
 铁道漫游 · 桌面便携版与 Web/PWA 使用说明
 
-铁道漫游 1.1.2（3）稳定版。更新前请导出铁路护照备份。查看使用手册和平台功能对照，请打开设置。手机安装包和版本记录见 https://wongary.github.io/railway-atlas/release/ 。
+铁道漫游 1.1.2（4）稳定版。更新前请导出铁路护照备份。查看使用手册和平台功能对照，请打开设置。手机安装包和版本记录见 https://wongary.github.io/railway-atlas/release/ 。
 
 在线入口　https://wongary.github.io/railway-atlas/ 。网页版与便携版分开保存资料。便携版可在设置中检查更新，全国铁路离线包可单独更新已保存地区。
 
