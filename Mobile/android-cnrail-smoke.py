@@ -32,15 +32,19 @@ def find(text, scroll=False, timeout=35):
                 numbers = list(map(int, re.findall(r"-?\d+", node.get("bounds", ""))))
                 if len(numbers) == 4 and numbers[2] > numbers[0] and numbers[3] > numbers[1]:
                     x, y = (numbers[0] + numbers[2]) // 2, (numbers[1] + numbers[3]) // 2
+                    # WebView may expose text below clipped panes without scrollable=true.
+                    left, top, right, bottom = numbers
                     ancestor = parents.get(node)
                     while ancestor is not None:
-                        if ancestor.get("scrollable") == "true":
-                            l,t,r,b = map(int, re.findall(r"-?\d+", ancestor.get("bounds")))
-                            if not l <= x < r or not t <= y < b:
-                                break
+                        rect = list(map(int, re.findall(r"-?\d+", ancestor.get("bounds", ""))))
+                        if len(rect) == 4 and rect[2] > rect[0] and rect[3] > rect[1]:
+                            left = max(left, rect[0])
+                            top = max(top, rect[1])
+                            right = min(right, rect[2])
+                            bottom = min(bottom, rect[3])
                         ancestor = parents.get(ancestor)
-                    else:
-                        return x,y
+                    if right-left >= 4 and bottom-top >= min(30, numbers[3]-numbers[1]):
+                        return (left+right)//2, (top+bottom)//2
         if scroll and attempts > 0:
             pane = device(scrollable=True, packageName=APP)
             if pane.exists: pane.scroll.vert.forward(steps=25)
@@ -50,7 +54,9 @@ def find(text, scroll=False, timeout=35):
 
 
 def tap(text, scroll=False):
-    device.click(*find(text, scroll))
+    x, y = find(text, scroll)
+    print("Tap", text, x, y, flush=True)
+    shell("input", "tap", str(x), str(y))
 
 
 def open_panel():
@@ -66,6 +72,7 @@ def open_panel():
         except AssertionError:
             return False
     if not panel_visible():
+        time.sleep(2)
         tap("打开面板")
     find("关闭工作区")
 
@@ -73,6 +80,10 @@ def open_panel():
 def open_viewer():
     open_panel()
     tap("数据来源与区域地图", scroll=True)
+    x, y = find("全国铁路离线地图", scroll=True)
+    if y > 2000:
+        device.swipe(245, 1950, 245, 1410, 0.45)
+        time.sleep(0.8)
     tap("全国铁路离线地图", scroll=True)
     find("2994 条线路或分段")
     assert device.app_current()["package"] == APP
