@@ -22,7 +22,7 @@ def find(text, scroll=False, timeout=35):
         tree = ET.fromstring(device.dump_hierarchy())
         parents = {child: parent for parent in tree.iter() for child in parent}
         if any(n.get("resource-id") == "android:id/alertTitle" and
-               n.get("text") == "Pixel Launcher isn't responding" for n in tree.iter("node")):
+               n.get("text") in ("Pixel Launcher isn't responding", "Messages isn't responding") for n in tree.iter("node")):
             device(text="Close app").click()
             shell("am", "start", "-W", "-n", APP + "/.AtlasActivity")
             continue
@@ -71,9 +71,16 @@ def open_panel():
             return True
         except AssertionError:
             return False
-    if not panel_visible():
+    for _ in range(3):
+        if panel_visible():
+            break
         time.sleep(2)
-        tap("打开面板")
+        if device(resourceId="android:id/floating_toolbar_menu_item_text").exists:
+            device.press("back")
+            time.sleep(1)
+        if not panel_visible():
+            tap("打开面板")
+            time.sleep(1)
     find("关闭工作区")
 
 
@@ -82,7 +89,7 @@ def open_viewer():
     tap("数据来源与区域地图", scroll=True)
     x, y = find("全国铁路离线地图", scroll=True)
     if y > 2000:
-        device.swipe(245, 1950, 245, 1410, 0.45)
+        device.swipe(230, 1930, 230, 1390, 0.45)
         time.sleep(0.8)
     tap("全国铁路离线地图", scroll=True)
     find("2994 条线路或分段")

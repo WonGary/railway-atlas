@@ -9,15 +9,17 @@ jobs:
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: android-signed-test
-          path: apk
-          run-id: 51304358735
-          github-token: ${{ github.token }}
-      - name: Verify the exact binary from the original release run
+      - name: Check exact build 4 release candidate and build 3 upgrade source
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "c1eae4183d4b50b3503fa0b19ea862195dc8b21bd2f67ac3bc146da76caa1416  apk/app-release.apk" | sha256sum -c -
+          set -euo pipefail
+          mkdir -p apk previous
+          gh api repos/WonGary/railway-atlas/releases/assets/927251009 -H "Accept: application/octet-stream" > apk/app-release.apk
+          echo "ca1567591c4c675be52ae91cca562d0f10d59ddf9a171faf154c9d243e01dcaa  apk/app-release.apk" | sha256sum -c -
+          gh release download web-v1.1.2-build3 --pattern '*-Android.apk' -D previous
+          echo "5cb57b770e0d61424d958c957e4d1290401997761c0d8855f88e3f5495dcf397  previous/Railway-Atlas-1.1.2-build3-Android.apk" | sha256sum -c -
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs apk/app-release.apk
       - name: Configure emulator
         run: |
           sudo chmod a+rw /dev/kvm
@@ -29,7 +31,9 @@ jobs:
           target: google_apis
           profile: pixel_6
           script: |
-            adb install apk/app-release.apk
+            adb install previous/Railway-Atlas-1.1.2-build3-Android.apk
+            adb install -r apk/app-release.apk
+            adb shell dumpsys package app.railwayatlas.android | grep versionCode=100100204
             python3 Mobile/android-cnrail-smoke.py
       - uses: actions/upload-artifact@v4
         if: always()
