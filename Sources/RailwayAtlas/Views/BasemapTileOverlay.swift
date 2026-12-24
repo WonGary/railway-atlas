@@ -15,6 +15,11 @@ final class BasemapTileOverlay: MKTileOverlay {
         canReplaceMapContent = true
     }
 
+    func rideURL(_ key:RailTile) -> URL? {
+        guard provider == .esri else {return nil}
+        return url(forTilePath:.init(x:key.x,y:key.y,z:key.z,contentScaleFactor:1))
+    }
+
     override func loadTile(at path: MKTileOverlayPath, result: @escaping @Sendable (Data?, (any Error)?) -> Void) {
         let street = provider.isVector
         let address = street ? nil : url(forTilePath:path)
@@ -24,7 +29,7 @@ final class BasemapTileOverlay: MKTileOverlay {
             do {
                 let data: Data
                 if let address {
-                    data = try await BasemapNetwork.fetch(address)
+                    data = try await BasemapNetwork.shared.image(address)
                 } else {
                     let z = min(path.z,14), shift = path.z - z
                     guard (0...19).contains(path.z) else { throw URLError(.badURL) }
@@ -154,6 +159,53 @@ actor BasemapNetwork {
     private var tiles: [String:StreetBasemapTile] = [:]
     private var recent: [String] = []
     private var points = 0
+
+    private var images = [URL:Task<Data,Error>]()
+    private var denied = [String:Date]()
+    private let imagerySession:URLSession = {
+        let config=URLSessionConfiguration.default
+        config.urlCache=URLCache(memoryCapacity:48*1024*1024,diskCapacity:0)
+        return URLSession(configuration:config)
+    }()
+    // Reserve the rest of the session for visible tiles. Cancelling a turn must
+    // not cancel an image already shared with a visible MKTileOverlay request.
+    private var warmingImages=0, warmingLabels=0
+    func prefetchImage(_ url:URL) async throws -> Data? {
+        try Task.checkCancellation()
+        guard warmingImages<2 else {return nil}
+        warmingImages+=1
+        defer {warmingImages-=1}
+        return try await image(url)
+    }
+    func prefetchLabels(source:String,key:RailTile) async throws {
+        try Task.checkCancellation()
+        guard warmingLabels<1 else {return}
+        warmingLabels+=1
+        defer {warmingLabels-=1}
+        _ = try await parent(source:source,z:key.z,x:key.x,y:key.y,namesOnly:true)
+    }
+    func image(_ url:URL) async throws -> Data {
+        let host=url.host ?? ""
+        if let task=images[url] {return try await task.value}
+        if let until=denied[host],until>Date() {
+            if let hit=imagerySession.configuration.urlCache?.cachedResponse(for:URLRequest(url:url)) {return hit.data}
+            throw URLError(.noPermissionsToReadFile)
+        }
+        let task=Task<Data,Error> {
+            var request=URLRequest(url:url,timeoutInterval:15)
+            request.setValue("RailwayAtlas/1.1.3 (https://github.com/WonGary/railway-atlas)",forHTTPHeaderField:"User-Agent")
+            let (data,response)=try await imagerySession.data(for:request)
+            guard let http=response as? HTTPURLResponse else {throw URLError(.badServerResponse)}
+            if http.statusCode==403 || http.statusCode==429 {
+                denied[host]=Date().addingTimeInterval(max(900,Double(http.value(forHTTPHeaderField:"Retry-After") ?? "") ?? 0))
+            }
+            guard http.statusCode==200,!data.isEmpty,data.count<=VectorTileDecoder.maxBytes else {throw URLError(.badServerResponse)}
+            return data
+        }
+        images[url]=task
+        defer {images[url]=nil}
+        return try await task.value
+    }
 
     static func fetch(_ url: URL) async throws -> Data {
         var request = URLRequest(url:url, timeoutInterval:15)

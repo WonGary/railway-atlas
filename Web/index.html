@@ -28,7 +28,7 @@
         <path d="M8 24V15C8 11 11 8 15 8H24M15 24V19C15 15 18 12 22 12H24" stroke="var(--map-bar)" stroke-width="2.3" stroke-linecap="round"/>
         <circle cx="8" cy="22" r="2.8" fill="var(--map-bar)"/><circle cx="23" cy="12" r="2.8" fill="var(--map-bar)"/>
       </svg>
-      <h1>铁道漫游</h1><span title="1.1.2 stable · 构建 4" id="versionBadge">1.1.2</span>
+      <h1>铁道漫游</h1><span title="1.1.3 stable · 构建 1" id="versionBadge">1.1.3</span>
     </div>
     <button type="button" id="quickStation" aria-label="搜索车站" aria-keyshortcuts="Control+K Meta+K" aria-controls="workspacePanel">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></svg>
@@ -104,7 +104,7 @@
         </section>
         <section class="workspace-page" data-page="stations" hidden>
           <label>搜索车站
-            <input id="stationSearch" type="search" placeholder="输入车站名称">
+            <input id="stationSearch" type="search" placeholder="站名或站码，如 柏林、KGX、NYP">
           </label>
           <button id="stationBoard" class="text-button">按站名查线路与本站车次</button>
           <div class="directory-tools">
@@ -932,6 +932,9 @@
   <script src="./station-directory/paper-scan.js"></script>
   <script src="./card-map.js"></script>
   <script src="./station-directory/panel.js"></script>
+  <script src="./station-directory/operations.js"></script>
+  <script src="./station-directory/major/major.js"></script>
+  <script src="./station-directory/major/amtrak.js"></script>
   <script src="./station-board.js"></script>
   <script src="./history-network.js"></script>
   <script src="./run-info.js"></script>

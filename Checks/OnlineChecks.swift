@@ -19,6 +19,10 @@ enum OnlineChecks {
         try check(features.lines.count == 1 && features.lines[0].category == .speed350, "MVT geometry and speed")
         try check(features.lines[0].coordinates.count == 3, "MVT command sequence preserves vertices")
         try check(features.lines[0].coordinates.allSatisfy(\.isValid), "MVT projects XYZ to WGS84")
+        let label = tileFixture(tags:[("feature","rail"),("speed_label","100 mph")])
+        try check(try VectorTileDecoder.decode(label,key:key).lines.first?.category == .speed160,"numeric speed_label keeps mph units")
+        let conflict = tileFixture(tags:[("feature","rail"),("speed_label","350"),("maxspeed","160")])
+        try check(try VectorTileDecoder.decode(conflict,key:key).lines.first?.category == .speed160,"explicit speed overrides label")
         let splitWay = tileFixture(tags: [("feature", "subway"), ("id", "330038852-3")])
         try check(try VectorTileDecoder.decode(splitWay, key: key).lines.first?.tags["atlas:osm"] == "way/330038852",
                   "documented ORM segment ID links every fragment to its OSM way")

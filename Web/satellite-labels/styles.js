@@ -94,6 +94,9 @@ function satelliteDetail(camera, scale=1) {
   const latitude=y=>Math.atan(Math.sinh(y*rad))/rad;
   const west=cx-(w*1.6+128)/pixels,east=cx+(w*1.6+128)/pixels;
   const south=latitude(cy-(h*1.6+128)/pixels),north=latitude(cy+(h*1.6+128)/pixels);
+  for(const {kind,points} of [...(ctx.supplement?.water||[]),...(ctx.supplement?.detail||[])]) {
+    features.push({type:"Feature",properties:{kind},geometry:{type:"LineString",coordinates:points}});
+  }
   const runs=[], candidates=[], cells=new Map(), cellSize=160;
   function indexEdge(x,y,dx,dy){
     const ix=Math.floor(Math.max(-w-240,Math.min(x,x+dx))/cellSize);
@@ -265,21 +268,21 @@ function satelliteLabelStyle(source, prefersChinese, labelScale = 1, camera) {
   }
   // Only build the GeoJSON once. A language change keeps both line sources.
   if (!data.geo) {
-    const features = data.lines.map(({kind,points})=>({type:"Feature",properties:{kind},
+    const features = [...data.lines,...(data.supplement?.water||[]),...(data.supplement?.overview||[])].map(({kind,points})=>({type:"Feature",properties:{kind},
       geometry:{type:"LineString",coordinates:points}}));
     for (const {x,y,...p} of data.labels) features.push({type:"Feature",properties:p,
       geometry:{type:"Point",coordinates:[x,y]}});
     data.geo={type:"FeatureCollection",features};
   }
   const context={type:"geojson",data:data.geo,maxzoom:12,tolerance:.35};
-  const boundaries = ["province","border","separation","pending"].flatMap(kind=>{
-    const province=kind==="province", dash=kind==="separation"||kind==="pending";
+  const boundaries = ["province","border","separation","pending","maritime","junction"].flatMap(kind=>{
+    const province=kind==="province", dash=kind==="maritime"||kind==="junction"||kind==="separation"||kind==="pending";
     const width = province ? .65 : 1.35;
     return [true,false].map(halo=>({
       id:"atlas-"+kind+(halo?"-halo":""),type:"line",source:"atlas",
-      minzoom:province?5:0,filter:["==",["get","kind"],kind],
+      minzoom:province?5:kind==="maritime"?4:0,filter:["==",["get","kind"],kind],
       layout:{"line-join":"round"},
-      paint:{"line-color":halo?"#162031":province?"#f4e7cd":"#ffdc95",
+      paint:{"line-color":halo?"#162031":kind==="maritime"?"#95e6ff":province?"#f4e7cd":"#ffdc95",
         "line-width":["interpolate",["linear"],["zoom"],1,width*.6+(halo?1.4:0),8,width+(halo?1.6:0)],
         "line-opacity":halo?.48:province?.51:.93,...(dash?{"line-dasharray":halo?[2,1.5]:[4,3]}:{})}
     }));

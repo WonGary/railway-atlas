@@ -119,6 +119,12 @@ public enum VectorTileDecoder {
 
     private static func normalized(_ original: [String: String], layer: String) -> [String: String] {
         var tags = original
+        if (layer == "speed_railway_line_low" || layer == "railway_line_high"),
+           !RailSpeed.keys.contains(where: { tags[$0] != nil }),
+           let label = tags["speed_label"], RailSpeed.maximum(in: ["maxspeed":label]) != nil {
+            tags["maxspeed"] = label
+            tags["atlas:speedSource"] = "OpenRailwayMap · speed_label"
+        }
         let type = tags["feature"] ?? "rail"
         tags["railway"] = type
         if let state = tags["state"], ["construction", "proposed", "disused", "abandoned", "razed"].contains(state) {

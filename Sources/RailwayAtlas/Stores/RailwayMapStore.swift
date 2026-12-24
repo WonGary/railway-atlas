@@ -328,7 +328,16 @@ final class RailwayMapStore: ObservableObject {
         routeProfileWork = Task { [weak self] in
             guard let self else { return }
             do {
-                let value = try await tileRepository.loadRouteProfile(relationID: relationID)
+                let value:RailRouteProfile
+                if route.tags["atlas:routeSource"]=="OSM · QLever" {
+                    value=try await RailWayLookup.shared.profile(route)
+                } else {
+                    do {value=try await tileRepository.loadRouteProfile(relationID:relationID)}
+                    catch {
+                        try Task.checkCancellation()
+                        value=try await RailWayLookup.shared.profile(route)
+                    }
+                }
                 guard !Task.isCancelled, routeProfileRoute?.id == relationID, lineFocus?.relationID == relationID else { return }
                 let loadedLines = activeLines
                 let intervals = await Task.detached(priority: .userInitiated) {
@@ -355,6 +364,7 @@ final class RailwayMapStore: ObservableObject {
     }
 
     func clearLineFocus() {
+        lookup?.cancel();lookup=nil;trackNotice="";nearbyTracks=[];discoveredRoutes=[]
         routeProfileWork?.cancel()
         routeProfileWork = nil
         routeProfileRoute = nil
@@ -371,8 +381,18 @@ final class RailwayMapStore: ObservableObject {
         labelRevision += 1
     }
 
+    func focusScheduledPath(_ name:String,points:[Coordinate]) {
+        guard points.count>=2 else{return}
+        clearLineFocus()
+        lineFocus=MapLineFocus(title:"计划线路 · "+name,paths:[points],directory:true)
+        fitLine(points)
+        labelRevision+=1
+    }
+
     func focusRelation(_ route: RailRoute) {
-        focusRelation(route, near: Coordinate(region.center.latitude, region.center.longitude), selectedLine: nil)
+        let choices=discoveredRoutes, note=trackNotice
+        focusRelation(route, near: selection?.coordinate ?? Coordinate(region.center.latitude, region.center.longitude), selectedLine: nil)
+        if choices.contains(route) {discoveredRoutes=choices;trackNotice=note}
     }
 
     private func focusRelation(_ route: RailRoute, near location: Coordinate, selectedLine: RailLine?) {
@@ -392,7 +412,9 @@ final class RailwayMapStore: ObservableObject {
                                  relationID: route.id, paths: paths,
                                  pathColor: (route.tags["colour"] ?? route.tags["color"]).flatMap(RailColor.init))
         prepareRouteProfile(route)
+        if paths.isEmpty,let selectedLine {lineFocus?.paths=[selectedLine.coordinates]}
         fitLine(paths.flatMap { $0 })
+        if !route.isUrbanTransit,route.id.hasPrefix("relation/"),mapMode == .apple {loadRouteProfile()}
         if route.isUrbanTransit {
             pendingDirection = (route.id, true, cameraRevision)
             loadDirections(MetroCitySpec.at(location))
@@ -931,13 +953,146 @@ final class RailwayMapStore: ObservableObject {
     @Published var urbanRouteTitles: [String: String] = [:]
     @Published var renderRevision = 0
     @Published var labelRevision = 0
+    @Published private(set) var nearbyTracks = [RailLine]()
+    @Published private(set) var discoveredRoutes = [RailRoute]()
+    @Published private(set) var trackNotice = ""
+    private var pickedTrack:RailLine?
+    private var lookup:Task<Void,Never>?
+    private var detailTask:Task<Void,Never>?
+    private var speedLines = [RailLine]()
+    private var detailBox: MapBounds?
+    private var detailStamp = Date.distantPast
+    private var overviewHits = [RailLine]()
+    var hitLines:[RailLine] { overviewHits.filter{$0.id.hasPrefix("speed/")} + visibleLines + overviewHits.filter{!$0.id.hasPrefix("speed/")} }
+    func inspectTrack(_ line:RailLine, at point:Coordinate) {
+        pickedTrack=line
+        selection = RailwaySelection(id:line.id,name:line.name,subtitle:line.category.title,tags:line.tags,coordinate:point)
+    }
+
+    // The online fallback has geometry but often omits railway attributes. Draw
+    // separate attributed ways; never paint a nearby parallel line by proximity.
+    func supplementTracks(_ view:MapBounds) {
+        guard mapMode == .apple, displayZoom>=11, !historyMapActive,
+              tileSource == RailwayTileRepository.defaultSource else {
+            detailTask?.cancel();detailBox=nil
+            if !speedLines.isEmpty {speedLines=[];visibleNeedsRebuild=true;rebuildVisible()}
+            return
+        }
+        if journeyPlayer.playing {
+            detailTask?.cancel();detailBox=nil
+            return
+        }
+        if let box=detailBox,(box.contains(view) || box.center==view.center),Date().timeIntervalSince(detailStamp)<300 {return}
+        detailTask?.cancel()
+        let near=view.center
+        let dx=min(0.15,max(0.015,(view.east-view.west)*0.65))
+        let dy=min(0.1,max(0.012,(view.north-view.south)*0.65))
+        let box=MapBounds(south:near.latitude-dy,west:near.longitude-dx,north:near.latitude+dy,east:near.longitude+dx)
+        detailBox=box;detailStamp=Date()
+        detailTask=Task { [weak self] in
+            do {
+                try await Task.sleep(for:.milliseconds(650))
+                guard let self,!journeyPlayer.playing, mapMode == .apple, !historyMapActive else {return}
+                var lines = try await ChinaRailPackStore.shared.visible(box,installed:cnInstalled,zoom:displayZoom)
+                if lines.isEmpty {
+                    let denied=await tileRepository.primaryPaused(tileSource)
+                    try Task.checkCancellation()
+                    guard mapMode == .apple,!journeyPlayer.playing,!historyMapActive else {return}
+                    guard denied || !fallbackKeys.isEmpty || failedTiles>0 else {detailBox=nil;return}
+                    lines=try await RailWayLookup.shared.tracks(box)
+                }
+                try Task.checkCancellation()
+                guard mapMode == .apple, !journeyPlayer.playing, !historyMapActive else {return}
+                speedLines=lines.filter{RailSpeed.maximum(in:$0.tags) != nil}
+                visibleNeedsRebuild=true
+                rebuildVisible()
+            } catch {
+                if !Task.isCancelled { self?.detailBox=nil }
+            }
+        }
+    }
+    private func addSpeeds(_ grouped:inout [RailAppearance:[RailLine]],_ policy:RailVisibilityPolicy) {
+        guard mapMode == .apple, displayZoom>=11, !historyMapActive, !speedLines.isEmpty,
+              let bounds=renderBounds else{return}
+        let existing=Set(visibleLines.compactMap{ line -> String? in
+            guard RailSpeed.keys.contains(where:{line.tags[$0]?.isEmpty == false}) else{return nil}
+            return line.tags["atlas:osm"] ?? line.id
+        })
+        for line in speedLines where !existing.contains(line.id) {
+            guard let row=policy.visible(line) else{continue}
+            let parts=RailGeometryClip.segments(row.coordinates,inside:bounds)
+            guard !parts.isEmpty else{continue}
+            var copy=row
+            copy.tags["atlas:osm"]=row.id
+            copy.id="speed/"+row.id
+            let path=CGMutablePath()
+            for part in parts {
+                for (i,c) in part.enumerated(){
+                    let m=c.mapPoint,p=CGPoint(x:m.x,y:m.y)
+                    if i==0 {path.move(to:p)} else {path.addLine(to:p)}
+                }
+            }
+            clippedGeometry[copy.id]=parts;linePaths[copy.id]=path.copy()
+            grouped[appearance(copy),default:[]].append(copy)
+            overviewHits.append(copy)
+        }
+    }
+    func investigate(_ line:RailLine, _ point:Coordinate) {
+        guard mapMode == .apple else {return}
+        lookup?.cancel()
+        let id=line.tags["atlas:osm"] ?? line.id
+        trackNotice="正在查找线路和途经列车…"
+        let zoom=displayZoom
+        lookup=Task { [weak self] in
+            do {
+                try await Task.sleep(for:.milliseconds(160))
+                let chosen=line
+                if !id.hasPrefix("way/") {
+                    let span=min(0.018,max(0.002,10/pow(2.0,zoom)))
+                    let box=MapBounds(south:point.latitude-span,west:point.longitude-span,north:point.latitude+span,east:point.longitude+span)
+                    let rows=try await RailWayLookup.shared.tracks(box)
+                    try Task.checkCancellation()
+                    guard let self,selection?.id==line.id, mapMode == .apple else{return}
+                    let compatible=rows.filter{ $0.isUrbanTransit==line.isUrbanTransit || line.tags["atlas:displayOnly"]=="yes" }
+                    let ranked=RailWayLookup.closest(compatible,to:point,limit:min(1250,max(35,1500000/pow(2,zoom))))
+                    guard !ranked.isEmpty else {trackNotice="附近没有可核对的铁路，保留所选区段。";return}
+                    nearbyTracks=Array(ranked.prefix(12))
+                    trackNotice="附近轨道 · 请选择要查看的线路"
+                    return
+                }
+                let way=chosen.tags["atlas:osm"] ?? chosen.id
+                let routes=try await RailWayLookup.shared.routes(way)
+                try Task.checkCancellation()
+                guard let self,selection?.id==line.id,mapMode == .apple else{return}
+                presentRoutes(routes,line:chosen,point:point)
+            } catch {
+                if !Task.isCancelled,self?.selection?.id==line.id {
+                    self?.trackNotice="线路查询未完成，保留所选区段。"+error.localizedDescription
+                }
+            }
+        }
+    }
+    private func presentRoutes(_ routes:[RailRoute],line:RailLine,point:Coordinate) {
+        let physical=routes.filter {["railway","tracks"].contains($0.tags["route"] ?? "")}
+        let rest=routes.filter { !physical.contains($0) }
+        let choices=physical+rest
+        if physical.count==1,let primary=physical.first {
+            focusRelation(primary,near:point,selectedLine:line)
+        }
+        discoveredRoutes=choices
+        trackNotice=choices.isEmpty ? "该轨道未找到线路关系，显示当前区段。" : "所属线路与途经列车 · \(choices.count) 项"
+    }
     @Published var selection: RailwaySelection? {
         didSet {
+            if pickedTrack?.id != selection?.id || selection == nil { pickedTrack=nil }
             let noticeAt = ContinuousClock.now.advanced(by: .seconds(5))
             if let item = selection, item.id != oldValue?.id { passportActivity.browse(item) }
             if let item = selection, let line = line(withID: item.id) {
                 clearLineFocus()
                 let routes = line.routes ?? []
+                let explicit = RailRouteProfileRelations.decode(tags:line.tags)
+                let ids = Set(explicit.map(\.id))
+                let known = explicit + routes.filter{$0.id.hasPrefix("relation/") && !ids.contains($0.id) && line.tags["atlas:routeMatch"] == nil}
                 if line.isUrbanTransit, let route = routes.first, routes.allSatisfy({ $0.id == route.id }) {
                     focusRelation(route, near: item.coordinate, selectedLine: line)
                 } else {
@@ -945,19 +1100,28 @@ final class RailwayMapStore: ObservableObject {
                     let name = line.tags["name:zh-Hans"] ?? line.tags["name:zh"] ?? line.tags["name"]
                     let color = line.category == .unknown ? name.flatMap { MapContextFiles.physicalLines[$0]?.color }
                         : appearance(line).focusStrokes(zoom: displayZoom, settings: renderSettings).first?.color
-                    let lookup = line.isUrbanTransit ? nil : name
+                    let domestic=line.tags["atlas:offlineID"].flatMap {ChinaRailOffline.byID[$0]} ?? name.flatMap {
+                        ChinaRailOffline.resolve($0,near:item.coordinate)
+                    }
+                    let local=domestic.flatMap { row -> String? in
+                        let p=item.coordinate,b=row.box
+                        guard b.count==4,p.latitude>=b[0]-0.02,p.latitude<=b[2]+0.02,
+                              p.longitude>=b[1]-0.02,p.longitude<=b[3]+0.02 else {return nil}
+                        return row.id
+                    }
+                    let lookup = line.isUrbanTransit ? nil : local
                     let focus = MapLineFocus(title: item.name, featureID: line.id,
                         routeKey: keys.count == 1 ? keys.first : nil,
-                        trackName: name, paths: [line.coordinates],
+                        trackName: nil, paths: [line.coordinates],
                         pathColor: color, overviewStatus: lookup == nil ? nil : "正在补全全线…")
                     lineFocus = focus
-                    let members = activeLines.filter(focus.includes)
-                    fitLine(focus.paths.flatMap { $0 } + members.flatMap(\.coordinates) + stationBoardPins.map(\.coordinate))
                     if let lookup {
-                        let r=ChinaRailOffline.resolve(lookup,near:item.coordinate)
-                        let key=line.tags["atlas:offlineID"] ?? (ChinaRailOffline.byName[lookup]?.count ?? 0 > 1 ? r?.id:nil)
-                        startOverview(key.map{"cnpack:"+$0} ?? lookup, names: nil, fit: true, noticeAt: noticeAt)
-                    }
+                        startOverview("cnpack:"+lookup,names:nil,fit:true,noticeAt:noticeAt)
+                    } else if !known.isEmpty {
+                        presentRoutes(known,line:line,point:item.coordinate)
+                    } else if mapMode == .apple {
+                        investigate(line,item.coordinate)
+                    } else {fitLine(line.coordinates)}
                 }
                 labelRevision += 1
             } else if let id = selection?.id, let station = station(withID: id) {
@@ -1119,6 +1283,7 @@ final class RailwayMapStore: ObservableObject {
                         clippedGeometry[line.id]=parts
                     }
                     grouped[style,default:[]].append(line)
+                    overviewHits.append(line)
                     count+=1
                 }
             }
@@ -1365,12 +1530,17 @@ final class RailwayMapStore: ObservableObject {
     var assistantRoutes: [AssistantRouteChoice] { prepared.assistantRoutes }
 
     func line(withID id: String) -> RailLine? {
+        if let pickedTrack,pickedTrack.id==id {return pickedTrack}
         guard let index = prepared.lineByID[id], activeLines.indices.contains(index) else { return nil }
         return activeLines[index]
     }
 
     func station(withID id: String) -> RailStation? {
-        if id.hasPrefix("rapid/node/") {return visibleStations.first{$0.id==id}}
+        if id.hasPrefix("rapid/node/") {
+            if let current=visibleStations.first(where:{$0.id==id}){return current}
+            if let hit=selection,hit.id==id {return RailStation(id:id,name:hit.name,coordinate:hit.coordinate,tags:hit.tags)}
+            return nil
+        }
         if id.hasPrefix("cn-node:"),let pin=ChinaRailOffline.atID[id]{return pin.stop.pin}
         if let pin=stationBoardPins.first(where:{ $0.id==id }) { return pin }
         if id.hasPrefix("line-entry:"),let p=NationalDirectoryPins.byName[String(id.dropFirst("line-entry:".count))],p.id==id {return p}
@@ -1512,7 +1682,9 @@ final class RailwayMapStore: ObservableObject {
             grouped[style, default: []].append(line)
         }
         visibleLines = visible
-        // Supplemental strokes are never part of visibleLines, selection, search or routing.
+        // Supplemental strokes support inspection only, never routing or passport evidence.
+        overviewHits=[]
+        addSpeeds(&grouped,policy)
         let quickCount=addOverview(to:&grouped,policy:policy)
         if quickCount != overviewSegments { overviewSegments=quickCount }
         var displayedStations = showsStations ? candidateStations.compactMap { i in
@@ -1565,6 +1737,78 @@ final class RailwayMapStore: ObservableObject {
                            span: region.span)
     }
 
+    private struct WorldPin:Decodable {
+        let name,token:String
+        let coordinate:Coordinate
+        let id:String
+        let provider,alias,code:String
+        init(from decoder:Decoder)throws {
+            var row=try decoder.unkeyedContainer()
+            name=try row.decode(String.self)
+            token=try row.decode(String.self)
+            let lat=try row.decode(Int.self),lon=try row.decode(Int.self)
+            coordinate=Coordinate(Double(lat)/1e7,Double(lon)/1e7)
+            if let number=try? row.decode(UInt64.self){id="node/"+String(number);provider="";alias="";code=""}
+            else{id=try row.decode(String.self);provider=try row.decode(String.self);alias=try row.decode(String.self);code=try row.decode(String.self)}
+        }
+    }
+    private static let worldStations:[WorldPin] = {
+        let url=MapContextFiles.directory.appendingPathComponent("world-stations.json")
+        guard let data=try? Data(contentsOf:url,options:.mappedIfSafe) else {return []}
+        let primary=(try? JSONDecoder().decode([WorldPin].self,from:data)) ?? []
+        let more=MapContextFiles.directory.appendingPathComponent("major/index.json")
+        guard let extra=try? Data(contentsOf:more,options:.mappedIfSafe) else{return primary}
+        return primary+((try? JSONDecoder().decode([WorldPin].self,from:extra)) ?? [])
+    }()
+    private static func operatorPins()->[WorldPin] {
+        let index=MajorReader.usURL.deletingPathExtension().appendingPathExtension("index")
+        guard let data=try? Data(contentsOf:index),data.count<2_000_000,
+              let extra=try? JSONDecoder().decode([WorldPin].self,from:data) else{return []}
+        let existing=Set(worldStations.lazy.filter{$0.id.hasPrefix("us:")}.map(\.id))
+        return extra.filter{$0.coordinate.isValid && $0.id.hasPrefix("us:") && !existing.contains($0.id)}
+    }
+    private lazy var localOperatorPins=Self.operatorPins()
+    func reloadOperatorPins() {
+        localOperatorPins=Self.operatorPins()
+        searchCache.removeAll();lastWorldQuery="";recentPins=[];worldHits=[]
+        objectWillChange.send()
+    }
+    private var searchCache=[String:[RailwaySelection]]()
+    private var recentPins:[WorldPin]=[]
+    private var lastWorldQuery=""
+    private var worldHits=[RailwaySelection]()
+    private func worldStations(matching raw:String)->[RailwaySelection] {
+        let q=raw.folding(options:[.diacriticInsensitive,.caseInsensitive,.widthInsensitive],locale:Locale(identifier:"en_US_POSIX")).filter{$0.isLetter || $0.isNumber}
+        guard q.count>=2 else{return []}
+        if lastWorldQuery==q{return worldHits}
+        if let cached=searchCache[q]{return cached}
+        let source=(!lastWorldQuery.isEmpty && q.hasPrefix(lastWorldQuery)) ? recentPins:(localOperatorPins.isEmpty ? Self.worldStations:Self.worldStations+localOperatorPins)
+        lastWorldQuery=q
+        recentPins=[]
+        var exact=[WorldPin](),prefix=[WorldPin](),other=[WorldPin]()
+        for r in source where r.token.contains(q) || r.code.hasPrefix(q) || (!r.alias.isEmpty && r.alias.contains(q)) {
+            recentPins.append(r)
+            if r.code != q && !r.token.contains(q) && !r.alias.contains(q) {continue}
+            if r.token==q || r.code==q || r.alias.contains(q) {exact.append(r)}
+            else if r.token.hasPrefix(q) && prefix.count<24 {prefix.append(r)}
+            else if other.count<24 {other.append(r)}
+        }
+        worldHits=(exact+prefix+other).prefix(24).map{ row in
+            if !row.provider.isEmpty{
+                let display=row.id.split(separator:":").last.map(String.init) ?? row.id
+                return RailwaySelection(id:"service/"+row.id,name:row.name,subtitle:row.provider+" · "+display,
+                    tags:["railway":"station","atlas:providerID":row.id,"atlas:source":row.provider],coordinate:row.coordinate)
+            }
+            let id=row.id
+            return RailwaySelection(id:"rapid/"+id,name:row.name,
+                subtitle:String(format:"OSM · %.3f, %.3f",row.coordinate.latitude,row.coordinate.longitude),
+                tags:["railway":"station","atlas:osm":id,"atlas:source":"OSM · 车站快照"],coordinate:row.coordinate)
+        }
+        if searchCache.count>=32{searchCache.removeAll(keepingCapacity:true)}
+        searchCache[q]=worldHits
+        return worldHits
+    }
+
     var results: [RailwaySelection] {
         let query = RailwaySearch.normalized(searchText.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !query.isEmpty else { return [] }
@@ -1589,7 +1833,16 @@ final class RailwayMapStore: ObservableObject {
                 }
             }
         }
-        return hits
+        let input=searchText.trimmingCharacters(in:.whitespacesAndNewlines)
+        let global=worldStations(matching:input).filter { row in
+            !hits.contains(where:{$0.id==row.id || (row.osmReference != nil && $0.osmReference==row.osmReference) ||
+                (row.tags["atlas:providerID"]==nil && $0.name==row.name && RailTrackJourney.metres($0.coordinate,row.coordinate)<80)})
+        }
+        let first=global.filter{$0.name.caseInsensitiveCompare(input) == .orderedSame}
+        let split=hits.firstIndex(where:{$0.name.caseInsensitiveCompare(input) != .orderedSame}) ?? hits.count
+        hits.insert(contentsOf:first,at:split)
+        hits.append(contentsOf:global.filter{$0.name.caseInsensitiveCompare(input) != .orderedSame})
+        return Array(hits.prefix(24))
     }
 
     var highlights: [RailwaySelection] {
@@ -1635,6 +1888,8 @@ final class RailwayMapStore: ObservableObject {
     }
 
     func changeMode(_ mode: MapMode) {
+        detailTask?.cancel();detailBox=nil;speedLines=[];lookup?.cancel();routeProfileWork?.cancel()
+        routeProfileLoading=false;trackNotice="";nearbyTracks=[];discoveredRoutes=[]
         firstFrameWork?.cancel();firstFrame=RailFirstFrame();committedRailKeys=[]
         railAccessPaused=false
         assemblyTask?.cancel()

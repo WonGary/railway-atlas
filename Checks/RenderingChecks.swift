@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 import RailwayCore
 
 enum RenderingChecks {
@@ -9,6 +12,22 @@ enum RenderingChecks {
             count += 1
             print("PASS \(label)")
         }
+        #if canImport(CoreGraphics)
+        let unit=268435456.0/1024
+        let screen=CGRect(x:100.25*unit,y:200.25*unit,width:4*unit,height:3*unit)
+        let mid=CGPoint(x:screen.midX,y:screen.midY)
+        try check(TrainTileWindow.direction(mid,mid,screen)==nil,"stopped train has no prefetch")
+        let east=TrainTileWindow.ahead(screen,heading:CGVector(dx:1,dy:0),zoom:10)
+        let west=TrainTileWindow.ahead(screen,heading:CGVector(dx:-1,dy:0),zoom:10)
+        try check(east.count==16 && east.allSatisfy{(105...108).contains($0.x) && (200...203).contains($0.y)},"east: only next screen, 16/16")
+        try check(west.count==16 && west.allSatisfy{(96...99).contains($0.x)} && Set(east).isDisjoint(with:west),"west: reversal drops all old candidates")
+        let north=TrainTileWindow.ahead(screen,heading:CGVector(dx:0,dy:-1),zoom:10)
+        try check(north.count==15 && north.allSatisfy{(197...199).contains($0.y)},"north: rectangular viewport")
+        let diagonal=TrainTileWindow.ahead(screen,heading:CGVector(dx:0.8,dy:0.6),zoom:10)
+        try check(!diagonal.isEmpty && diagonal.count<=24 && diagonal.allSatisfy{$0.x>104 || $0.y>203},"diagonal: do not request viewport twice")
+        let wrapped=TrainTileWindow.direction(CGPoint(x:268435456.0-1,y:1),CGPoint(x:1,y:1),screen)
+        try check(wrapped?.dx==1,"direction across date line follows shortest arc")
+        #endif
         let original = Coordinate(39.908823, 116.397470)
         let converted = MapAlignment.mainlandGCJ.display(original)
         try check(abs(converted.latitude - 39.910226498) < 0.000001
@@ -182,6 +201,21 @@ enum RenderingChecks {
         let retained = ledger.apply(partial).lines[0]
         try check(retained.category == .speed300 && retained.tags["operator"] == "Fixture",
                   "backup tile with exact OSM identity cannot erase learned speed and operator")
+        knownSpeed.tags["maxspeed:forward"]="350"
+        partial.lines=[knownSpeed]
+        _=ledger.apply(partial)
+        knownSpeed.tags["maxspeed:forward"]=nil
+        knownSpeed.tags["maxspeed"]="160"
+        partial.lines=[knownSpeed]
+        try check(ledger.apply(partial).lines.first?.category == .speed160,"explicit current speed supersedes stale directional speed")
+        var branch=knownSpeed
+        branch.id="way/999";branch.tags["atlas:osm"]=branch.id;branch.tags["maxspeed"]=nil
+        partial.lines=[branch]
+        try check(ledger.apply(partial).lines.first?.category == .unknown,"parallel way does not inherit speed")
+        let a=RailLine(id:"way/1",name:"A",coordinates:[Coordinate(0,0),Coordinate(0,0.01)],tags:[:])
+        let b=RailLine(id:"way/2",name:"A",coordinates:[Coordinate(0.00003,0),Coordinate(0.00003,0.01)],tags:[:])
+        try check(RailWayLookup.closest([a,b],to:Coordinate(0,0.005),limit:30).count==2,"parallel tracks require explicit choice")
+        try check(RailWayLookup.closest([a,b],to:Coordinate(0.02,0.005),limit:30).isEmpty,"distant track is not a match")
         print("\(count) alignment, colour and station checks passed.")
     }
 }

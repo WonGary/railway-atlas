@@ -3,7 +3,7 @@ const MapHit = (() => {
   let map;
   const layers = new Set(), providers = [];
   const detailZoom = 11;
-  const trackRadius = (zoom, touch) => zoom < detailZoom ? 0 : (zoom < 14 ? 3.5 : 4.5) + (touch ? 2 : 0);
+  const trackRadius = (zoom, touch) => zoom < detailZoom ? (touch?5:3) : (zoom < 14 ? 3.5 : 4.5) + (touch ? 2 : 0);
   const dotPadding = (zoom, touch) => (zoom < detailZoom ? 1 : 2) + (touch ? 2 : 0);
 
   function bind(layer, open, options = {}) {
@@ -55,7 +55,7 @@ const MapHit = (() => {
         const anchor = map.getContainer().getBoundingClientRect();
         const x = anchor.left + containerPoint.x, y = anchor.top + containerPoint.y;
         if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) hit(0, 0);
-      } else if (detail && layer._parts?.length) {
+      } else if ((detail || !history && !entry.facility && !(layer instanceof L.Polygon)) && layer._parts?.length) {
         const bounds = layer._pxBounds;
         if (!bounds || point.x < bounds.min.x-radius || point.x > bounds.max.x+radius ||
             point.y < bounds.min.y-radius || point.y > bounds.max.y+radius) continue;

@@ -16,7 +16,7 @@ struct MapFeatureHit {
     private(set) var feature: Feature?
     private var best = (Int.max, CGFloat.infinity)
     var detail: Bool { zoom >= RailDisplayPolicy.detailHitZoom }
-    var reach: CGFloat { RailDisplayPolicy.trackHitTolerance(zoom: zoom, touch: touch) }
+    var reach: CGFloat { !detail ? (touch ? 5 : 3) : RailDisplayPolicy.trackHitTolerance(zoom: zoom, touch: touch) }
     var padding: CGFloat { RailDisplayPolicy.stationHitPadding(zoom: zoom, touch: touch) }
 
     init(_ point: CGPoint, zoom: Double, touch: Bool) {
@@ -40,7 +40,7 @@ struct MapFeatureHit {
         }
     }
     mutating func line(_ line: RailLine, distance: CGFloat) {
-        if detail, distance <= reach { offer(.line(line), rank: 3, distance: distance) }
+        if distance <= reach { offer(.line(line), rank: 3, distance: distance) }
     }
     static func distance(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGFloat {
         let dx = b.x-a.x, dy = b.y-a.y, length = dx*dx+dy*dy

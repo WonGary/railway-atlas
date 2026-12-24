@@ -137,3 +137,49 @@ public enum RailNetwork: String, CaseIterable, Identifiable, Sendable {
 extension MapBounds {
     public static let china = MapBounds(south: 18, west: 73, north: 54, east: 135)
 }
+
+#if canImport(CoreGraphics)
+import CoreGraphics
+// Normalized Mercator coordinates. Supply the next train position, not the direction
+// of a gesture. A diagonal still has a single viewport of look-ahead distance.
+public enum TrainTileWindow {
+    public static func direction(_ point: CGPoint, _ next: CGPoint, _ rect: CGRect) -> CGVector? {
+        guard rect.width > 0, rect.height > 0 else { return nil }
+        var x = next.x - point.x
+        x -= (x / 268435456.0).rounded() * 268435456.0
+        let dx = x / rect.width, dy = (next.y - point.y) / rect.height
+        let norm = hypot(dx, dy)
+        guard norm.isFinite, norm > 0.000001 else { return nil }
+        return CGVector(dx: dx/norm, dy: dy/norm)
+    }
+
+    public static func ahead(_ rect: CGRect, heading: CGVector, zoom: Int) -> [RailTile] {
+        guard (1...19).contains(zoom), rect.width > 0, rect.height > 0 else { return [] }
+        let side = 1 << zoom, span = 268435456.0 / Double(side)
+        let dx = rect.width * heading.dx, dy = rect.height * heading.dy
+        guard rect.width / span < 32, rect.height / span < 32 else { return [] }
+        var result = [(Double,RailTile)]()
+        let box = rect.union(rect.offsetBy(dx:dx,dy:dy))
+        for x in Int(floor(box.minX/span))...Int(floor(box.maxX/span)) {
+            for y in Int(floor(box.minY/span))...Int(floor(box.maxY/span)) where (0..<side).contains(y) {
+                let cell = CGRect(x: Double(x)*span, y: Double(y)*span, width:span,height:span)
+                guard !cell.intersects(rect) else {continue}
+                // First contact of the moving viewport with this tile.
+                func times(_ a:Double,_ b:Double,_ lo:Double,_ hi:Double,_ speed:Double) -> (Double,Double) {
+                    if abs(speed)<0.0001 {return a<hi && b>lo ? (0,1) : (2,0)}
+                    let i=(lo-b)/speed, j=(hi-a)/speed
+                    return (min(i,j),max(i,j))
+                }
+                let tx=times(rect.minX,rect.maxX,cell.minX,cell.maxX,dx)
+                let ty=times(rect.minY,rect.maxY,cell.minY,cell.maxY,dy)
+                let t=max(0,tx.0,ty.0)
+                guard t<min(1,tx.1,ty.1) else {continue}
+                let offset=hypot((cell.midX-rect.midX-dx*t)/rect.width,(cell.midY-rect.midY-dy*t)/rect.height)
+                result.append((t+offset*0.01,RailTile(z:zoom,x:(x%side+side)%side,y:y)))
+            }
+        }
+        return result.sorted{$0.0<$1.0}.prefix(24).map{$0.1}
+    }
+}
+
+#endif

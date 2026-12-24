@@ -55,6 +55,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             let coordinate = coordinator.store.alignment.display(point).location
             train.coordinate = coordinate
             guard follow, !coordinator.cameraUpdatePending, !map.rideHasPanInput, !map.hasLineFramingGesture else { return true }
+            coordinator.warmAhead(map, at: MKMapPoint(coordinate))
             coordinator.movingTrain = true
             map.setCenter(coordinate, animated: false)
             coordinator.movingTrain = false
@@ -80,6 +81,9 @@ struct AppleRailwayMap: PlatformMapRepresentable {
 
     private func updateMap(_ map: MKMapView, context: Context) {
         let coordinator = context.coordinator
+        if !store.journeyPlayer.playing || !store.journeyPlayer.follow || store.mapMode != .apple {
+            coordinator.stopWarming()
+        }
         let allowsZoom = !store.journeyPlayer.holdsZoom
         if map.isZoomEnabled != allowsZoom { map.isZoomEnabled = allowsZoom }
         coordinator.onMapAction = onMapAction ?? store.mapActionHandler
@@ -167,7 +171,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                 coordinator.retire(coordinator.groups.removeValue(forKey: key) ?? [],
                                    immediately: userVisibilityChanged, on: map)
             }
-            let ids = Set(store.visibleLines.map(\.id))
+            let ids = Set(store.hitLines.map(\.id))
             coordinator.geometry = coordinator.geometry.filter { ids.contains($0.key) }
             let stations = Dictionary((store.historyMapActive ? [] : store.visibleStations).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             for (id, old) in coordinator.stations where stations[id] != old.station || old.alignment != store.alignment {
@@ -591,9 +595,66 @@ struct AppleRailwayMap: PlatformMapRepresentable {
             }
         }
 
+        private var nextWarm = Date.distantPast
+        private var warmTask: Task<Void,Never>?
+        private var lastWarm = [RailTile]()
+        private var lastWarmSource = ""
+        func warmAhead(_ map:MKMapView, at point:MKMapPoint) {
+            guard Date() >= nextWarm else {return}
+            nextWarm = Date().addingTimeInterval(0.25)
+            let bounds=map.visibleMapRect
+            let rect=CGRect(x:bounds.minX,y:bounds.minY,width:bounds.width,height:bounds.height)
+            guard store.mapMode == .apple, store.basemapStyle != .standard, let next=store.journeyPlayer.nextCameraPoint(),
+                  map.visibleMapRect.width>0,
+                  map.bounds.width>1 else {stopWarming();return}
+            let future=MKMapPoint(store.alignment.display(next).location)
+            guard let heading=TrainTileWindow.direction(CGPoint(x:point.x,y:point.y),CGPoint(x:future.x,y:future.y),rect) else { stopWarming();return }
+            #if os(iOS)
+            let base=satelliteStack.base
+            let provider=satelliteStack.names?.provider.rawValue, datum=satelliteStack.names?.datum
+            #else
+            let base=basemapOverlay
+            satelliteLabels.heading=heading
+            #endif
+            let level=log2(MKMapRect.world.width/rect.width*map.bounds.width/256)
+            guard level.isFinite else {return}
+            let tiles=TrainTileWindow.ahead(rect,heading:heading,zoom:min(19,Int(level.rounded())))
+            let source=store.displayedBasemapSource.rawValue+store.satelliteLabelSource.rawValue+store.basemapStyle.rawValue
+            guard tiles != lastWarm || source != lastWarmSource else {return}
+            warmTask?.cancel()
+            lastWarm=tiles;lastWarmSource=source
+            let urls=tiles.compactMap{base?.rideURL($0)}
+            warmTask=Task(priority:.utility) { [weak self] in
+                #if os(iOS)
+                var parents=Set<RailTile>()
+                #endif
+                for (i,tile) in tiles.enumerated() {
+                    guard !Task.isCancelled,self?.store.journeyPlayer.follow==true,
+                          self?.store.journeyPlayer.playing==true else {return}
+                    guard self?.store.mapMode == .apple else {return}
+                    async let image: Data? = i<urls.count ? try? await BasemapNetwork.shared.prefetchImage(urls[i]) : nil
+                    #if os(iOS)
+                    if let provider,let datum,tile.z>=6 {
+                        for key in SatelliteNameTile.parents(for:tile,datum:datum) where parents.insert(key).inserted {
+                            guard !Task.isCancelled else {return}
+                            _ = try? await BasemapNetwork.shared.prefetchLabels(source:provider,key:key)
+                        }
+                    }
+                    #endif
+                    _ = await image
+                }
+            }
+        }
+        func stopWarming() {
+            warmTask?.cancel();warmTask=nil;lastWarm=[]
+            #if !os(iOS)
+            satelliteLabels.heading=nil
+            #endif
+        }
         var movingTrain = false
         weak var featureTap: MapFeatureTap?
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
+            if !store.journeyPlayer.follow || !store.journeyPlayer.playing || mapView.rideHasPanInput {stopWarming()}
             #if !os(iOS)
             satelliteLabels.visibleRegionChanged(mapView)
             #endif
@@ -605,6 +666,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
         }
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
             #if !os(iOS)
+            if !store.journeyPlayer.follow || !store.journeyPlayer.playing || mapView.rideHasPanInput {stopWarming()}
             satelliteLabels.visibleRegionChanged(mapView)
             #endif
             if movingTrain || (store.journeyPlayer.mode == .train && store.journeyPlayer.playing && store.journeyPlayer.follow && !mapView.hasLineFramingGesture) {
@@ -930,7 +992,6 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                 onMapAction?(.featureSelected)
                 return
             }
-            guard pick.detail else { return }
             let units = map.visibleMapRect.width / max(1, map.bounds.width)
             let location = MKMapPoint(map.convert(point, toCoordinateFrom: map))
             let mapPoint = CGPoint(x: location.x, y: location.y)
@@ -939,7 +1000,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                 let radius = (overlay as? MKCircle).map { $0.boundingMapRect.width/(2*units) } ?? 0
                 pick.layout(layout, pointRadius: radius) { map.convert(store.alignment.display($0).location, toPointTo: map) }
             }
-            for line in store.visibleLines {
+            for line in store.hitLines {
                 for part in geometry[line.id]?.2 ?? [] where part.pointCount > 1
                     && part.boundingMapRect.insetBy(dx: -tolerance, dy: -tolerance).contains(location) {
                     let points = part.points()
@@ -951,7 +1012,7 @@ struct AppleRailwayMap: PlatformMapRepresentable {
                 }
             }
             switch pick.feature {
-            case .line(let line): store.selection = RailwayMapStore.item(line)
+            case .line(let line): store.inspectTrack(line,at:store.alignment.original(Coordinate(location.coordinate.latitude,location.coordinate.longitude)))
             case .layout(let layout): store.selection = layout.selection
             default: return
             }

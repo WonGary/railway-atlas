@@ -983,6 +983,7 @@ function stopPlayback() {
   if (state.playbackTimer != null) cancelAnimationFrame(state.playbackTimer);
   finishFollowPan();
   state.playbackTimer = null;
+  RailMapLayers.resumeSpeeds();
   if ($("playJourney")) {
     $("playJourney").textContent = "▶";
     $("playJourney").title = "播放沿线旅行";
@@ -996,6 +997,53 @@ function finishFollowPan() {
   state.map.fire("moveend");
 }
 
+// A single viewport ahead of the train. Use the browser's normal imagery
+// cache and leave the current viewport to Leaflet.
+const rideTiles={time:0,seen:new Map(),queue:[],pending:0,deniedUntil:0};
+function warmRide(map,delta,zoom){
+  if(performance.now()-rideTiles.time<250||AtlasPrefs.value.mode!=="online")return;
+  rideTiles.time=performance.now();
+  const layer=state.baseLayers["esri-satellite"];
+  if(!layer||!map.hasLayer(layer)||zoom<1||zoom>19||!Number.isInteger(zoom))return;
+  const size=map.getSize(),x=delta.x/size.x,y=delta.y/size.y,n=Math.hypot(x,y);
+  if(!Number.isFinite(n)||n<1e-7)return;
+  const dx=x/n,dy=y/n;
+  if(map.hasLayer(state.satelliteLabels))state.satelliteLabels.lead(dx,dy);
+  const bounds=map.getPixelBounds(),side=2**zoom,queue=[];
+  const occupied=new Set(),planned=new Set();
+  for(let i=0;i<=8;i++){
+    const left=bounds.min.x+size.x*dx*i/8,top=bounds.min.y+size.y*dy*i/8;
+    const candidates=[];
+    for(let a=Math.floor(left/256);a<Math.ceil((left+size.x)/256);a++)
+      for(let b=Math.floor(top/256);b<Math.ceil((top+size.y)/256);b++){
+        if(b<0||b>=side)continue;
+        const column=(a%side+side)%side,key=zoom+"/"+column+"/"+b;
+        if(!i){occupied.add(key);continue;}
+        if(occupied.has(key)||planned.has(key)||rideTiles.seen.has(key))continue;
+        planned.add(key);
+        const score=Math.hypot((a*256+128-left)/size.x-.5,(b*256+128-top)/size.y-.5);
+        candidates.push({key,score,url:layer.getTileUrl({x:column,y:b,z:zoom})});
+      }
+    queue.push(...candidates.sort((a,b)=>a.score-b.score));
+  }
+  rideTiles.queue=queue.slice(0,24);
+  function pump(){
+    if(state.playbackTimer==null||!$("followJourney").checked||state.mapZooming||!map.hasLayer(layer)||
+       AtlasPrefs.value.mode!=="online"||Date.now()<rideTiles.deniedUntil)return;
+    while(rideTiles.pending<2&&rideTiles.queue.length){
+      const item=rideTiles.queue.shift();
+      rideTiles.seen.set(item.key,true);
+      if(rideTiles.seen.size>96)rideTiles.seen.delete(rideTiles.seen.keys().next().value);
+      const image=new Image();image.fetchPriority="low";rideTiles.pending++;
+      image.onload=image.onerror=e=>{
+        if(e.type==="error")rideTiles.deniedUntil=Date.now()+60000;
+        rideTiles.pending--;pump();
+      };
+      image.src=item.url;
+    }
+  }
+  pump();
+}
 function followJourneyPosition(position, instant) {
   const map = state.map;
   if (!state.playbackVisible || !$("followJourney").checked || state.mapZooming) return;
@@ -1013,6 +1061,7 @@ function followJourneyPosition(position, instant) {
   const next = map.getSize().divideBy(2).subtract(map.project(position, zoom).subtract(map.getPixelOrigin()));
   const old = L.DomUtil.getPosition(pane);
   if (next.distanceTo(old) < 0.0001) { finishFollowPan(); return; }
+  warmRide(map,old.subtract(next),zoom);
   if (!state.followMoving) {
     map.fire("movestart");
     state.followMoving = true;
@@ -1123,6 +1172,7 @@ function renderMetroStationInfo(city, station) {
     if (route) selectMetroRoute(city, route, {fit: true});
   }));
   StationLayoutLayer.addStationActions($("infoContent"),coordinate);
+  StationOperations.mount($("infoContent"),station.name,coordinate&&L.latLng(coordinate),station.tags||{},station.id);
   refreshMetroDetailVisibility();
 }
 
@@ -1195,6 +1245,8 @@ function renderInfo(name) {
     <p class="station-source">随包坐标用于线路示意，站场股道不在本数据范围内。${info.coordinate ? `<br>${info.coordinate[0].toFixed(5)}, ${info.coordinate[1].toFixed(5)}` : ""}
     </p>`;
   StationMapBoard.mount($("infoContent"),name);
+  const stationPoint=info.coordinate??StationMapBoard.coordinate(name);
+  if(stationPoint)StationOperations.mount($("infoContent"),name,L.latLng(stationPoint));
   StationLayoutLayer.addStationActions($("infoContent"),info.coordinate ?? StationMapBoard.coordinate(name));
   $("infoContent").querySelectorAll(".station-route-link").forEach(button => button.addEventListener("click", () => {
     const route = state.routes.find(item => item.train === button.dataset.train);
@@ -1228,6 +1280,54 @@ function selectStation(name, { pan = true } = {}) {
   }
 }
 
+let worldStationIndex,stationLoad,stationLoadError;
+const worldSearchCache=new Map();
+let recentWorldSearch=null;
+let importedStationRows=[];
+function useLocalStations(rows){
+  importedStationRows=rows;
+  if(!worldStationIndex)return;
+  worldStationIndex=worldStationIndex.filter(r=>!r[8]);
+  const publicIDs=new Set(worldStationIndex.map(r=>r[4]));
+  for(const row of rows)if(!publicIDs.has(row[4]))worldStationIndex.push([...row,true]);
+  recentWorldSearch=null;worldSearchCache.clear();
+  if($("stationSearch")?.value)renderDirectory();
+}
+function worldStationMatches(query){
+  const key=query.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
+  if(key.length<2)return [];
+  if(!worldStationIndex){
+    stationLoad??=Promise.all([loadJSON("./station-directory/world-stations.json"),loadJSON("./station-directory/major/index.json").catch(()=>[])]).then(([rows,providers])=>{
+      worldStationIndex=rows.concat(providers);renderDirectory();
+      if(importedStationRows.length)useLocalStations(importedStationRows);
+      else StationOperations.restoreStations();
+    }).catch(()=>{stationLoadError=true;stationLoad=null});
+    return [];
+  }
+  if(worldSearchCache.has(key))return worldSearchCache.get(key);
+  const exact=[],prefix=[],other=[],subset=[];
+  // A station code may appear for the first time after the final keystroke.
+  const rows=recentWorldSearch&&key.startsWith(recentWorldSearch.key)?recentWorldSearch.rows:worldStationIndex;
+  for(const source of rows){
+    const [name,token,lat,lon,id,provider,aliases,code]=source;
+    const codeHit=provider&&key===code;
+    const aliasHit=provider&&aliases.includes(key);
+    const nameHit=token.includes(key);
+    if(nameHit||aliasHit||code?.startsWith(key))subset.push(source);
+    if(!codeHit&&!aliasHit&&!nameHit)continue;
+    const row={name,lat:lat/1e7,lon:lon/1e7,id,provider,world:true};
+    if(codeHit||aliasHit||token===key)exact.push(row);
+    else if(token.startsWith(key))prefix.push(row);
+    else other.push(row);
+  }
+  const ordered=[...exact,...prefix,...other];
+  recentWorldSearch={key,rows:subset};
+  if(ordered.length<1200){
+    if(worldSearchCache.size>=32)worldSearchCache.delete(worldSearchCache.keys().next().value);
+    worldSearchCache.set(key,ordered);
+  }
+  return ordered;
+}
 function renderDirectory() {
   if (!$("directoryList")) return;
   const query = $("stationSearch").value.trim().toLocaleLowerCase();
@@ -1243,8 +1343,12 @@ function renderDirectory() {
   const metroStations = metroDetails.flatMap(detail =>
     (detail.stations || []).filter(station => !query || station.name.toLocaleLowerCase().includes(query))
       .map(station => ({ name: station.name, city: detail, station, metroCount: station.routes?.length || 0 })));
-  const items = [...railwayStations, ...metroStations];
-  const visibleResults = items.slice(0, state.directoryLimit).map(item => item.station ? `
+  const globalStations=selectedCityID?[]:worldStationMatches(query);
+  const items=[...railwayStations,...metroStations,...globalStations];
+  if(globalStations.length)items.sort((a,b)=>Number(b.name.toLowerCase()===query)-Number(a.name.toLowerCase()===query));
+  const visibleResults = items.slice(0, state.directoryLimit).map(item => item.world ? `
+      <button class="directory-item" data-world-node="${escapeHTML(String(item.id))}"><span>${escapeHTML(item.name)}</span>
+      <span class="muted">${escapeHTML(item.provider?item.provider+" · "+item.id.split(":").pop():"OSM")} · ${item.lat.toFixed(3)}, ${item.lon.toFixed(3)}</span></button>` : item.station ? `
       <button class="directory-item" data-city="${escapeHTML(item.city.id)}" data-metro-station="${escapeHTML(item.station.id)}">
         <span>${escapeHTML(item.name)}</span><span class="muted">${escapeHTML(item.city.name)} · ${item.metroCount} 条线</span>
       </button>` : `
@@ -1254,6 +1358,7 @@ function renderDirectory() {
   const city = state.metroCities.find(item => item.id === selectedCityID);
   const loadedNames = metroDetails.map(detail => detail.name);
   const directoryStatus = [];
+  if(!selectedCityID && query.length>=2)directoryStatus.push(worldStationIndex?"全球站点 "+globalStations.length:stationLoadError?"全球站表暂不可用":"正在查全球站表…");
   if (city && !state.metroDetails.has(city.id)) directoryStatus.push(`${city.name}详细资料尚未加载`);
   else if (loadedNames.length) directoryStatus.push(`已加载${loadedNames.join("、")}`);
   else directoryStatus.push("可从上方选择城市加载轨道线路和车站");
@@ -1268,6 +1373,13 @@ function renderDirectory() {
       renderDirectory();
     });
   }
+  $("directoryList").querySelectorAll("[data-world-node]").forEach(b=>b.onclick=()=>{
+    const r=globalStations.find(row=>String(row.id)===b.dataset.worldNode);if(!r)return;
+    const ll=L.latLng(r.lat,r.lon);
+    state.map.setView(ll,15,{animate:false});
+    RailMapLayers.inspect(r.name,r.provider?{railway:"station","atlas:providerID":r.id,"atlas:source":r.provider}:{railway:"station","atlas:osm":"node/"+r.id,"atlas:source":"OSM · 车站快照"},true,ll);
+    const pane=$("infoContent").querySelector(".station-operations");if(pane)pane.open=true;
+  });
   $("directoryList").querySelectorAll("[data-metro-station]").forEach(button => button.addEventListener("click", () => {
     const city = state.metroCities.find(item => item.id === button.dataset.city);
     const station = state.metroDetails.get(button.dataset.city)?.stations.find(item => item.id === button.dataset.metroStation);
@@ -1992,7 +2104,7 @@ function setupPanels() {
     if (state.assistantWindow) window.close();
     else $("assistantPanel").hidden = true;
   });
-  $("closeInfo").addEventListener("click", () => { $("infoPanel").hidden = true; LineFocus.clear(); });
+  $("closeInfo").addEventListener("click", () => { RailMapLayers.cancelInspection();$("infoPanel").hidden = true; LineFocus.clear(); });
   new MutationObserver(()=>{if($("infoPanel").hidden) LineFocus.clear();})
     .observe($("infoPanel"),{attributes:true,attributeFilter:["hidden"]});
   $("assistantMode").addEventListener("click", () => {
@@ -2274,7 +2386,7 @@ function updateBasemapAppearance() {
   const help = $("basemapHelp");
   help.hidden = mode !== "online";
   help.title = baseID.endsWith("-vector") ? "底图显示街道、水域和地名。线路、站名及站区由铁道漫游绘制。"
-    : imagery ? (hybrid ? "世界视野优先显示国名。放大后按需载入详细边界，沿线标注两侧名称。国名和藏南地名使用中文，其他地名可切换。国界实线与未定界、其他分隔线的虚线分开绘制。铁路站名单独控制。"
+    : imagery ? (hybrid ? "世界视野优先显示国名。放大后按需载入详细边界，沿线标注两侧名称。国名和藏南地名使用中文，其他地名可切换。陆界用实线，未定界及不同来源的短接缝用虚线，新马水界用蓝色虚线。铁路站名单独控制。"
       : "纯卫星影像。线路和站名来自铁道漫游。")
     : "这款底图自带标注。选择「简洁街道」可避免和铁路图层重叠。";
   const option = $("baseLayer").selectedOptions[0];

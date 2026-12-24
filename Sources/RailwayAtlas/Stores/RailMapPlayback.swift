@@ -71,6 +71,15 @@ final class RailMapPlayback: ObservableObject {
     private var frameTarget = TrainFrameTarget()
     // MapKit can move the annotation and camera without rebuilding SwiftUI.
     var renderFrame: ((Coordinate, Bool) -> Bool)?
+    // Read the same leg geometry as the marker, including curves and station stops.
+    func nextCameraPoint() -> Coordinate? {
+        guard playing, follow, mode == .train, let timetable, let route else { return nil }
+        let now = timetable.playbackPosition(at: simulatedSeconds, waits: waits)
+        guard now.phase == .running, waits[now.from]?.paused(simulatedSeconds) != true else { return nil }
+        let next = timetable.playbackPosition(at: simulatedSeconds + min(25, max(3, speed * 0.25)), waits: waits)
+        return route.coordinate(at: next, distances: distances)
+    }
+
     fileprivate func advanceTrain(at now: Double) {
         guard playing, mode == .train, let timetable, now > lastFrame else { return }
         let end = Double(timetable.end * 60)
@@ -234,8 +243,10 @@ final class RailMapPlayback: ObservableObject {
     }
     func toggle() { if playing { pause() } else { play() } }
     func pause() {
+        let wasFollowing = playing && mode == .train && follow
         if playing && mode == .train { seconds = simulatedSeconds }
         playing = false
+        if wasFollowing,let map {map.supplementTracks(map.viewportBounds)}
         displayLink?.invalidate(); displayLink = nil
         work?.cancel(); work = nil
     }

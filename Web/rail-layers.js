@@ -33,11 +33,24 @@ const RailMapLayers = (() => {
   const tagColor = value => /^#[0-9a-f]{6}$/i.test(value || "") ? value : null;
   const urbanType = value => /^(subway|light_rail|monorail|tram)$/.test(value || "");
 
+  function normalizeSpeed(tags){
+    if(!tags.maxspeed&&!tags["maxspeed:forward"]&&!tags["maxspeed:backward"]&&
+       /^\d+(?:\.\d+)?\s*(?:km\/h|kmh|kph|mph)?$/i.test(String(tags.speed_label??"").trim())){
+      tags.maxspeed=tags.speed_label;
+      tags["atlas:speedSource"]="OpenRailwayMap · speed_label";
+    }
+    return tags;
+  }
   function routeChoicesFromTags(tags,provided=[]) {
     return RouteProfile.relationsFrom(tags,provided);
   }
 
+  let discovery;
+  const physical=route=>["railway","tracks"].includes(route.tags?.route);
   function inspect(name, tags, station = false, coordinate=null, focus=null) {
+    StationOperations.cancel();
+    discovery?.abort();
+    const task=discovery=new AbortController();
     if (station) LineFocus.station(name,null,coordinate,focus?.stopColors || (()=>[focusStyle(tags).color].filter(Boolean)));
     else if (focus?.parts?.length || focus?.match) LineFocus.set(name,focus.parts || [],focus.stops || [],{
       ...focus,backingStyle:()=>focusStyle(tags),fittedLine:true});
@@ -59,30 +72,70 @@ const RailMapLayers = (() => {
     }
     const raw=document.createElement("details"), summary=document.createElement("summary"), data=document.createElement("pre");
     summary.textContent="原始属性";data.textContent=JSON.stringify(tags,null,2);raw.append(summary,data);$("infoContent").append(raw);
-    if(routeChoices.length){
+    function showChoices(choices){
+      const physicalRoutes=choices.filter(physical);
+      const primary=physicalRoutes.length===1?physicalRoutes[0]:null;
       const section=document.createElement("section");section.className="global-route-profile-list";
-      const heading=document.createElement("strong");heading.textContent="途经线路";section.append(heading);
-      for(const route of routeChoices){
+      const heading=document.createElement("strong");heading.textContent="线路和途经列车 · "+choices.length;section.append(heading);
+      for(const route of [...physicalRoutes,...choices.filter(r=>!physical(r))]){
         const target=document.createElement("div");section.append(target);
-        RouteProfile.mount(target,route,{trackTags:tags,lookupStops:()=>routeProfileStops(route,coordinate),onLoaded:profile=>{
-          const intervals=RouteProfile.intervals(profile,routeProfileMembers(profile.id));
+        RouteProfile.mount(target,route,{signal:task.signal,trackTags:tags,lookupStops:()=>routeProfileStops(route,coordinate),onLoaded:profile=>{
+          if(task.signal.aborted||$("infoPanel").hidden||!target.isConnected||AtlasPrefs.value.mode!=="online"&&!profile.local)return [];
+          const intervals=RouteProfile.intervals(profile,profile.memberTracks?[]:routeProfileMembers(profile.id));
           const paths=profile.parts.map(part=>part.map(([lon,lat])=>[lat,lon]));
-          if(route.name===route.id)$("infoTitle").textContent=profile.label;
-          const focus=LineFocus.set(profile.label,paths,[],{fittedLine:true,note:`OpenRailwayMap · ${profile.lengthKilometres.toFixed(1)} km`});
+          if(route.name===route.id||profile.memberTracks)$("infoTitle").textContent=profile.label;
+          const focus=LineFocus.set(profile.label,paths,[],{fittedLine:true,note:(profile.memberTracks?"OSM 轨道成员":"OpenRailwayMap")+" · 轨迹合计 "+profile.lengthKilometres.toFixed(1)+" km"});
           if(focus)LineFocus.fitSelection();
           return intervals;
         }});
+        if((route===primary||focus?.openService)&&AtlasPrefs.value.mode==="online")target.querySelector("details").open=true;
       }
       $("infoContent").prepend(section);
     }
+    if(routeChoices.length)showChoices(routeChoices);
+    else if(!station&&coordinate&&AtlasPrefs.value.mode==="online"){
+      const panel=document.createElement("section");panel.className="global-route-profile-list";
+      const title=document.createElement("p");title.textContent="正在查找线路和途经列车…";
+      panel.append(title);$("infoContent").prepend(panel);
+      const active=()=>!task.signal.aborted&&!$("infoPanel").hidden&&panel.isConnected&&AtlasPrefs.value.mode==="online";
+      (async()=>{
+        let way=tags["atlas:osm"];
+        if(!way?.startsWith("way/")){
+          const {lng:x,lat:y}=coordinate,z=map.getZoom(),d=Math.min(.018,Math.max(.002,10/2**z));
+          const rows=await RouteProfile.tracks(x-d,y-d,x+d,y+d,task.signal);
+          if(!active())return;
+          const matches=rows.filter(row=>!typeOf(tags)||AtlasPrefs.classify(row.tags).urban===AtlasPrefs.classify(tags).urban);
+          const near=RouteProfile.closest(matches,coordinate,Math.min(1250,Math.max(35,1500000/2**z)));
+          if(!near.length){title.textContent="附近没有可核对的轨道，保留所选区段。";return;}
+          {
+            title.textContent="附近轨道 · 请选择要查看的线路";
+            for(const row of near){
+              const b=document.createElement("button");b.type="button";
+              b.textContent=[row.tags.name||row.tags.ref||"铁路",row.tags.maxspeed?"限速 "+row.tags.maxspeed:"未标限速",row.id].join(" · ");
+              b.onclick=()=>inspect(row.tags.name||row.tags.ref||"铁路",row.tags,false,coordinate,{parts:[row.coordinates.map(([a,b])=>[b,a])]});
+              panel.append(b);
+            }
+            return;
+          }
+          return;
+        }
+        const choices=await RouteProfile.routes(way,task.signal);
+        if(!active())return;
+        if(!choices.length){title.textContent="该轨道未找到线路关系，显示当前区段。";return;}
+        panel.remove();showChoices(choices);
+      })().catch(error=>{if(active())title.textContent="线路查询未完成，保留区段。"+error.message;});
+    }
     if (station) {
-      if (!urbanType(tags.station || tags.subclass || tags.railway))
-        StationMapBoard.mount($("infoContent"),tags["name:zh-Hans"] || tags["name:zh"] || name);
+      const localName=tags["name:zh-Hans"] || tags["name:zh"] || name;
+      const cn=StationMapBoard.coordinate(localName);
+      if (!urbanType(tags.station || tags.subclass || tags.railway)&&
+          (!coordinate || (cn&&map.distance(coordinate,cn)<3000)))StationMapBoard.mount($("infoContent"),localName);
+      StationOperations.mount($("infoContent"),name,coordinate,tags);
       StationLayoutLayer.addStationActions($("infoContent"),coordinate);
     }
     $("infoPanel").hidden = false;
     if (window.matchMedia("(max-width: 900px)").matches) setWorkspaceOpen(false);
-    if (!station && focus) LineFocus.fitSelection();
+    if (!station && focus && (routeChoices.length>1 || AtlasPrefs.value.mode!=="online" || focus.directory)) LineFocus.fitSelection();
   }
   function typeOf(tags) {
     return tags["construction:railway"] || tags["proposed:railway"] || (/^(construction|proposed)$/.test(tags.railway) ? tags.construction || tags.proposed : tags.railway) || tags.subclass || tags.feature;
@@ -162,7 +215,7 @@ const RailMapLayers = (() => {
           const ll=map.unproject([x*256+px,y*256+py],z);return [ll.lng,ll.lat];
         });
         const tags={...hit.tags};
-        tags.maxspeed??=tags.speed_label;
+        normalizeSpeed(tags);
         tags.gauge??=tags.gauge0??tags.gauges;
         tags.electrified??=tags.electrification_state;
         if(coordinates.length>=2)result.push({id:reference,tags,coordinates});
@@ -236,7 +289,7 @@ const RailMapLayers = (() => {
         } else focus={stopColors:()=>stationColors(feature)};
         return focus;
       };
-      const select = at => inspect(title,{...tags,membership:(feature.routes || []).map(route => route.name).filter(Boolean).join("、")},!feature.coordinates,at,
+      const select = at => inspect(title,{...tags,...(/^(node|way|relation)\/\d+$/.test(feature.id)?{"atlas:osm":feature.id}:{}),membership:(feature.routes || []).map(route => route.name).filter(Boolean).join("、")},!feature.coordinates,at,
         {...open(),routeChoices:feature.routes || []});
       if (feature.coordinates) MapHit.bind(item, e => select(e.latlng));
       else StationLabels.bind(item, title, {id:feature.id, transit:AtlasPrefs.classify(tags).urban, minZoom:13, important:StationLabels.prominent(tags, feature.routes),
@@ -328,7 +381,14 @@ const RailMapLayers = (() => {
     const timer = setTimeout(abort,timeout);
     try {
       const response = await fetch(url,{signal:controller.signal,credentials:"omit"});
-      if (!response.ok) throw new Error(`地图资料 HTTP ${response.status}`);
+      if (!response.ok) {
+        if(url.startsWith("https://openrailwaymap.app/")&&[403,429].includes(response.status)){
+          primaryReady=false;
+          primaryRetryAt=Math.max(primaryRetryAt,Date.now()+1000*Math.max(900,Number(response.headers.get("Retry-After"))||0));
+          $("regionStatus").textContent="铁路主图源 HTTP "+response.status+"，暂用缓存和备用资料";
+        }
+        throw new Error("地图资料 HTTP "+response.status);
+      }
       return new Uint8Array(await response.arrayBuffer());
     } finally {
       clearTimeout(timer);
@@ -372,7 +432,7 @@ const RailMapLayers = (() => {
         return track;
       } catch (error) {
         if (signal.aborted) throw error;
-        primaryReady=false;primaryRetryAt=Date.now()+60000;
+        primaryReady=false;primaryRetryAt=Math.max(primaryRetryAt,Date.now()+60000);
       }
     }
     tileTemplate ??= timedResponse("https://tiles.openfreemap.org/planet").then(bytes => {
@@ -463,6 +523,9 @@ const RailMapLayers = (() => {
             const layer = tile.layers[layerName];
             for (let i=0; i<(layer?.length || 0); i++) {
               const feature = layer.feature(i), tags = feature.properties;
+              if(layerName==="atlas_rail_detail"&&/^\d+$/.test(tags.osm_id))tags["atlas:osm"]="way/"+tags.osm_id;
+              if(layerName==="railway_line_high"&&/^\d+-\d+$/.test(tags.id))tags["atlas:osm"]="way/"+tags.id.split("-")[0];
+              if(["railway_line_high","speed_railway_line_low"].includes(layerName))normalizeSpeed(tags);
               const line = feature.type === 2 && (["railway_line_high","speed_railway_line_low","atlas_rail_detail"].includes(layerName) ||
                 (["rail","transit"].includes(tags.class) && /^(rail|subway|light_rail|tram|monorail|narrow_gauge|funicular)$/.test(tags.subclass)) ||
                 (layerName === "streets" && [true,1,"yes"].includes(tags.rail) &&
@@ -607,8 +670,8 @@ const RailMapLayers = (() => {
       }
       if (hit) offer(3,nearest/tileScale,() => {
         const railName=trackName(hit.tags);
-        const match={name:railName,id:hit.id,source:hit.source};
-        const anonymous=!railName && hit.id==null;
+        const match={id:hit.id,source:hit.source};
+        const anonymous=!hit.tags["atlas:osm"];
         inspect(railName || hit.tags.ref || "轨道",hit.tags,false,latlng,
           anonymous ? {parts:[hit.points.map(([a,b])=>map.unproject([x*256+a,y*256+b],z))],styleForPart:()=>focusStyle(hit.tags)}
             : {match,note:"沿线轨迹随地图补充",routeChoices:RouteProfile.relationsFrom(hit.tags||{})});
@@ -631,7 +694,51 @@ const RailMapLayers = (() => {
     setLayerVisible(world,WorldRail.enabled(map.getZoom()) && mode!=="offline");
     setLayerVisible(overview,mode!=="offline" && (rail || state.showMetro));
     setLayerVisible(live,mode!=="offline" && (rail || state.showMetro));
-    if (redraw) { world.repaint(); overview.redraw(); live.redraw(); renderRegion(); }
+    if (mode!=="online") {StationOperations.cancel();discovery?.abort();speedWork?.abort();speedGroup?.clearLayers();}
+    if (redraw) { scheduleSpeeds();world.repaint(); overview.redraw(); live.redraw(); renderRegion(); }
+  }
+  let speedGroup,speedWork,speedTimer,speedBox,speedRows=[];
+  function drawSpeeds(){
+    speedGroup.clearLayers();
+    if(AtlasPrefs.value.mode!=="online"||map.getZoom()<11)return;
+    const explicit=new Set();
+    for(const tile of Object.values(live?._tiles||{})){
+      if(!tile.current||!tile.loaded)continue;
+      for(const hit of tile.el.hits||[]){
+        const t=hit.tags;
+        if(t?.["atlas:osm"]&&(t.maxspeed||t["maxspeed:forward"]||t["maxspeed:backward"]))explicit.add(t["atlas:osm"]);
+      }
+    }
+    for(const row of speedRows){
+      if(explicit.has(row.id))continue;
+      const tags=row.tags,visual=style(tags);
+      if(!visual.visible||!tags.maxspeed||AtlasPrefs.classify(tags).category==="unknown")continue;
+      const parts=[row.coordinates.map(([a,b])=>[b,a])];
+      const line=L.polyline(parts,{...visual,pane:"railDetail",interactive:false});
+      MapHit.bind(line,e=>inspect(tags.name||tags.ref||"铁路",tags,false,e.latlng,{parts}));
+      line.addTo(speedGroup);
+    }
+  }
+  function scheduleSpeeds(){
+    clearTimeout(speedTimer);
+    if(AtlasPrefs.value.mode!=="online"||map.getZoom()<11||!$("showRail").checked){
+      speedWork?.abort();speedGroup.clearLayers();speedBox=null;speedRows=[];return;
+    }
+    if(state.playbackTimer!=null){speedWork?.abort();return;}
+    const b=map.getBounds();
+    if(speedBox?.contains(b)){speedWork?.abort();drawSpeeds();return;}
+    speedWork?.abort();
+    const job=speedWork=new AbortController();
+    speedTimer=setTimeout(async()=>{
+      if((Date.now()>=primaryRetryAt&&primaryReady)||job.signal.aborted||state.playbackTimer!=null||AtlasPrefs.value.mode!=="online")return;
+      const c=map.getCenter(),dx=Math.min(.15,Math.max(.015,(b.getEast()-b.getWest())*.65)),
+        dy=Math.min(.1,Math.max(.012,(b.getNorth()-b.getSouth())*.65));
+      try{
+        const rows=await RouteProfile.tracks(c.lng-dx,c.lat-dy,c.lng+dx,c.lat+dy,job.signal);
+        if(job.signal.aborted||AtlasPrefs.value.mode!=="online")return;
+        speedBox=L.latLngBounds([c.lat-dy,c.lng-dx],[c.lat+dy,c.lng+dx]);speedRows=rows;drawSpeeds();
+      }catch(error){if(!job.signal.aborted)$("regionStatus").textContent="限速补充未完成，保留已加载资料。";}
+    },700);
   }
   function setup(target) {
     map = target;
@@ -642,7 +749,25 @@ const RailMapLayers = (() => {
       const {x,y,z} = event.coords;
       world.showDetail(event.coords,!!live?._tiles?.[`${x}:${y}:${z}`]?.el.detailReady);
     });
+    speedGroup=L.layerGroup().addTo(map);
     live = detailGrid(); toggle();
+    map.on("moveend",scheduleSpeeds);
+    live.on("load",scheduleSpeeds);
+    MapHit.addProvider(({latlng,zoom,radius,offer})=>{
+      for(const grid of [overview,world]){
+        if(!map.hasLayer(grid)||grid._tileZoom==null)continue;
+        const z=grid._tileZoom,p=map.project(latlng,z),x=Math.floor(p.x/256),y=Math.floor(p.y/256);
+        const tile=grid._tiles?.[x+":"+y+":"+z]?.el;
+        if(!tile||tile.style.visibility==="hidden")continue;
+        const ctx=tile.getContext("2d"),px=(p.x-x*256)*tile.width/256,py=(p.y-y*256)*tile.height/256;
+        if(tile.railClip&&!ctx.isPointInPath(tile.railClip,px,py,"evenodd"))continue;
+        ctx.save();ctx.lineWidth=2*radius*map.getZoomScale(z,zoom);
+        const bands=Array.from(tile.bandPaths||[]).reverse().map(([band,path])=>({path,tags:{railway:"rail",source:"铁路概览",band}}));
+        const hit=[...(tile.tracks||[]),...bands].find(h=>ctx.isPointInStroke(h.path,px,py));
+        ctx.restore();
+        if(hit){offer(4,0,()=>inspect(hit.tags.name||"铁路概览",hit.tags,false,latlng));break;}
+      }
+    });
     LocalRailCache.setup();
     map.on("zoomend",() => { toggle(); renderRegion(); });
     $("showRail").onchange = () => {toggle(true);saveLayerPreferences();};
@@ -652,5 +777,5 @@ const RailMapLayers = (() => {
     };
     loadOverview().catch(error => { $("regionStatus").textContent = error.message; });
   }
-  return {setup,toggle,inspect,eachVisibleStation,setMetroCities,metroCoverage,collectFocus,routeProfileMembers,clearSourceCache:()=>live?.clearSourceCache()};
+  return {resumeSpeeds:()=>{if(map)scheduleSpeeds()},cancelInspection:()=>{discovery?.abort();StationOperations.cancel()},setup,toggle,inspect,eachVisibleStation,setMetroCities,metroCoverage,collectFocus,routeProfileMembers,clearSourceCache:()=>live?.clearSourceCache()};
 })();

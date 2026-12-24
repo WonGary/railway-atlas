@@ -194,7 +194,7 @@ function topology(bytes) {
       if (!ids.has(lineID)) throw bad("经由线路不存在");
       return {from,lineID};
     });
-    if (!/^[\x20-\x7E]{12}$/.test(id)) throw bad("径路编号无效");
+    if (!/^(?:[\x20-\x7E]{12}|[0-9]{5}0[A-Z][0-9]{6})$/.test(id)) throw bad("径路编号无效");
     return {id,end,parts};
   });
   if (offset!==bytes.length || new Set(routes.map(r=>r.id)).size!==routes.length) throw bad("径路表不完整");

@@ -38,7 +38,7 @@ const RailLibrary = (() => {
     }
     for (const route of archive.routing?.routes || []) {
       if (typeof route.id !== "string" || !Array.isArray(route.parts)) continue;
-      const train = route.id.slice(5,10).replace(/^0+/,"");
+      const train = route.id.slice(-7,-2).replace(/^0+/,"");
       add(routeByTrain,train,route);
       for (const id of new Set(route.parts.map(part => part.lineID))) {
         if (!trainsByLine.has(id)) trainsByLine.set(id, new Set());

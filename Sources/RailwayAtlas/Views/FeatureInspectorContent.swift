@@ -51,6 +51,7 @@ struct FeatureInspectorContent: View {
         VStack(alignment: .leading, spacing: 12 * uiScale) {
             heading(model)
             if model.isStation {
+                StationOperationsPanel(item:item).id(item.id)
                 StationActionLayout(spacing: 6 * uiScale) { stationActions }
                     .buttonStyle(.bordered)
                 if !["subway", "tram", "light_rail", "monorail"].contains(model.tags["station"] ?? model.tags["railway"] ?? "") {
@@ -120,6 +121,21 @@ struct FeatureInspectorContent: View {
                 FeatureInspectorText(value: "已显示线路走向。这个方向暂无详细站序。", font: .caption)
             }
             essentials(model)
+            if !model.isStation && !store.trackNotice.isEmpty {
+                Text(store.trackNotice).font(.caption).foregroundStyle(.secondary)
+                ForEach(store.nearbyTracks) { row in
+                    Button {
+                        store.inspectTrack(row,at:item.coordinate)
+                    } label: {
+                        Text(nearbyTitle(row))
+                    }.buttonStyle(.bordered)
+                }
+                ForEach(store.discoveredRoutes) { route in
+                    Button { store.focusRelation(route) } label: {
+                        Text((["railway","tracks"].contains(route.tags["route"] ?? "") ? "线路 · " : "列车 · ")+route.name)
+                    }.buttonStyle(.bordered)
+                }
+            }
             routeSection(model)
             if let route = store.routeProfileRoute, store.lineFocus?.relationID == route.id, store.lineFocus?.directionID == nil {
                 GlobalRouteProfileInspector(route: route, store: store).id(route.id)
@@ -229,6 +245,11 @@ struct FeatureInspectorContent: View {
         }
     }
 
+    private func nearbyTitle(_ row:RailLine)->String {
+        let speed = row.tags["maxspeed"].map { "限速 "+$0 } ?? "未标限速"
+        return "\(row.name) · \(speed) · \(row.id)"
+    }
+
     private func routeSection(_ model: FeatureInspectorModel) -> some View {
         let knownRelations = Set(model.routes.map(\.id))
         let profileRelations = model.isStation ? [] : RailRouteProfileRelations.decode(tags: model.tags).filter { !knownRelations.contains($0.id) }
@@ -278,7 +299,7 @@ struct FeatureInspectorContent: View {
                     FeatureInspectorText(value: color.hex, font: .caption.monospaced())
                         .textSelection(.enabled)
                 }
-            } else if profileRelations.isEmpty && store.directions.byStop[model.item.osmReference ?? ""] == nil &&
+            } else if store.trackNotice.isEmpty && profileRelations.isEmpty && store.directions.byStop[model.item.osmReference ?? ""] == nil &&
                         (model.isStation ? ChinaRailOffline.members(item.name,at:item.coordinate).isEmpty : (store.lineFocus?.inspectionDirectory == nil && store.lineFocus?.offlineRow == nil)) {
                 FeatureInspectorText(value: "未提供线路记录", font: .caption)
                     .foregroundStyle(.secondary)
@@ -777,7 +798,7 @@ struct GlobalRouteProfileInspector: View {
                         Text("\(profile.parts.count) 个独立段")
                             .foregroundStyle(.secondary)
                     }
-                    Link("OpenRailwayMap API · \(route.id)", destination: URL(string: profile.sourceURL)!)
+                    Link(profile.memberTracks.isEmpty ? "OpenRailwayMap API · \(route.id)" : "OSM 轨道成员 · \(route.id)", destination: URL(string: profile.sourceURL)!)
                         .font(.caption2)
                     Text("几何长度不代表某一列车的运行方向或行程里程。").foregroundStyle(.secondary)
                     let metadata = [("线路编号", route.tags["ref"]), ("网络", route.tags["network"]),
@@ -794,8 +815,9 @@ struct GlobalRouteProfileInspector: View {
                         Text("按资料原序排列，间距不代表里程。").foregroundStyle(.secondary)
                         RouteProfileStationStrip(stops: entry.direction.stops)
                     } else {
-                        Text("暂无可核实的停站顺序。")
-                            .foregroundStyle(.secondary)
+                        if !["tracks","railway"].contains(route.tags["route"] ?? "") {
+                            RelationStopSequence(relation:route.id).id(route.id)
+                        } else { Text("轨道关系不指定列车停站。").foregroundStyle(.secondary) }
                     }
                     let mapped = store.routeProfileIntervals.filter { item in
                         fields.contains { item.tags[$0.1]?.isEmpty == false }
@@ -915,5 +937,702 @@ private enum FeatureInspectorClipboard {
         #elseif os(iOS)
         UIPasteboard.general.string = value
         #endif
+    }
+}
+
+import JavaScriptCore
+
+// The same bundled parser handles GTFS service dates and OSM stop_area membership on Web and Apple.
+struct StationOperationResult:Decodable,Sendable {
+    struct Service:Decodable,Identifiable,Sendable {
+        let id,name,ref,network,mode,from,to,via,period,interval:String
+        let agency:String
+        enum CodingKeys:String,CodingKey {case id,name,ref,network,mode,from,to,via,period,interval,agency="operator"}
+        var route:RailRoute {RailRoute(id:id,name:name,tags:["route":mode,"ref":ref,"operator":agency,"network":network,"from":from,"to":to,"atlas:routeSource":"OSM · QLever"].filter{!$0.value.isEmpty})}
+    }
+    struct Departure:Decodable,Sendable {
+        let when,service,to,detail:String
+        let agency:String
+        enum CodingKeys:String,CodingKey {case when,service,to,detail,agency="operator"}
+    }
+    struct Candidate:Decodable,Identifiable,Sendable {
+        let id,name,op,mode:String
+        let uic:String?
+        let alias:[String]?
+        let lat,lon:Double
+        let d:Int
+    }
+    struct Source:Decodable,Identifiable,Sendable {let id,code,name,kind:String}
+    struct Site:Decodable,Sendable {let name,url:String}
+    var identity="",agency=""
+    var routes=[Service](),departures=[Departure](),notes=[String]()
+    var candidates:[Candidate]?,sources:[Source]?,options:[Site]?
+    var agencies:[String]{Set((routes.map(\.agency)+departures.map(\.agency)).filter{!$0.isEmpty}).sorted()}
+}
+
+private final class StationRedirectGuard:NSObject,URLSessionTaskDelegate,Sendable {
+    func urlSession(_ session:URLSession,task:URLSessionTask,willPerformHTTPRedirection response:HTTPURLResponse,
+                    newRequest request:URLRequest,completionHandler:@escaping @Sendable (URLRequest?)->Void) {
+        completionHandler(nil)
+    }
+}
+
+actor StationOperationReader {
+    static let shared=StationOperationReader()
+    private var suspended=[String:Date]()
+    private var cached=[String:(Date,Data)]()
+    private let session=URLSession(configuration:.ephemeral,delegate:StationRedirectGuard(),delegateQueue:nil)
+    private var catalog:String?
+    private var script:String?
+    private func fetch(_ raw:String) async throws ->Data {
+        try Task.checkCancellation()
+        guard let url=URL(string:raw),url.scheme=="https",url.user==nil,url.password==nil,url.port==nil,
+              let host=url.host,["qlever.dev","transport.opendata.ch","api.irail.be","api-v3.mbta.com"].contains(host) else {throw URLError(.badURL)}
+        if let hit=cached[raw],hit.0>Date(){return hit.1}
+        if let until=suspended[host],until>Date(){throw DataError.invalid("数据源限制访问，请稍后再试")}
+        var request=URLRequest(url:url,timeoutInterval:18)
+        request.setValue(host=="qlever.dev" ? "application/sparql-results+json":"application/json",forHTTPHeaderField:"Accept")
+        request.setValue("RailwayAtlas/1.1.3 (https://github.com/WonGary/railway-atlas)",forHTTPHeaderField:"User-Agent")
+        let (bytes,response)=try await session.bytes(for:request)
+        defer {bytes.task.cancel()}
+        guard let http=response as? HTTPURLResponse,http.url?.host==host else {throw URLError(.badServerResponse)}
+        if [403,429].contains(http.statusCode){suspended[host]=Date().addingTimeInterval(max(http.statusCode==403 ? 900:60,Double(http.value(forHTTPHeaderField:"Retry-After") ?? "") ?? 0))}
+        guard http.statusCode==200 else {throw DataError.invalid("\(host) · HTTP \(http.statusCode)")}
+        var data=Data()
+        for try await byte in bytes {
+            data.append(byte)
+            if data.count>3_000_000 {throw DataError.invalid("车站资料过大")}
+        }
+        try Task.checkCancellation()
+        if cached.count>=20,let first=cached.min(by:{$0.value.0<$1.value.0})?.key{cached[first]=nil}
+        if data.count<500_000 {cached[raw]=(Date().addingTimeInterval(host=="qlever.dev" ? 600:20),data)}
+        return data
+    }
+
+    func read(name:String,lat:Double,lon:Double,id:String,tags:[String:String],online:Bool,
+              progress:@escaping @MainActor @Sendable(StationOperationResult)->Void) async throws {
+        let folder=MapContextFiles.directory
+        if script==nil {script=try String(contentsOf:folder.appendingPathComponent("operations.js"),encoding:.utf8)}
+        if catalog==nil {catalog=try String(contentsOf:folder.appendingPathComponent("operations.json"),encoding:.utf8)}
+        guard let script,let catalog,let js=JSContext() else {throw DataError.invalid("车站查询组件缺失")}
+        js.evaluateScript(script)
+        guard let ops=js.objectForKeyedSubscript("RailOperations"),js.exception==nil else {throw DataError.invalid("车站查询组件无法启动")}
+        var p:[String:Any]=["name":name,"lat":lat,"lon":lon,"id":id,"op":tags["operator"] ?? "","uic":tags["uic_ref"] ?? "",
+           "mode":tags["station"] ?? tags["railway"] ?? "","alias":["name","name:en","name:zh","local_name"].compactMap{tags[$0]}]
+        guard let source=js.objectForKeyedSubscript("JSON")?.invokeMethod("parse",withArguments:[catalog]) else { throw DataError.invalid("车站索引格式异常") }
+        func decode(_ v:JSValue?)throws ->StationOperationResult {
+            guard let object=v?.toDictionary(),js.exception==nil else {throw DataError.invalid("站点资料格式异常")}
+            return try JSONDecoder().decode(StationOperationResult.self,from:JSONSerialization.data(withJSONObject:object))
+        }
+        var result=try decode(ops.invokeMethod("local",withArguments:[p,source]))
+        if !online {result.notes.append("离线模式 · 仅显示本地资料")}
+        try Task.checkCancellation()
+        await progress(result)
+        guard online,let tasks=ops.invokeMethod("tasks",withArguments:[p])?.toArray() as? [String] else{return}
+        // Timetables can be displayed before the larger relation query finishes.
+        for first in tasks.reversed(){
+            var kind=first,q=p
+            do {
+                for _ in 0..<3 {
+                    try Task.checkCancellation()
+                    guard !kind.isEmpty,let url=ops.invokeMethod("next",withArguments:[q,kind])?.toString(),url.hasPrefix("https://") else{break}
+                    let data=try await fetch(url)
+                    try Task.checkCancellation()
+                    let raw=try JSONSerialization.jsonObject(with:data)
+                    js.exception=nil
+                    let v=ops.invokeMethod("parse",withArguments:[q,kind,raw])
+                    let part=try decode(v)
+                    if let match=v?.forProperty("match")?.toDictionary() as? [String:Any] {
+                        q.merge(match){_,b in b}
+                        result.identity=q["name"] as? String ?? name
+                        result.agency=q["op"] as? String ?? ""
+                    }
+                    if let code=v?.forProperty("code")?.toString(),!code.isEmpty {q["code"]=code}
+                    if let candidates=part.candidates,!candidates.isEmpty {result.candidates=candidates}
+                    result.notes+=part.notes;result.routes+=part.routes;result.departures+=part.departures
+                    kind=v?.forProperty("next")?.toString() ?? ""
+                }
+            } catch {
+                try Task.checkCancellation()
+                js.exception=nil
+                result.notes.append((first=="station" || first=="services" ? "线路关系":"当地发车资料")+"未能读取 · "+error.localizedDescription)
+            }
+            try Task.checkCancellation()
+            await progress(result)
+        }
+        p["operators"]=result.agencies
+        if let resolved=try? decode(ops.invokeMethod("local",withArguments:[p,source])){result.sources=resolved.sources}
+        try Task.checkCancellation()
+        await progress(result)
+    }
+}
+
+struct StationOperationsPanel:View {
+    let item:RailwaySelection
+    @EnvironmentObject private var store:RailwayMapStore
+    @State private var expanded=CommandLine.arguments.contains("--station-operations-check") && CommandLine.arguments.contains("--ui-smoke")
+    @State private var candidate:StationOperationResult.Candidate?
+    @State private var output:StationOperationResult?
+    @State private var message=""
+    @State private var company=""
+    @State private var search=""
+    @State private var limit=10
+    @State private var refresh=0
+    @State private var requestID=UUID()
+    private var queryID:String {"\(expanded)-\(store.mapMode.rawValue)-\(item.id)-\(candidate?.id ?? "")-\(refresh)"}
+    private func matches(_ agency:String,_ values:[String])->Bool {
+        (company.isEmpty || agency==company) && (search.isEmpty || (values+[agency]).joined(separator:" ").localizedCaseInsensitiveContains(search))
+    }
+    var body:some View {
+        DisclosureGroup("本站线路、运营商和发车",isExpanded:$expanded) {
+            VStack(alignment:.leading,spacing:8){
+                if let output {board(output)}
+                if !message.isEmpty {Text(message).font(.caption).foregroundStyle(.secondary)}
+                Button("刷新"){refresh+=1}
+            }.frame(maxWidth:.infinity,alignment:.leading)
+        }
+        .task(id:queryID){
+            let token=UUID();requestID=token
+            guard expanded else{return}
+            message="正在读取本站资料…";output=nil;limit=10;company="";search=""
+            let current=candidate
+            do {
+                try await StationOperationReader.shared.read(name:current?.name ?? item.name,
+                    lat:current?.lat ?? item.coordinate.latitude,lon:current?.lon ?? item.coordinate.longitude,
+                    id:current?.id ?? item.osmReference ?? "",tags:current.map{["operator":$0.op,"station":$0.mode]} ?? item.tags,
+                    online:store.mapMode == .apple){ value in
+                        if token==requestID && !Task.isCancelled { output=value }
+                    }
+                if token==requestID && !Task.isCancelled {message=""}
+            }catch {if token==requestID && !Task.isCancelled {message=error.localizedDescription}}
+        }
+    }
+    private var operationItem:RailwaySelection {
+        guard let c=candidate else{return item}
+        return RailwaySelection(id:c.id,name:c.name,subtitle:c.mode,tags:["railway":"station","station":c.mode,"operator":c.op,"uic_ref":c.uic ?? "","name:en":c.alias?.first ?? ""],coordinate:Coordinate(c.lat,c.lon))
+    }
+    @ViewBuilder private func board(_ d:StationOperationResult)->some View {
+        let rows=d.routes.filter{matches($0.agency,[$0.name,$0.network,$0.ref,$0.from,$0.to,$0.via])}
+        let board=d.departures.filter{matches($0.agency,[$0.service,$0.to])}
+        Text(d.identity).font(.headline)
+        Text("\(d.routes.count) 条站区线路关系").font(.caption)
+        if !d.agency.isEmpty {Text("车站管理方 · "+d.agency).font(.caption)}
+        if candidate != nil {Button("返回原车站"){candidate=nil}}
+        if let candidates=d.candidates,!candidates.isEmpty {
+            Text("附近候选 · 请选择车站").font(.caption)
+            ForEach(candidates){row in
+                Button("\(row.name) · \(row.mode) · \(row.d) m · \(row.id)"){candidate=row}
+            }
+        }
+        TextField("线路、车次、运营商或目的地",text:$search).textFieldStyle(.roundedBorder)
+        if operationItem.coordinate.latitude>30 && operationItem.coordinate.latitude<46 && operationItem.coordinate.longitude>128 && operationItem.coordinate.longitude<146 {
+            MajorPanel(item:operationItem,online:store.mapMode == .apple,refresh:refresh,search:search,services:d.routes,secondary:true)
+        }
+        MajorPanel(item:operationItem,online:store.mapMode == .apple,refresh:refresh,search:search,services:d.routes)
+        if !d.routes.isEmpty || !d.departures.isEmpty {
+            if !d.agencies.isEmpty {
+                Picker("运营商",selection:$company){
+                    Text("全部").tag("")
+                    ForEach(d.agencies,id:\.self){Text($0).tag($0)}
+                }
+            }
+            if !board.isEmpty {
+                Text("近期发车 · 车站当地时间").font(.subheadline.bold())
+                ForEach(Array(board.prefix(limit).enumerated()),id:\.offset){_,row in
+                    VStack(alignment:.leading){
+                        Text(row.when+" · "+row.service).monospacedDigit().bold()
+                        Text([row.agency,row.to].filter{!$0.isEmpty}.joined(separator:" · "))
+                        Text(row.detail).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if !rows.isEmpty {
+                Text("本站及同站区 · OSM 线路").font(.subheadline.bold())
+                ForEach(Array(rows.prefix(limit))){row in
+                    Button {
+                        store.focusRelation(row.route)
+                        if row.route.isUrbanTransit && store.lineFocus?.directionID == nil { store.loadRouteProfile() }
+                    } label: {
+                        VStack(alignment:.leading){
+                            Text(row.name)
+                            Text([row.agency.isEmpty ? "运营商未标注":row.agency,row.network==row.agency ? "":row.network,row.period,row.interval.isEmpty ? "":"标注间隔 "+row.interval].filter{!$0.isEmpty}.joined(separator:" · ")).font(.caption)
+                        }
+                    }.buttonStyle(.borderless)
+                }
+            }
+            if rows.count>limit || board.count>limit {Button("显示更多"){limit+=25}}
+            if rows.isEmpty && board.isEmpty {Text("其他资料中未找到匹配项。").font(.caption)}
+        }else if message.isEmpty {Text("本站暂无可核实的 OSM 线路关系。").font(.caption)}
+        Text("线路关系不能确认今天开行。时刻以运营商公告为准。").font(.caption).foregroundStyle(.secondary)
+        ForEach(Array(d.notes.enumerated()),id:\.offset){_,note in Text(note).font(.caption)}
+        ForEach(d.options ?? [],id:\.url){option in
+            if let url=URL(string:option.url),url.scheme=="https"{Link(option.name,destination:url)}
+        }
+        DisclosureGroup("区域数据目录"){
+            Text("按覆盖框列出候选，可能包含公交等其他系统。须核对是否服务本站。").font(.caption)
+            ForEach(d.sources ?? []){s in Text("\(s.code) · \(s.name) · \(s.kind) · \(s.id)").font(.caption)}
+            Link("Mobility Database · CC0 · 2026-12-24",destination:URL(string:"https://mobilitydatabase.org/")!)
+        }
+    }
+}
+
+private struct RelationStopSequence:View {
+    @EnvironmentObject private var store:RailwayMapStore
+    let relation:String
+    @State private var rows=[RailWayLookup.Call]()
+    @State private var note=""
+    var body:some View {
+        VStack(alignment:.leading,spacing:5) {
+            if rows.isEmpty {
+                Button("查询沿线停站"){note="正在读取…"}
+                    .disabled(store.mapMode != .apple || note=="正在读取…")
+            } else {
+                Text("OSM 停靠顺序 · \(rows.count) 项").font(.caption.bold())
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(Array(rows.enumerated()),id:\.offset) {i,row in
+                            Button("\(i+1) "+row.name){if let pin=row.pin {store.select(RailwayMapStore.item(pin))}}
+                                .disabled(row.pin==nil)
+                        }
+                    }
+                }
+            }
+            if !note.isEmpty {Text(note).font(.caption)}
+        }.task(id:note+"-"+store.mapMode.rawValue){
+            guard note=="正在读取…" else{return}
+            guard store.mapMode == .apple else{note="已切换为离线模式";return}
+            do {
+                let stops=try await RailWayLookup.shared.calls(relation)
+                try Task.checkCancellation()
+                rows=stops
+                note=stops.isEmpty ? "此关系未提供停靠顺序。" : "按关系成员顺序显示，实际停靠请核对当日时刻表。"
+            }catch {if !Task.isCancelled {note=error.localizedDescription}}
+        }
+    }
+}
+
+struct MajorBoard:Decodable,Sendable {
+    struct Departure:Decodable,Sendable {
+        let when,service,to,detail:String
+        let company:String
+        let via:[String]?
+        let line,no,origin,description,status,shape,badge,note:String?
+        let stops:[String]?
+        let points:[[Double]]?
+        enum CodingKeys:String,CodingKey{case when,service,to,detail,company="operator",via,line,no,origin,description,status,shape,stops,points,badge,note}
+    }
+    struct Option:Codable,Sendable,Hashable {
+        let name,url:String
+        var line:String?
+        let external:Bool?
+        var drill:Bool { external != true && url.hasPrefix("https://timetables.jreast.co.jp/") && (url.contains("/tt") || url.contains("/train/")) }
+    }
+    var departures:[Departure]
+    var notes:[String]
+    var options:[Option]
+    var companies:[String] { Set(departures.map(\.company)).filter{!$0.isEmpty}.sorted() }
+}
+
+actor MajorReader {
+    static let shared=MajorReader()
+    private var cache=[String:(Date,Data)]()
+    private var denied=[String:Date]()
+    private var recent=[Date]()
+    private var stationAccess=[String:Date]()
+    private var inFlight=[String:Task<Data,Error>]()
+    private var scriptRuntime:(JSContext,JSValue)?
+    nonisolated static var usURL:URL {
+        if let i=CommandLine.arguments.firstIndex(of:"--ui-smoke"), CommandLine.arguments.indices.contains(i+1) {
+            return URL(fileURLWithPath:CommandLine.arguments[i+1]).appendingPathComponent("provider/amtrak.json")
+        }
+        return FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
+            .appendingPathComponent("RailwayAtlas/OperatorFeeds/amtrak.json")
+    }
+    private var lastPack:(String,JSContext,JSValue,JSValue)?
+    private let session:URLSession = {
+        let config=URLSessionConfiguration.ephemeral
+        config.httpMaximumConnectionsPerHost=2
+        config.timeoutIntervalForResource=95
+        return URLSession(configuration:config,delegate:StationRedirectGuard(),delegateQueue:nil)
+    }()
+    private func network(_ raw:String) async throws ->Data {
+        try Task.checkCancellation()
+        guard let u=URL(string:raw),let host=u.host,u.scheme=="https",u.user==nil,u.password==nil,u.port==nil,
+          ["dbf.finalrewind.org","www.nationalrail.co.uk","timetables.jreast.co.jp","traininfo.jr-central.co.jp","proxy.transport.data.gouv.fr","gtfs.ovapi.nl","api-v3.amtraker.com"].contains(host) else{throw URLError(.badURL)}
+        let now=Date()
+        if let c=cache[raw],c.0>now{return c.1}
+        if let job=inFlight[raw]{return try await job.value}
+        if let t=denied[host],t>now {throw DataError.invalid("数据源暂时限制访问")}
+        if host=="dbf.finalrewind.org" {
+            recent=recent.filter{now.timeIntervalSince($0)<61}
+            guard recent.count<10,stationAccess[raw,default:.distantPast].addingTimeInterval(61)<now else {throw DataError.invalid("德国站牌每站每分钟查询一次，请稍后再试")}
+            recent.append(now);stationAccess[raw]=now
+        }
+        let job=Task<Data,Error> {
+            var req=URLRequest(url:u,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:host=="gtfs.ovapi.nl" ? 80:25)
+            req.setValue("RailwayAtlas/1.1.3 (https://github.com/WonGary/railway-atlas)",forHTTPHeaderField:"User-Agent")
+            if host=="dbf.finalrewind.org" {req.setValue("application/json",forHTTPHeaderField:"Accept")}
+            let (data,response)=try await session.data(for:req)
+            guard let http=response as? HTTPURLResponse,http.url?.host==host else{throw URLError(.badServerResponse)}
+            if [403,429].contains(http.statusCode) {
+                denied[host]=now.addingTimeInterval(max(http.statusCode==403 ? 900:60,Double(http.value(forHTTPHeaderField:"Retry-After") ?? "") ?? 0))
+            }
+            guard http.statusCode==200 else{throw DataError.invalid("\(host) · HTTP \(http.statusCode)")}
+            guard data.count<16_000_000,!data.isEmpty else{throw DataError.invalid("站牌返回的资料为空或过大")}
+            return data
+        }
+        inFlight[raw]=job
+        defer{inFlight[raw]=nil}
+        let bytes=try await job.value
+        if cache.count>=12 {cache=cache.filter{$0.value.0>now};if cache.count>=12{cache.removeAll()}}
+        cache[raw]=(Date().addingTimeInterval(host=="timetables.jreast.co.jp" ? 900:65),bytes)
+        return bytes
+    }
+
+    private var downloadTask:Task<Void,Error>?
+    func installAmtrak() async throws {
+        if let task=downloadTask {return try await task.value}
+        let task=Task<Void,Error>{
+            let url=URL(string:"https://content.amtrak.com/content/gtfs/GTFS.zip")!
+            let (file,response)=try await session.download(from:url)
+            defer { try? FileManager.default.removeItem(at:file) }
+            guard let http=response as? HTTPURLResponse,http.statusCode==200,http.url==url,
+                  let size=try file.resourceValues(forKeys:[.fileSizeKey]).fileSize,size>22,size<=64*1024*1024 else {
+                throw DataError.invalid("Amtrak 官网资料暂不可用，原计划表已保留")
+            }
+            let data=try Data(contentsOf:file,options:.mappedIfSafe)
+            let script=MapContextFiles.directory.appendingPathComponent("major/amtrak.js")
+            guard let js=JSContext() else{throw DataError.invalid("无法启动时刻表读取器")}
+            js.evaluateScript(try String(contentsOf:script,encoding:.utf8))
+            guard let array=js.objectForKeyedSubscript("Uint8Array")?.construct(withArguments:[data.count]),
+                  let ptr=JSObjectGetTypedArrayBytesPtr(js.jsGlobalContextRef,array.jsValueRef,nil) else{throw DataError.invalid("时刻表缓存不可用")}
+            data.copyBytes(to:ptr.assumingMemoryBound(to:UInt8.self),count:data.count)
+            guard let parsed=js.objectForKeyedSubscript("AmtrakFeed")?.invokeMethod("parse",withArguments:[array]),js.exception==nil,
+                  let json=js.objectForKeyedSubscript("JSON")?.invokeMethod("stringify",withArguments:[parsed])?.toString(),
+                  json.first=="{",js.exception==nil else {throw DataError.invalid("Amtrak 时刻表校验未通过，原库已保留")}
+            let destination=Self.usURL
+            try FileManager.default.createDirectory(at:destination.deletingLastPathComponent(),withIntermediateDirectories:true)
+            guard let index=js.objectForKeyedSubscript("AmtrakFeed")?.invokeMethod("index",withArguments:[parsed]),
+                  let rows=js.objectForKeyedSubscript("JSON")?.invokeMethod("stringify",withArguments:[index])?.toString(),js.exception==nil else{throw DataError.invalid("无法读取车站索引")}
+            try Data(json.utf8).write(to:destination,options:.atomic)
+            try Data(rows.utf8).write(to:destination.deletingPathExtension().appendingPathExtension("index"),options:.atomic)
+            if lastPack?.0=="us" {lastPack=nil}
+        }
+        downloadTask=task
+        defer{downloadTask=nil}
+        try await task.value
+    }
+
+    func shape(_ id:String) throws ->[Coordinate] {
+        if let hit=lastPack,hit.0=="us",
+           let path=hit.3.forProperty("shapes")?.forProperty(id)?.toArray() as? [[Double]],path.count>=2,
+           path.allSatisfy({$0.count==2&&Coordinate($0[0],$0[1]).isValid}) {return path.map{Coordinate($0[0],$0[1])}}
+        struct ShapeTable:Decodable {let shapes:[String:[[Double]]]}
+        let data=try Data(contentsOf:Self.usURL,options:.mappedIfSafe)
+        guard let points=try JSONDecoder().decode(ShapeTable.self,from:data).shapes[id],points.count>=2 else {throw DataError.invalid("该车缺少计划轨迹")}
+        return try points.map { p in
+            guard p.count==2,Coordinate(p[0],p[1]).isValid else{throw DataError.invalid("轨迹坐标无效")}
+            return Coordinate(p[0],p[1])
+        }
+    }
+    func read(item:RailwaySelection,online:Bool,offset:Int,link:MajorBoard.Option?,secondary:Bool=false,
+              show:@MainActor @Sendable (MajorBoard,String)->Void) async throws {
+        try Task.checkCancellation()
+        let folder=MapContextFiles.directory.appendingPathComponent("major")
+        if scriptRuntime==nil {
+            guard let js=JSContext() else {throw DataError.invalid("列车资料组件未载入")}
+            js.evaluateScript(try String(contentsOf:folder.appendingPathComponent("major.js"),encoding:.utf8))
+            guard let api=js.objectForKeyedSubscript("MajorRail"),js.exception==nil else{throw DataError.invalid("站牌组件初始化失败")}
+            scriptRuntime=(js,api)
+        }
+        guard let (js,api)=scriptRuntime else{return}
+        js.exception=nil
+        let p:[String:Any]=["lat":item.coordinate.latitude,"lon":item.coordinate.longitude,"name":item.name,"pid":item.tags["atlas:providerID"] ?? "",
+             "mode":item.tags["station"] ?? item.tags["railway"] ?? "","uic":item.tags["uic_ref"] ?? "",
+             "alias":["name","name:en","name:zh","name:ja","local_name"].compactMap{item.tags[$0]}]
+        guard let key=api.invokeMethod("region",withArguments:[p])?.toString(),["us","fr","nl","stations"].contains(key) else{return}
+        if key=="us" && !FileManager.default.fileExists(atPath:Self.usURL.path) {
+            await show(MajorBoard(departures:[],notes:["Amtrak 计划表按需下载到本机。"],options:[]),"us-install")
+            return
+        }
+        let pack:JSValue
+        let engine:JSValue
+        let context:JSContext
+        if let prior=lastPack,prior.0==key {
+            context=prior.1;engine=prior.2;pack=prior.3
+            context.exception=nil
+        }else{
+            let path=key=="us" ? Self.usURL:folder.appendingPathComponent(key+".json")
+            let text=try String(contentsOf:path,encoding:.utf8)
+            guard let parsed=js.objectForKeyedSubscript("JSON")?.invokeMethod("parse",withArguments:[text]),js.exception==nil else{throw DataError.invalid("运营数据无法读取")}
+            context=js;engine=api;pack=parsed
+            lastPack=(key,context,engine,pack)
+        }
+        let now=Date().timeIntervalSince1970*1000
+        if secondary {
+            guard key=="stations",engine.invokeMethod("area",withArguments:[p])?.toString()=="jr" else{return}
+            let urls=engine.invokeMethod("extra",withArguments:[p,pack])?.forProperty("urls")?.toArray() as? [String] ?? []
+            context.exception=nil
+            var responses=[String](),failure=false
+            func update() throws -> MajorBoard {
+                let input:Any=responses.isEmpty ? NSNull() as Any : responses
+                guard let value=engine.invokeMethod("related",withArguments:[p,pack,now,input])?.toDictionary(),context.exception==nil else {throw DataError.invalid("JR 所选车站资料暂时无法解析")}
+                var b=try JSONDecoder().decode(MajorBoard.self,from:JSONSerialization.data(withJSONObject:value))
+                if failure {b.notes.append("部分方向暂未返回资料")}
+                return b
+            }
+            let first=try update()
+            if !first.notes.isEmpty || !first.options.isEmpty {await show(first,"central")}
+            if online && !urls.isEmpty {
+                for url in urls {
+                    try Task.checkCancellation()
+                    do {
+                        let data=try await network(url)
+                        if let raw=String(data:data,encoding:.utf8) { responses.append(raw) }
+                    }catch{failure=true}
+                }
+                try Task.checkCancellation()
+                try await show(update(),"central")
+            }
+            return
+        }
+        guard let m=engine.invokeMethod("planFor",withArguments:[p,pack,now,offset]),!m.isNull,!m.isUndefined,
+          let kind=m.forProperty("kind")?.toString(),let url=link?.url ?? m.forProperty("url")?.toString() else{return}
+        func result(_ value:Any,_ selection:Any) throws ->MajorBoard {
+            context.exception=nil
+            guard let data=engine.invokeMethod("serviceInfo",withArguments:[m,pack,value,Date().timeIntervalSince1970*1000,offset,selection])?.toString(),
+                  context.exception==nil else {throw DataError.invalid(context.exception?.toString() ?? "无法解析站牌")}
+            return try JSONDecoder().decode(MajorBoard.self,from:Data(data.utf8))
+        }
+        var initial=try result(NSNull(),NSNull())
+        if !online {initial.notes.append("离线模式 · 仅显示随包资料")}
+        try Task.checkCancellation()
+        await show(initial,kind)
+        guard online,offset==0 else{return}
+        do{
+            try Task.checkCancellation()
+            let bytes=try await network(url)
+            try Task.checkCancellation()
+            let payload:Any
+            if kind=="nl" || kind=="fr" {
+                // Uint8Array backed by a JS-owned buffer, never interpreted as a program.
+                let a=context.objectForKeyedSubscript("Uint8Array")!.construct(withArguments:[bytes.count])!
+                guard let ptr=JSObjectGetTypedArrayBytesPtr(context.jsGlobalContextRef,a.jsValueRef,nil) else{throw DataError.invalid("无法读取实时数据")}
+                bytes.copyBytes(to:ptr.assumingMemoryBound(to:UInt8.self),count:bytes.count)
+                payload=a
+            }else{
+                guard let raw=String(data:bytes,encoding:.utf8) else{throw DataError.invalid("站牌编码无效")}
+                payload=raw
+            }
+            var option:Any=NSNull()
+            if let link {option=try JSONSerialization.jsonObject(with:JSONEncoder().encode(link))}
+            let value=try result(payload,option)
+            try Task.checkCancellation()
+            await show(value,kind)
+        }catch{
+            try Task.checkCancellation()
+            initial.notes.append("未取得当日更新 · "+error.localizedDescription)
+            await show(initial,kind)
+        }
+    }
+}
+
+struct MajorPanel:View {
+    let item:RailwaySelection
+    let online:Bool
+    let refresh:Int
+    let search:String
+    let services:[StationOperationResult.Service]
+    var secondary=false
+    @EnvironmentObject private var map:RailwayMapStore
+    @State private var output:MajorBoard?
+    @State private var selected=""
+    @State private var kind=""
+    @State private var offset=0
+    @State private var trail=[MajorBoard.Option]()
+    @State private var limit=8
+    @State private var working=false
+    @State private var error=""
+    @State private var localRevision=0
+    @State private var receiving=false
+    private var key:String { "\(item.id)-\(online)-\(refresh)-\(offset)-\(localRevision)-\(trail.last?.url ?? "")" }
+    private var feedButton:some View {
+        Button {
+            receiving=true;error=""
+            Task {
+                defer{receiving=false}
+                do {try await MajorReader.shared.installAmtrak();map.reloadOperatorPins();localRevision+=1}
+                catch{self.error=error.localizedDescription}
+            }
+        } label:{
+            Label(receiving ? "正在读取 Amtrak…":kind=="us" ? "更新本机 Amtrak 计划表":"下载 Amtrak 官方计划表（约 20 MB）",
+                  systemImage:"arrow.down.circle")
+        }.disabled(receiving || !online)
+    }
+    var body:some View{
+        VStack(alignment:.leading,spacing:7){
+            if let value=output {
+                Divider()
+                HStack(spacing:7){
+                    RoundedRectangle(cornerRadius:2).fill(Color.accentColor).frame(width:4,height:17)
+                    Text(secondary ? "新干线与地区公告":"本站发车").font(.headline)
+                    Spacer(minLength:4)
+                    if working { ProgressView().controlSize(.small) }
+                    Text(["us":"Amtrak","us-install":"Amtrak","fr":"SNCF","nl":"OVapi","de":"DBF","gb":"National Rail","jr":"JR 东日本","central":"JR 东海"][kind] ?? "")
+                        .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                }
+                if kind=="us-install" {feedButton}
+                if ["fr","nl","us"].contains(kind) {
+                    Picker("车站当地日期",selection:$offset){
+                        Text("昨天").tag(-1);Text("今天").tag(0);Text("明天").tag(1)
+                        ForEach(2...7,id:\.self){i in Text("\(i) 天后").tag(i)}
+                    }
+                }
+                if !trail.isEmpty {Button("返回上一级"){trail.removeLast()}}
+                if let summary=value.notes.first {
+                    Text(summary).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
+                if value.notes.count>1 {
+                    let failed=value.notes.contains{$0.contains("未取得") || $0.contains("异常") || $0.contains("过期")}
+                    DisclosureGroup(failed ? "更新受限 · 查看原因":"时刻与来源") {
+                        ForEach(Array(value.notes.dropFirst().enumerated()),id:\.offset){_,text in
+                            Text(text).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        }
+                    }.font(.caption)
+                }
+                if value.companies.count>1 {
+                    Picker("班次运营商",selection:$selected){
+                        Text("全部").tag("")
+                        ForEach(value.companies,id:\.self){Text($0).tag($0)}
+                    }
+                }
+                entries(value)
+                if kind=="us" {feedButton.font(.caption)}
+                Divider()
+            }
+            if !error.isEmpty {Text(error).font(.caption)}
+        }.task(id:key){
+            working=true;limit=8;selected="";error="";output=nil
+            do {
+                try await MajorReader.shared.read(item:item,online:online,offset:offset,link:trail.last,secondary:secondary){board,k in
+                    if !Task.isCancelled {output=board;kind=k}
+                }
+            } catch {if !Task.isCancelled {self.error=error.localizedDescription}}
+            if !Task.isCancelled {working=false}
+        }.onChange(of:search){_,_ in limit=8}
+    }
+    private func candidate(_ row:MajorBoard.Departure)->RailRoute? {
+        func norm(_ value:String)->String {
+            value.lowercased().replacingOccurrences(of:"hauptbahnhof",with:"hbf").filter{$0.isLetter || $0.isNumber}
+        }
+        let keys=Set([row.line ?? "",row.service].map(norm).filter{!$0.isEmpty})
+        guard !row.to.isEmpty,!keys.isEmpty else{return nil}
+        let matches=services.filter { s in
+            guard !s.to.isEmpty,norm(s.to)==norm(row.to),
+                  s.ref.components(separatedBy:" / ").contains(where:{keys.contains(norm($0))}) else{return false}
+            return row.company.isEmpty || s.agency.isEmpty || s.agency.components(separatedBy:";").contains(where:{norm($0)==norm(row.company)})
+        }
+        return matches.count==1 ? matches[0].route:nil
+    }
+    @ViewBuilder private func entries(_ value:MajorBoard)->some View{
+        let rows=selected.isEmpty && search.isEmpty ? value.departures : value.departures.filter{r in
+            (selected.isEmpty||r.company==selected) && (search.isEmpty || [r.service,r.company,r.to,r.line ?? "",r.when,r.detail,r.description ?? ""].joined(separator:" ").localizedCaseInsensitiveContains(search))
+        }
+        let links=value.options.filter{$0.drill && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search))}
+        if !rows.isEmpty {Text("匹配 \(rows.count) 条 · 车站当地时间").font(.caption)}
+        if rows.isEmpty && !value.departures.isEmpty {Text("未找到匹配班次。").font(.caption)}
+        ForEach(Array(rows.prefix(limit).enumerated()),id:\.offset){_,row in
+            VStack(alignment:.leading,spacing:3){
+                DepartureSummary(row:row)
+                if let via=row.via,!via.isEmpty {
+                    DisclosureGroup("经由及沿线站点"){
+                        Text([row.origin,row.description].compactMap{$0}.joined(separator:" · ")).font(.caption)
+                        if let stops=row.stops,let points=row.points,stops.count==points.count {
+                            ScrollView(.horizontal) {
+                                HStack {
+                                    ForEach(stops.indices,id:\.self){i in
+                                        Button(stops[i]){
+                                            let coords=points[i]
+                                            guard coords.count==2 else{return}
+                                            let pin=RailStation(id:"service/\(kind)/\(coords[0])/\(coords[1])",name:stops[i],
+                                                coordinate:Coordinate(coords[0],coords[1]),tags:["railway":"station","atlas:source":kind])
+                                            map.select(RailwayMapStore.item(pin))
+                                        }
+                                    }
+                                }
+                            }
+                        } else { Text(via.joined(separator:" → ")).font(.caption).textSelection(.enabled) }
+                    }.font(.caption)
+                }
+                if let r=candidate(row) {
+                    Button("查看同编号、同方向的 OSM 线路"){map.focusRelation(r)}
+                        .buttonStyle(.bordered).disabled(!online)
+                }
+                if kind=="us",let shape=row.shape,!shape.isEmpty {
+                    Button("查看 Amtrak 计划线路") {
+                        Task {
+                            do {
+                                let path=try await MajorReader.shared.shape(shape)
+                                guard map.selection?.id==item.id else{return}
+                                map.focusScheduledPath(row.service+" · "+row.when,points:path)
+                            }catch{self.error=error.localizedDescription}
+                        }
+                    }.buttonStyle(.bordered)
+                }
+            }.padding(.vertical,7).padding(.horizontal,9)
+                .background(.secondary.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
+                .textSelection(.enabled)
+        }
+        ForEach(Array(links.prefix(limit).enumerated()),id:\.offset){_,option in
+            Button {
+                var next=option
+                next.line=trail.first?.name.components(separatedBy:" · ").first
+                trail.append(next)
+            }label:{
+                HStack(spacing:6){
+                    Text(option.name).multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
+                    Spacer(minLength:3)
+                    Image(systemName:"chevron.right").font(.caption)
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,5)
+            }.buttonStyle(.borderless).disabled(!online||working)
+        }
+        if rows.count>limit || links.count>limit {Button("再显示 20 条"){limit+=20}}
+        ForEach(Array(value.options.filter{!$0.drill}.enumerated()),id:\.offset){_,option in
+            if let u=URL(string:option.url),u.scheme=="https"{Link(option.name,destination:u).font(.caption)}
+        }
+    }
+}
+private struct DepartureSummary:View {
+    let row:MajorBoard.Departure
+    private var status:String {row.badge ?? row.status ?? row.detail.components(separatedBy:" · ").first ?? "计划"}
+    private var color:Color {
+        if ["停运","取消","跳站","无此"].contains(where:status.contains){return .red}
+        if ["晚 ","延误","未定"].contains(where:row.detail.contains){return .orange}
+        return status=="计划" ? .secondary:.teal
+    }
+    var body:some View {
+        HStack(alignment:.top,spacing:10){
+            Text(row.when.suffix(5)).monospacedDigit().font(.title3.bold()).fixedSize().help(row.when)
+            VStack(alignment:.leading,spacing:3){
+                ViewThatFits(in:.horizontal) {
+                    HStack(alignment:.firstTextBaseline,spacing:4) {
+                        Text(row.service).font(.subheadline.bold()).fixedSize()
+                        Spacer(minLength:0)
+                        chip.fixedSize()
+                    }
+                    VStack(alignment:.leading,spacing:2){Text(row.service).font(.subheadline.bold());chip}
+                }
+                if !row.to.isEmpty{Text("往 "+row.to).font(.body.weight(.medium)).fixedSize(horizontal:false,vertical:true)}
+                let other=row.note ?? row.detail.components(separatedBy:" · ").dropFirst().joined(separator:" · ")
+                if !other.isEmpty || !row.company.isEmpty {
+                    Text([row.company,other].filter{!$0.isEmpty}.joined(separator:" · "))
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
+            }.frame(maxWidth:.infinity,alignment:.leading)
+        }.accessibilityElement(children:.combine)
+    }
+    private var chip:some View{
+        Text(status).font(.caption.weight(.semibold)).foregroundStyle(color)
+            .padding(.horizontal,6).padding(.vertical,2).background(color.opacity(0.13),in:Capsule())
     }
 }

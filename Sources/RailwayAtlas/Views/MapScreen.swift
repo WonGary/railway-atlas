@@ -813,11 +813,11 @@ struct OfflineRailwayMap: View {
             hit.station(dot.station, at: dot.center, style: dot.style, label: dot.label, focused: dot.member, dimmed: dot.dimmed)
         }
         if case .station(let station) = hit.feature { store.select(RailwayMapStore.item(station)); return }
-        if hit.detail {
+        do {
             for layout in painted.layouts {
                 hit.layout(layout, pointRadius: layout.kind == .entrance ? 3 : 5, project: projection.screen)
             }
-            for line in store.visibleLines {
+            for line in store.hitLines {
                 for segment in store.clippedGeometry[line.id] ?? [] {
                     guard let first = segment.first else { continue }
                     var previous = projection.screen(first)
@@ -830,7 +830,10 @@ struct OfflineRailwayMap: View {
             }
         }
         switch hit.feature {
-        case .line(let line): store.select(RailwayMapStore.item(line))
+        case .line(let line):
+            let c=MKMapPoint(x:projection.center.x+(point.x-projection.size.width/2)*projection.units,
+                             y:projection.center.y+(point.y-projection.size.height/2)*projection.units).coordinate
+            store.inspectTrack(line,at:Coordinate(c.latitude,c.longitude))
         case .layout(let layout): store.selection = layout.selection
         default: store.clearLineFocus()
         }

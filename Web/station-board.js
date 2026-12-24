@@ -175,3 +175,370 @@ function appendOriginalStationLookup(parent, name) {
     finally { start.disabled=false; }
   };
 }
+
+// A station selection owns its requests. Network reads only start on expansion.
+const StationOperations = (() => {
+  let current, catalog;
+
+  const usURL=()=>new URL("./station-directory/local-amtrak.json",document.baseURI).href;
+  async function readUS(){
+    try{
+      const cache=await caches.open("railway-atlas-personal-amtrak-v1");
+      const file=await cache.match(usURL());if(!file)return null;
+      const value=await file.json();return value?.provider==="us"&&value.stations?.NYP?value:null;
+    }catch{return null}
+  }
+  async function restoreStations(){
+    try{
+      const hit=await (await caches.open("railway-atlas-personal-amtrak-v1")).match(usURL()+".index");
+      if(hit)useLocalStations(await hit.json());
+    }catch{}
+  }
+  async function saveUS(value){
+    const pins=AmtrakFeed.index(value);
+    useLocalStations(pins);
+    try{const cache=await caches.open("railway-atlas-personal-amtrak-v1");
+      await cache.put(usURL(),new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}}));
+      await cache.put(usURL()+".index",new Response(JSON.stringify(pins),{headers:{"Content-Type":"application/json"}}));return true;
+    }catch{return false}
+  }
+  let usRefresh=false;
+  const planData=new Map(),cachedBoards=new Map(),dbRequests=[];
+  async function liveBoard(m,signal){
+    const now=Date.now(),url=m.url,host=new URL(url).hostname;
+    const hit=cachedBoards.get(url);
+    if(hit&&now-hit.at<65000)return hit.data;
+    if(AtlasPrefs.value.mode!=="online")throw Error("已切换到离线模式");
+    signal.throwIfAborted();
+    if((denied.get(host)||0)>now)throw Error("该来源暂时限制访问");
+    if(m.kind==="de"){
+      while(dbRequests.length&&now-dbRequests[0].time>61000)dbRequests.shift();
+      if(dbRequests.length>=10||dbRequests.some(x=>x.url===url))throw Error("德国站牌每站每分钟查询一次");
+      dbRequests.push({time:now,url});
+    }
+    const r=await fetch(url,{credentials:"omit",redirect:"error",cache:"no-store",signal:AbortSignal.any([signal,AbortSignal.timeout(m.kind==="nl"?85000:25000)])});
+    if([403,429].includes(r.status))denied.set(host,Date.now()+1000*Math.max(r.status===403?900:60,Number(r.headers.get("Retry-After"))||0));
+    if(!r.ok)throw Error("HTTP "+r.status);
+    if(Number(r.headers.get("Content-Length"))>16000000)throw Error("响应过大");
+    const data=["nl","fr"].includes(m.kind)?new Uint8Array(await r.arrayBuffer()):await r.text();
+    if(data.length>16000000)throw Error("响应过大");
+    if(cachedBoards.size>=8)cachedBoards.delete(cachedBoards.keys().next().value);
+    cachedBoards.set(url,{data,at:Date.now()});
+    return data;
+  }
+  function departureCard(r){
+    const el=node("article","","departure-card");
+    const date=r.when.match(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d)$/);
+    const left=node("div","","departure-time"),right=node("div","","departure-body");
+    const clock=node("time",date?date[2]:r.when);
+    clock.title=r.when;clock.setAttribute("aria-label",r.when);left.append(clock);
+    let status=r.badge||r.status||r.detail.split(" · ")[0],tone="plan";
+    if(/取消|停运|跳站|无此/.test(status))tone="cancel";
+    else if(/早 |晚 |延误|未定/.test(r.detail))tone="late";
+    else if(/预计|按时|已发/.test(status))tone="live";
+    const badge=node("span",status,"departure-badge "+tone);
+    const head=node("div","","departure-top");
+    head.append(node("strong",r.service),badge);
+    const details=r.note??r.detail.split(" · ").slice(1).join(" · ");
+    right.append(head,node("div",r.to?"往 "+r.to:"目的地未标注","departure-destination"));
+    const note=[r.operator,details].filter(Boolean).join(" · ");
+    if(note)right.append(node("small",note,"departure-annotation"));
+    el.append(left,right);return el;
+  }
+  async function majorPanel(p,signal,active,container,board,search){
+    if(typeof MajorRail==="undefined")return;
+    const api=MajorRail,key=api.region(p);
+    if(!key)return;
+    let job,offset=0,limit=8,filter="",data,context,pack,trail=[],loading=false;
+    const title=node("h4","本站发车与运行信息"),meta=node("div"),tools=node("div","","operations-tools"),
+      output=node("div"),links=node("div"),searchText=node("input"),company=node("select"),dates=node("select");
+    company.setAttribute("aria-label","班次运营商");
+    dates.setAttribute("aria-label","车站当地日期");
+    searchText.placeholder="车次或目的地";searchText.type="search";searchText.setAttribute("aria-label",searchText.placeholder);
+    for(let i=-1;i<=7;i++)dates.add(new Option((["昨天","今天","明天"][i+1]||i+" 天后"),i));
+    dates.value="0";dates.onchange=()=>{offset=Number(dates.value);load()};
+    company.onchange=()=>{filter=company.value;limit=8;paint()};
+    searchText.oninput=()=>{limit=8;paint()};
+    tools.classList.add("departure-tools");tools.append(dates,company,searchText);
+    title.className="departure-heading";title.textContent="发车";
+    title.append(node("span",({de:"DBF",gb:"National Rail",us:"Amtrak",fr:"SNCF",nl:"OVapi",jr:"JR 东日本"})[api.area(p)]||""));
+    let lastData,lastRelations=-1,lookup=[],operators=[];
+    function paint(){
+      if(!active()||!data)return;
+      if(lastData!==data||lastRelations!==board.routes.length){
+        api.stationLinks(p,data,board.routes);
+        lastData=data;lastRelations=board.routes.length;
+        operators=[...new Set(data.departures.map(r=>r.operator).filter(Boolean))];
+        lookup=data.departures.map(r=>[r.service,r.to,r.operator,r.detail,r.description,r.when,r.line,...(r.via||[])].join(" ").toLocaleLowerCase());
+      }
+      const query=searchText.value.trim().toLocaleLowerCase();
+      meta.replaceChildren();
+      const date=data.departures[0]?.when?.match(/^\d{4}-\d\d-\d\d/)?.[0];
+      const stateInfo=node("details","","departure-note");
+      const fail=data.notes.some(t=>/未能|失败|过期|未取得/.test(t));
+      const count=data.departures.filter(d=>d.status&&d.status!=="计划").length;
+      const label=loading?"正在更新":fail?"更新受限":count?count+" 条运行信息":"时刻与来源";
+      stateInfo.append(node("summary",label),...data.notes.map(t=>node("small",t)));
+      stateInfo.classList.toggle("warn",fail);
+      meta.className="departure-meta";
+      meta.append(node("span",date?date+" · 当地时间":"按当地时间显示"),stateInfo);
+      const ops=operators;
+      company.replaceChildren(new Option("运营商",""),...ops.map(o=>new Option(o,o)));
+      company.value=filter;company.hidden=ops.length<2;
+      searchText.hidden=data.departures.length<2&&!trail.length&&data.options.length<4;
+      dates.hidden=!pack.stations;
+      const entries=(!filter&&!query)?data.departures:data.departures.filter((r,i)=>(!filter||r.operator===filter)&&lookup[i].includes(query));
+      output.replaceChildren();links.replaceChildren();
+      if(trail.length)meta.prepend(button("返回上一级",()=>{trail.pop();load()}));
+      output.className="departure-list";
+      if(data.departures.length)output.append(node("small",entries.length?entries.length+" 条发车记录":"没有匹配的车次，请调整筛选。","departure-count"));
+      for(const r of entries.slice(0,limit)){
+        const item=departureCard(r);
+        if(r.via?.length){
+          const path=node("details"),line=[r.origin,r.description].filter(Boolean).join(" · ");
+          path.append(node("summary","经由及沿线站点"),node("small",line),node("small",r.via.join(" → ")));item.append(path);
+        }
+        if(r.relations?.length===1){
+          const exact=board.routes.find(a=>a.id===r.relations[0]);
+          if(exact)item.append(button("查看同编号、同方向的 OSM 线路",()=>openService(exact,p)));
+        }
+        if(r.shape&&pack.shapes?.[r.shape])item.append(button("查看 Amtrak 计划线路",()=>{
+          LineFocus.set("计划线路 · "+r.service,[pack.shapes[r.shape]],[],{fittedLine:true,note:"Amtrak GTFS · "+r.when});
+          LineFocus.fitSelection();
+        }));
+        if(r.points&&r.stops){
+          const calls=node("div","","route-profile-stops");
+          r.stops.forEach((name,i)=>calls.append(button(name,()=>{
+            const ll=L.latLng(r.points[i]);state.map.setView(ll,15,{animate:false});
+            RailMapLayers.inspect(name,{railway:"station","atlas:source":key},true,ll);
+          })));
+          item.querySelector("details")?.append(calls);
+        }
+        output.append(item);
+      }
+      const next=data.options.filter(o=>!o.external&&/\/tt\d+\/|\/train\/\d+\//.test(o.url)&&o.name.toLowerCase().includes(query));
+      for(const o of data.options.filter(o=>o.external||!(/\/tt\d+\/|\/train\/\d+\//.test(o.url))))links.append(link(o.name,o.url));
+      for(const o of next.slice(0,limit))links.append(button(o.name,()=>{trail.push({...o,line:trail[0]?.name.split(" · ")[0]});load()}));
+      if(key==="us")links.append(button("更新本机 Amtrak 时刻表",()=>{
+        planData.delete(key);usRefresh=true;majorPanel(p,signal,active,container,board,search);
+      }));
+      if(entries.length>limit||next.length>limit)links.append(button("再显示 20 条",()=>{limit+=20;paint()}));
+    }
+    container.addEventListener("relations",paint);
+    async function load(){
+      job?.abort();job=new AbortController();const local=job.signal;
+      const now=Date.now();
+      limit=8;filter="";searchText.value="";
+      context=api.planFor(p,pack,now,offset);
+      if(!context){
+        if(key==="us")container.textContent="未能唯一匹配 Amtrak 车站。请用站码或原站名搜索。";
+        return;
+      }
+      container.replaceChildren(title,meta,tools,output,links);
+      const chosen=trail.at(-1);
+      data=api.page(null,context,pack,now,offset);
+      loading=!offset&&AtlasPrefs.value.mode==="online";
+      if(!loading){paint();return}
+      paint();
+      try{
+        const raw=await liveBoard(chosen?{...context,url:chosen.url}:context,AbortSignal.any([signal,local]));
+        if(local.aborted||!active()||AtlasPrefs.value.mode!=="online")return;
+        data=api.parseBoard(context,pack,raw,Date.now(),offset,chosen);
+        api.stationLinks(p,data,board.routes);
+      }catch(e){
+        if(local.aborted||!active())return;
+        data.notes.push("暂未取得当日更新 · "+(e.name==="TypeError"?"浏览器无法直接读取，请打开来源页或使用 Mac 版。":e.message));
+      }finally{if(!local.aborted){loading=false;paint()}}
+    }
+    try{
+      if(key==="us"&&!planData.has(key)){
+        const saved=usRefresh?null:await readUS();usRefresh=false;
+        if(!active())return;
+        if(saved)planData.set(key,Promise.resolve(saved));
+        else{
+          container.replaceChildren(node("h4","Amtrak · 本机时刻表"));
+          const helper=node("small","从 Amtrak 官网下载 GTFS.zip，选取后即可在本机查日期和计划线路。");
+          const file=node("input");file.type="file";file.accept=".zip,application/zip";
+          file.setAttribute("aria-label","选取 Amtrak GTFS.zip");
+          file.onchange=async()=>{
+            const selected=file.files[0];if(!selected)return;
+            const worker=new Worker("./station-directory/major/import-worker.js");
+            try{
+              if(selected.size>64*1024*1024)throw Error("文件超过 64 MB");
+              helper.textContent="正在核验车次、站序和轨迹…";file.disabled=true;
+              const parsed=await new Promise((resolve,reject)=>{
+                worker.onmessage=e=>e.data.error?reject(Error(e.data.error)):resolve(e.data.data);
+                worker.onerror=()=>reject(Error("时刻表读取失败"));
+                worker.postMessage(selected);
+              });
+              if(!active())return;
+              planData.set(key,Promise.resolve(parsed));
+              const stored=await saveUS(parsed);
+              pack=parsed;await load();
+              if(!stored)container.append(node("small","空间不足，仅保留至本次页面关闭。"));
+            }catch(e){helper.textContent=e.message}finally{worker.terminate();file.disabled=false}
+          };
+          container.append(helper,link("Amtrak 官方 GTFS.zip","https://content.amtrak.com/content/gtfs/GTFS.zip"),file);
+          return;
+        }
+      }
+      if(!planData.has(key))planData.set(key,loadJSON("./station-directory/major/"+key+".json").catch(e=>{planData.delete(key);throw e}));
+      pack=await planData.get(key);
+      if(!active())return;
+      if(api.area(p)==="jr"){
+        const extra=node("section","","major-board");
+        container.before(extra);
+        const aux=api.extra(p,pack),ad=api.advisory(p);
+        if(!aux&&!ad)extra.remove();
+        else {
+          const show=out=>{
+            extra.replaceChildren(node("h4","新干线与地区公告"));
+            for(const note of out.notes)extra.append(node("small",note));
+            if(out.departures.length){
+              const input=node("input");input.placeholder="筛选新干线车次或目的地";input.setAttribute("aria-label",input.placeholder);
+              const list=node("div");let limit=6;
+              const draw=()=>{
+                const filtered=out.departures.filter(r=>[r.service,r.to,r.detail].join(" ").includes(input.value.trim()));
+                list.replaceChildren(node("small","匹配 "+filtered.length+" 条"));
+                for(const r of filtered.slice(0,limit)){
+                  const part=departureCard(r);
+                  if(r.via?.length){const calls=node("details");calls.append(node("summary","经停"),node("small",r.via.join(" → ")));part.append(calls)}
+                  list.append(part);
+                }
+                if(filtered.length>limit)list.append(button("再显示 20 条",()=>{limit+=20;draw()}));
+              };
+              input.oninput=()=>{limit=6;draw()};extra.append(input,list);draw();
+            }
+            for(const site of out.options)extra.append(link(site.name,site.url));
+          };
+          show(api.related(p,pack,Date.now(),null));
+          if(aux&&AtlasPrefs.value.mode==="online")void Promise.allSettled(aux.urls.map(url=>liveBoard({...aux,url},signal))).then(values=>{
+            if(!active())return;
+            const raw=values.filter(v=>v.status==="fulfilled").map(v=>v.value);
+            const r=api.related(p,pack,Date.now(),raw.length?raw:null);
+            if(raw.length<values.length)r.notes.push("部分方向未返回，浏览器可打开来源页查询。");
+            show(r);
+          }).catch(()=>{});
+        }
+      }
+      await load();
+    }catch(e){if(active())container.textContent="本站补充资料暂不可用。"}
+  }
+  function openService(r,p){
+    RailMapLayers.inspect(r.name,{railway:"rail"},false,L.latLng(p.lat,p.lon),
+      {routeChoices:[{id:r.id,name:r.name,tags:{route:r.mode,operator:r.operator,network:r.network,ref:r.ref,from:r.from,to:r.to,"atlas:routeSource":"OSM · QLever"}}],openService:true});
+  }
+
+
+  const denied=new Map();
+  const node=(tag,text,cls)=>Object.assign(document.createElement(tag),{textContent:text||"",className:cls||""});
+  const button=(text,action)=>Object.assign(node("button",text),{type:"button",onclick:action});
+  const link=(title,url)=>Object.assign(node("a",title),{href:url,target:"_blank",rel:"noopener noreferrer"});
+  async function fetchData(url,signal){
+    const host=new URL(url).hostname;
+    if((denied.get(host)||0)>Date.now())throw Error("数据源暂时限制请求");
+    if(AtlasPrefs.value.mode!=="online")throw Error("已切换到离线模式");
+    const r=await fetch(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(18000)]),redirect:"error",credentials:"omit",headers:{Accept:host==="qlever.dev"?"application/sparql-results+json":"application/json"}});
+    if(r.status===429||r.status===403)denied.set(host,Date.now()+1000*Math.max(r.status===403?900:60,Number(r.headers.get("Retry-After"))||0));
+    if(!r.ok)throw Error(host+" · HTTP "+r.status);
+    if(Number(r.headers.get("Content-Length"))>3000000)throw Error("运营信息过大");
+    const text=await r.text();if(text.length>3000000)throw Error("运营信息过大");
+    return JSON.parse(text);
+  }
+  function mount(parent,name,coords,tags={},id=""){
+    current?.abort();
+    const pair=pointToLatLng(coords);
+    if(!pair)return;
+    const station={name,lat:pair[0],lon:pair[1],alias:[tags.name,tags["name:en"],tags["name:zh"],tags.local_name].filter(Boolean),
+      pid:tags["atlas:providerID"]||"",op:tags.operator||"",mode:tags.station||tags.railway||"",uic:tags.uic_ref||"",id:tags["atlas:osm"]||id};
+    const root=node("details","","station-operations"),heading=node("summary","本站线路、运营商和发车");
+    const body=node("div","","operations-body");
+    root.append(heading,body);parent.prepend(root);
+    async function start(p){
+      current?.abort();
+      const task=current=new AbortController(),signal=task.signal;
+      const active=()=>!signal.aborted&&root.isConnected&&root.open&&!$("infoPanel").hidden;
+      body.replaceChildren(node("small","正在读取本站资料…"));
+      const op=RailOperations;
+      let base;
+      try{catalog??=loadJSON("./station-directory/operations.json").catch(e=>{catalog=null;throw e});base=await catalog;}
+      catch(e){if(active())body.textContent="本站资料索引未能读取。";return;}
+      if(!active())return;
+      const board=op.local(p,base),tasks=AtlasPrefs.value.mode==="online"?op.tasks(p):[];
+      let loading=tasks.length,operator="",query="",limit=10;
+      const status=node("small"),summary=node("div"),output=node("div"),list=node("div"),filter=node("select"),search=node("input"),sources=node("details");
+      filter.setAttribute("aria-label","选择运营商");search.type="search";search.placeholder="线路、车次、运营商或目的地";search.setAttribute("aria-label",search.placeholder);
+      const tools=node("div","","operations-tools");tools.append(filter,search);
+      const refresh=button("刷新",()=>start(p));
+      const major=node("section","","major-board");
+      body.replaceChildren(summary,major,status,tools,output,list,sources,refresh);
+      void majorPanel(p,signal,active,major,board,search);
+      if(p!==station)body.prepend(button("返回原车站",()=>start(station)));
+      function render(){
+        if(!active())return;
+        summary.replaceChildren();
+        if(board.identity!==$("infoTitle").textContent)summary.append(node("strong",board.identity));
+        if(board.agency)summary.append(node("small","车站管理方 · "+board.agency));
+        status.textContent=(loading?"正在补充资料… · ":"")+board.routes.length+" 条站区线路关系 · "+(board.departures.length?board.departures.length+" 条其他发车记录":"地图资料");
+        const all=[...board.routes,...board.departures];
+        const ops=[...new Set(all.map(r=>r.operator).filter(Boolean))].sort();
+        filter.replaceChildren(new Option("全部运营商",""),...ops.map(o=>new Option(o,o)));
+        filter.value=operator;filter.hidden=!ops.length;tools.hidden=!all.length;
+        const matches=r=>(!operator||r.operator===operator)&&[r.name,r.service,r.ref,r.operator,r.to,r.from,r.network,r.via].join(" ").toLowerCase().includes(query);
+        output.replaceChildren();list.replaceChildren();
+        for(const c of board.candidates||[])output.append(button(c.name+" · "+c.mode+" · "+c.d+" m · "+c.id,()=>start({...c,alias:c.alias})));
+        if(board.candidates?.length)output.prepend(node("small","请选择要查询的站点，以下为附近候选。"));
+        const departures=board.departures.filter(matches);
+        if(departures.length)output.append(node("h4","近期发车 · 车站当地时间"));
+        for(const d of departures.slice(0,limit)){
+          const item=node("article");
+          item.append(node("b",d.when+" · "+d.service),node("div",[d.operator,d.to&&"往 "+d.to].filter(Boolean).join(" · ")),node("small",d.detail));output.append(item);
+        }
+        const lines=board.routes.filter(matches);
+        if(lines.length)list.append(node("h4","本站及同站区 · OSM 线路"));
+        for(const r of lines.slice(0,limit)){
+          const item=node("article");
+          const sub=[r.operator||"运营商未标注",r.network!==r.operator?r.network:"",r.period,r.interval&&"标注间隔 "+r.interval].filter(Boolean);
+          item.append(button(r.name,()=>RailMapLayers.inspect(r.name,{railway:"rail"},false,L.latLng(p.lat,p.lon),
+            {routeChoices:[{id:r.id,name:r.name,tags:{route:r.mode,operator:r.operator,network:r.network,ref:r.ref,from:r.from,to:r.to,"atlas:routeSource":"OSM · QLever"}}],openService:true})),node("small",sub.join(" · ")));
+          list.append(item);
+        }
+        if(lines.length>limit||departures.length>limit)list.append(button("显示更多",()=>{limit+=25;render()}));
+        if(!loading&&!all.length)list.append(node("p","暂无其他线路记录。资料缺失不表示停运。"));
+        if(!loading&&all.length&&!departures.length&&!lines.length)list.append(node("small","没有匹配项，请调整筛选。"));
+        list.append(node("small","线路关系不能确认今天开行。时刻以运营商公告为准。"));
+        for(const note of new Set(board.notes))list.append(node("small",note));
+        for(const site of board.options)list.append(link(site.name,site.url));
+        const candidates=op.local({...p,operators:ops},{catalog:base.catalog,jp:[]}).sources;
+        sources.replaceChildren(node("summary","区域数据目录 · "+candidates.length));
+        sources.append(node("small","按覆盖框列出候选，可能包含公交或其他系统，须核对是否服务本站。"));
+        for(const row of candidates)sources.append(node("small",row.code+" · "+row.name+" · "+row.kind+" · "+row.id));
+        sources.append(link("查询 Mobility Database","https://mobilitydatabase.org/"));
+        sources.append(node("small","Mobility Database · CC0 · "+base.date));
+      }
+      search.oninput=()=>{query=search.value.trim().toLowerCase();limit=10;render()};
+      filter.onchange=()=>{operator=filter.value;limit=10;render()};
+      render();
+      if(!loading){board.notes.push("离线模式 · 仅显示本地资料");render()}
+      await Promise.all(tasks.map(async kind=>{
+        let q={...p};
+        try{
+          for(let n=0;kind&&n<3;n++){
+            if(!active())return;
+            const url=op.next(q,kind);if(!url)break;
+            const r=op.parse(q,kind,await fetchData(url,signal));
+            if(!active()||AtlasPrefs.value.mode!=="online")return;
+            if(r.match){q={...q,...r.match};board.identity=q.name;board.agency=q.op;}
+            if(r.code)q.code=r.code;
+            board.notes.push(...r.notes);board.routes.push(...r.routes);if(r.routes.length)major.dispatchEvent(new Event("relations"));board.departures.push(...r.departures);
+            if(r.candidates.length)board.candidates=r.candidates;
+            kind=r.next;
+          }
+        }catch(e){if(active())board.notes.push((kind==="station"||kind==="services"?"线路关系":"发车资料")+"未能读取 · "+e.message);}
+        finally{loading--;render()}
+      }));
+    }
+    root.ontoggle=()=>{if(root.open)start(station);else if(root.isConnected)current?.abort()};
+  }
+  return {mount,restoreStations,cancel:()=>current?.abort()};
+})();

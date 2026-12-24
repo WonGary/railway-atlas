@@ -245,7 +245,12 @@ public struct RailIdentityLedger: Sendable {
                     line.tags["atlas:routeMatch"] = "OSM 线路关系的完整成员 ID"
                 }
                 if let old = ways[key] {
-                    for field in RailSpeed.keys + RailUrbanService.evidenceKeys
+                    let inheritSpeed = !RailSpeed.keys.contains { line.tags[$0]?.isEmpty == false }
+                    if inheritSpeed, RailSpeed.maximum(in: old.tags) != nil {
+                        for field in RailSpeed.keys { line.tags[field] = old.tags[field] }
+                        line.tags["atlas:speedSource"] = old.tags["atlas:speedSource"] ?? "同一 OSM 轨道 · 已加载限速"
+                    }
+                    for field in RailUrbanService.evidenceKeys
                         + ["operator", "network", "name", "colour"] {
                         if line.tags[field] == nil { line.tags[field] = old.tags[field] }
                     }

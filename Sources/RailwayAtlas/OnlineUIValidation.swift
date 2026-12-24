@@ -22,6 +22,70 @@ enum OnlineUIValidation {
         var observations: [String] = []
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if arguments.contains("--major-board-check") {
+                var notes=[String]()
+                let tests=[("柏林","de:8011160"),("KGX","gb:KGX"),("巴黎里昂站","fr:StopArea:OCE87686006"),
+                    ("阿姆斯特丹中央站","nl:stoparea:18188"),("东京","jr:1039"),("京都","tokaido:13"),("NYP","us:NYP")]
+                let w=NSWindow(contentRect:NSRect(x:25,y:52,width:444,height:752),styleMask:[.titled],backing:.buffered,defer:false)
+                w.isReleasedWhenClosed=false
+                defer{w.orderOut(nil)}
+                for (text,code) in tests {
+                    store.searchText=text
+                    guard let item=store.results.first(where:{$0.tags["atlas:providerID"]==code}) else{throw DataError.invalid("没有找到 "+text)}
+                    let secondary=code=="tokaido:13"
+                    if code=="us:NYP"{try await MajorReader.shared.installAmtrak()}
+                    var last:MajorBoard?
+                    try await MajorReader.shared.read(item:item,online:true,offset:0,link:nil,secondary:secondary){value,_ in last=value}
+                    guard let last else{throw DataError.invalid("未读到 "+text)}
+                    let detail=last.notes.joined(separator:" · ")
+                    notes.append("\(code) \(item.name) entries=\(last.departures.count) options=\(last.options.count) "+detail)
+                    if code=="us:NYP",let row=last.departures.first(where:{$0.shape != nil}),let id=row.shape{
+                        let pts=try await MajorReader.shared.shape(id)
+                        store.focusScheduledPath(row.service,points:pts)
+                        guard store.lineFocus?.paths.first?.count==pts.count else{throw DataError.invalid("计划线显示失配")}
+                        notes.append("Amtrak: "+row.service+" shape="+id+" points="+String(pts.count))
+                    }
+                    let pane=MajorPanel(item:item,online:true,refresh:0,search:"",services:[],secondary:secondary).environmentObject(store)
+                    w.contentView=NSHostingView(rootView:ScrollView{pane.padding(16)}.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color(nsColor:.windowBackgroundColor)))
+                    w.orderFront(nil)
+                    try await Task.sleep(for:.milliseconds(1100))
+                    _=try await capture("major-"+code.components(separatedBy:":")[0],directory:directory,window:w)
+                    try notes.joined(separator:"\n").write(to:directory.appendingPathComponent("major.txt"),atomically:true,encoding:.utf8)
+                }
+                NSApp.terminate(nil);return
+            }
+            if arguments.contains("--station-operations-check") {
+                let sample=RailStation(id:"node/2459919675",name:"Berlin Hauptbahnhof (tief)",
+                    coordinate:Coordinate(52.5246361,13.3698609),tags:["railway":"station","operator":"DB InfraGO AG"])
+                store.searchText="Berlin Hauptbahnhof (tief)"
+                guard let pin=store.results.first(where:{$0.osmReference==sample.id}) else {throw DataError.invalid("全球站表未找到柏林")}
+                store.searchText="Zürich Hauptbahnhof"
+                guard store.results.contains(where:{$0.osmReference=="node/1236383343"}) else {throw DataError.invalid("全球站表未找到苏黎世")}
+                store.searchText=""
+                let test=StationOperationsPanel(item:pin).environmentObject(store)
+                let view=NSHostingView(rootView:ScrollView {test.padding(16)})
+                let window=NSWindow(contentRect:NSRect(x:22,y:55,width:405,height:680),styleMask:[.titled],backing:.buffered,defer:false)
+                window.isReleasedWhenClosed=false
+                window.contentView=view
+                window.orderFront(nil)
+                defer {window.orderOut(nil)}
+                try await Task.sleep(for:.milliseconds(400))
+                var checked=[String]()
+                for (name,y,x,id,live) in [
+                    ("新宿",35.688433,139.698418,"",false),("恵那",35.455222,137.408518,"",false),
+                    (sample.name,sample.coordinate.latitude,sample.coordinate.longitude,sample.id,true)] {
+                    var snapshot:StationOperationResult?
+                    try await StationOperationReader.shared.read(name:name,lat:y,lon:x,id:id,tags:[:],online:live) {result in snapshot=result}
+                    guard let board=snapshot, live ? board.routes.contains(where:{$0.agency=="FlixTrain"}) : !board.departures.isEmpty else{
+                        throw DataError.invalid("本站运营资料未通过 · "+name)
+                    }
+                    checked.append("\(name) routes=\(board.routes.count) departures=\(board.departures.count)")
+                }
+                try await Task.sleep(for:.milliseconds(900))
+                _=try await capture("station-operations",directory:directory,window:window)
+                try checked.joined(separator:"\n").write(to:directory.appendingPathComponent("station-operations.txt"),atomically:true,encoding:.utf8)
+                NSApp.terminate(nil);return
+            }
             if arguments.contains("--rail-speed-check") {
                 try await RailwaySpeedValidation.run(directory)
                 NSApp.terminate(nil); return

@@ -35,9 +35,13 @@ public struct RailRouteProfile: Equatable, Sendable {
     public let partLengthsKilometres: [Double]
     public let lengthKilometres: Double
     public let fetchedAt: Date
-    public var sourceURL: String { "https://openrailwaymap.app/api/route/\(relationID.replacingOccurrences(of: "relation/", with: ""))" }
+    public var memberTracks = [[String:String]]()
+    public var sourceURL: String { memberTracks.isEmpty ? "https://openrailwaymap.app/api/route/\(relationID.replacingOccurrences(of: "relation/", with: ""))" : "https://www.openstreetmap.org/\(relationID)" }
 
     public static func decode(_ data: Data, relationID: String, fetchedAt: Date = .now) throws -> Self {
+        try decode(data,relationID:relationID,fetchedAt:fetchedAt,limit:128)
+    }
+    fileprivate static func decode(_ data: Data, relationID: String, fetchedAt:Date, limit:Int) throws -> Self {
         let rawID = relationID.hasPrefix("relation/") ? String(relationID.dropFirst(9)) : ""
         guard Int64(rawID).map({ $0 > 0 }) == true, rawID.allSatisfy({ $0 >= "0" && $0 <= "9" }), data.count <= 20_000_000,
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -68,7 +72,7 @@ public struct RailRouteProfile: Equatable, Sendable {
             }
         default: throw DataError.invalid("线路几何类型暂不支持：\(kind)")
         }
-        guard !rawParts.isEmpty, rawParts.count <= 128 else {
+        guard !rawParts.isEmpty, rawParts.count <= limit else {
             throw DataError.invalid("线路几何分支数量无效")
         }
         let parts = try rawParts.map { raw -> [Coordinate] in
@@ -100,6 +104,12 @@ public struct RailRouteProfile: Equatable, Sendable {
     /// Maps only exact relation-member way features onto API geometry. Ambiguous
     /// branches and nearby non-member lines stay out of the profile.
     public func intervals(for lines: [RailLine], toleranceMetres: Double = 12) -> [RailRouteProfileInterval] {
+        if !memberTracks.isEmpty, memberTracks.count == parts.count {
+            return memberTracks.enumerated().map { i, tags in
+                RailRouteProfileInterval(wayReference:tags["atlas:osm"] ?? "",component:i,
+                   startKilometres:0,endKilometres:partLengthsKilometres[i],tags:tags)
+            }
+        }
         guard toleranceMetres.isFinite, toleranceMetres > 0,
               parts.reduce(0, { $0 + $1.count }) <= 4_000 else { return [] }
         func metres(_ a: Coordinate, _ b: Coordinate) -> Double {
@@ -528,5 +538,187 @@ public enum RailwaySearch {
         (text.applyingTransform(.toLatin, reverse: false) ?? text)
             .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
             .filter { !$0.isWhitespace }
+    }
+}
+
+// On-demand OSM data. Never infer route membership or a speed from a neighbouring track.
+public actor RailWayLookup {
+    public static let shared = RailWayLookup()
+    private var deferUntil = Date.distantPast
+    private var cache: [String:(Date,Data)] = [:]
+    private struct Value: Decodable {let value:String}
+    private typealias Row = [String:Value]
+    private struct Response:Decodable {
+        struct Results:Decodable {let bindings:[Row]}
+        let results:Results
+    }
+    private let prefix = """
+    PREFIX k:<https://www.openstreetmap.org/wiki/Key:>
+    PREFIX geo:<http://www.opengis.net/ont/geosparql#>
+    PREFIX osm:<https://www.openstreetmap.org/>
+    PREFIX m:<https://www.openstreetmap.org/relation/>
+    PREFIX geof:<http://www.opengis.net/def/function/geosparql/>
+    """
+    private func query(_ body:String) async throws -> [Row] {
+        try Task.checkCancellation()
+        if let pair=cache[body],pair.0>Date() {return try JSONDecoder().decode(Response.self,from:pair.1).results.bindings}
+        guard Date()>=deferUntil else {throw DataError.invalid("线路查询暂时限流，请稍后再试")}
+        var url=URLComponents(string:"https://qlever.dev/api/osm-planet")!
+        url.queryItems=[URLQueryItem(name:"query",value:prefix+"\n"+body)]
+        var request=URLRequest(url:url.url!,timeoutInterval:15)
+        request.setValue("application/sparql-results+json",forHTTPHeaderField:"Accept")
+        request.setValue("RailwayAtlas/1.1.3 (https://github.com/WonGary/railway-atlas)",forHTTPHeaderField:"User-Agent")
+        let (bytes,response)=try await URLSession.shared.bytes(for:request)
+        defer {bytes.task.cancel()}
+        guard let http=response as? HTTPURLResponse else {throw URLError(.badServerResponse)}
+        if http.statusCode==403 || http.statusCode==429 {
+            let delay=http.statusCode==403 ? 900.0:60.0
+            deferUntil=Date().addingTimeInterval(max(delay,Double(http.value(forHTTPHeaderField:"Retry-After") ?? "") ?? 0))
+        }
+        guard http.statusCode==200 else {throw DataError.invalid("OSM 线路查询 HTTP \(http.statusCode)")}
+        var data=Data()
+        for try await b in bytes {
+            data.append(b)
+            guard data.count<=12_000_000 else {throw DataError.invalid("线路资料超过读取上限")}
+        }
+        try Task.checkCancellation()
+        let rows=try JSONDecoder().decode(Response.self,from:data).results.bindings
+        if data.count<1_500_000 {
+            if cache.count>=12,let key=cache.min(by:{$0.value.0<$1.value.0})?.key {cache[key]=nil}
+            cache[body]=(Date().addingTimeInterval(1800),data)
+        }
+        return rows
+    }
+    private func number(_ id:String,_ kind:String)throws ->Int64 {
+        guard id.hasPrefix(kind+"/"),let n=Int64(id.dropFirst(kind.count+1)),n>0 else {throw DataError.invalid("线路标识无效")}
+        return n
+    }
+    private func way(_ row:Row) -> RailLine? {
+        guard let id=row["way"]?.value, id.hasPrefix("https://www.openstreetmap.org/way/"),
+              let raw=id.split(separator:"/").last, let n=Int64(raw),n>0,
+              let g=row["g"]?.value,g.hasPrefix("LINESTRING("),g.hasSuffix(")") else {return nil}
+        var points=[Coordinate]()
+        for pair in g.dropFirst(11).dropLast().split(separator:",",omittingEmptySubsequences:false) {
+            let p=pair.split(separator:" ")
+            guard p.count==2,let x=Double(p[0]),let y=Double(p[1]),Coordinate(y,x).isValid else{return nil}
+            points.append(Coordinate(y,x))
+        }
+        guard points.count>1 else{return nil}
+        var tags=["railway":row["kind"]?.value ?? "rail","atlas:osm":"way/\(n)","atlas:source":"OSM · QLever"]
+        for k in ["name","ref","maxspeed","service","usage","bridge","tunnel","electrified","gauge","voltage"] { tags[k]=row[k]?.value }
+        return RailLine(id:"way/\(n)",name:tags["name"] ?? tags["ref"] ?? "铁路",coordinates:points,tags:tags)
+    }
+    public func tracks(_ box:MapBounds) async throws ->[RailLine] {
+        guard box.canDownload,box.north-box.south<=0.21,box.east-box.west<=0.32 else{return []}
+        let w=box.west,e=box.east,n=box.north,s=box.south
+        let rows=try await query("""
+        SELECT ?way ?kind ?maxspeed ?name ?ref ?service ?usage ?g WHERE {
+          VALUES ?kind {"rail" "narrow_gauge" "light_rail" "tram" "subway" "monorail" "funicular"}
+          ?way a osm:way; k:railway ?kind; geo:hasGeometry/geo:asWKT ?g .
+          FILTER geof:sfIntersects("POLYGON((\(w) \(s),\(e) \(s),\(e) \(n),\(w) \(n),\(w) \(s)))"^^geo:wktLiteral, ?g)
+          OPTIONAL {?way k:maxspeed ?maxspeed} OPTIONAL {?way k:name ?name}
+          OPTIONAL {?way k:ref ?ref} OPTIONAL {?way k:service ?service} OPTIONAL {?way k:usage ?usage}
+        } LIMIT 1400
+        """)
+        return rows.compactMap(way)
+    }
+    public func routes(_ id:String) async throws ->[RailRoute] {
+        let n=try number(id,"way")
+        let rows=try await query("""
+        SELECT DISTINCT ?r ?kind ?name ?ref WHERE {
+          ?r m:member/m:member_id <https://www.openstreetmap.org/way/\(n)>; k:route ?kind .
+          VALUES ?kind {"train" "railway" "tracks" "light_rail" "subway" "tram" "monorail" "funicular"}
+          OPTIONAL {?r k:name ?name} OPTIONAL {?r k:ref ?ref}
+        } LIMIT 100
+        """)
+        var seen=Set<Int64>()
+        return rows.compactMap { row -> RailRoute? in
+            guard let url=row["r"]?.value,url.hasPrefix("https://www.openstreetmap.org/relation/"),
+                  let raw=url.split(separator:"/").last, let id=Int64(raw),id>0,seen.insert(id).inserted else{return nil}
+            var tags=["route":row["kind"]?.value ?? "train","atlas:routeSource":"OSM · QLever"]
+            tags["ref"]=row["ref"]?.value
+            return RailRoute(id:"relation/\(id)",name:row["name"]?.value ?? tags["ref"] ?? "OSM \(id)",tags:tags)
+        }.sorted{ $0.name < $1.name }
+    }
+    public struct Call:Identifiable,Sendable {
+        public let id:Int
+        public let name:String
+        public let pin:RailStation?
+    }
+    public func calls(_ relation:String) async throws ->[Call] {
+        let id=try number(relation,"relation")
+        let rows=try await query("""
+        SELECT ?idx ?role ?station ?name ?point WHERE {
+          m:\(id) m:member ?entry .
+          ?entry m:member_id ?station; m:member_role ?role; m:member_pos ?idx .
+          FILTER(REGEX(STR(?role),"^stop(_|$)"))
+          OPTIONAL {?station k:name ?name}
+          OPTIONAL {?station geo:hasGeometry/geo:asWKT ?point}
+        } ORDER BY ?idx LIMIT 1001
+        """)
+        guard rows.count<=1000 else{throw DataError.invalid("停靠记录超过上限")}
+        var result=[Call](),seen=Set<Int>()
+        for row in rows {
+            guard let raw=row["station"]?.value,raw.hasPrefix("https://www.openstreetmap.org/"),
+                  let i=Int(row["idx"]?.value ?? "") else {throw DataError.invalid("停站资料不完整")}
+            guard seen.insert(i).inserted else{continue}
+            let ref=String(raw.dropFirst("https://www.openstreetmap.org/".count))
+            let name=row["name"]?.value ?? ref
+            var pin:RailStation?
+            if let point=row["point"]?.value,point.hasPrefix("POINT("),point.hasSuffix(")") {
+                let parts=point.dropFirst(6).dropLast().split(separator:" ")
+                if parts.count==2,let lon=Double(parts[0]),let lat=Double(parts[1]),Coordinate(lat,lon).isValid {
+                    pin=RailStation(id:"call/\(id)/\(i)",name:name,coordinate:Coordinate(lat,lon),
+                         tags:["railway":"station","atlas:osm":ref,"atlas:role":row["role"]?.value ?? "stop"])
+                }
+            }
+            result.append(Call(id:i,name:name,pin:pin))
+        }
+        return result
+    }
+
+    public func profile(_ route:RailRoute) async throws ->RailRouteProfile {
+        let id=try number(route.id,"relation")
+        let rows=try await query("""
+        SELECT DISTINCT ?way ?g ?maxspeed ?electrified ?gauge ?voltage ?bridge ?tunnel WHERE {
+          m:\(id) m:member/m:member_id ?way .
+          ?way a osm:way; k:railway ?kind; geo:hasGeometry/geo:asWKT ?g .
+          VALUES ?kind {"rail" "narrow_gauge" "light_rail" "subway" "monorail" "tram" "funicular"}
+          OPTIONAL {?way k:maxspeed ?maxspeed} OPTIONAL {?way k:electrified ?electrified}
+          OPTIONAL {?way k:gauge ?gauge} OPTIONAL {?way k:voltage ?voltage}
+          OPTIONAL {?way k:bridge ?bridge} OPTIONAL {?way k:tunnel ?tunnel}
+        } LIMIT 5001
+        """)
+        guard !rows.isEmpty,rows.count<=5000 else {throw DataError.invalid("暂无可展示的轨道成员或已超出上限")}
+        var seen=Set<String>(),members=[RailLine]()
+        for row in rows {
+            guard let line=way(row) else {throw DataError.invalid("线路成员轨迹不完整")}
+            if seen.insert(line.id).inserted {members.append(line)}
+        }
+        let raw:[String:Any]=["type":"Feature","id":id,"properties":["label":route.name],
+            "geometry":["type":"MultiLineString","coordinates":members.map{$0.coordinates.map{[$0.longitude,$0.latitude]}}]]
+        var result=try RailRouteProfile.decode(JSONSerialization.data(withJSONObject:raw),relationID:route.id,fetchedAt:.now,limit:5000)
+        result.memberTracks=members.map{$0.tags}
+        return result
+    }
+}
+
+
+extension RailWayLookup {
+    public nonisolated static func closest(_ ways:[RailLine],to p:Coordinate,limit:Double)->[RailLine] {
+        let scale=111195*cos(p.latitude * .pi/180)
+        var ranked=[(Double,RailLine)]()
+        for way in ways {
+            var d=Double.infinity
+            for (a,b) in zip(way.coordinates,way.coordinates.dropFirst()) {
+                let x=(a.longitude-p.longitude)*scale,y=(a.latitude-p.latitude)*111195
+                let u=(b.longitude-a.longitude)*scale,v=(b.latitude-a.latitude)*111195
+                let t=min(1,max(0,-(x*u+y*v)/max(1e-10,u*u+v*v)))
+                d=min(d,hypot(x+t*u,y+t*v))
+            }
+            if d<=limit {ranked.append((d,way))}
+        }
+        let best=ranked.map{$0.0}.min() ?? 0
+        return ranked.filter{$0.0<=best+max(6,limit*0.08)}.sorted{$0.0<$1.0}.map{$0.1}
     }
 }

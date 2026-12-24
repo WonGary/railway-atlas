@@ -32,6 +32,7 @@ final class TimetableLibraryStore: ObservableObject {
     @Published private(set) var busy = false
     private let directory: URL
     private var readOnly = false
+    private var luluReadOnly = false
     let archived: LuluEditionIndex
     let crtransfer: CRTransferLibrary
     init(directory: URL) {
@@ -41,6 +42,8 @@ final class TimetableLibraryStore: ObservableObject {
         let file = directory.appendingPathComponent("library.json")
         do {
             if FileManager.default.fileExists(atPath: file.path) { archive = try Self.read(file) }
+        } catch {readOnly=true;message="普通时刻库损坏，原文件已保留："+error.localizedDescription}
+        do {
             let luluFile = directory.appendingPathComponent("lulutong.json")
             if FileManager.default.fileExists(atPath: luluFile.path) {
                 guard (try luluFile.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) <= 80_000_000 else {
@@ -50,14 +53,14 @@ final class TimetableLibraryStore: ObservableObject {
             }
             if let data = try? Data(contentsOf: directory.appendingPathComponent("source.json")),
                let value = try? JSONDecoder().decode(String.self, from: data) { updateURL = value }
-        } catch { readOnly = true; message = "离线库损坏，已保留原文件：\(error.localizedDescription)" }
+        } catch { luluReadOnly=true;message="路路通缓存损坏，原文件已保留："+error.localizedDescription }
     }
     func synchronizeLulu(automatic:Bool=false) async {
         guard !busy else { return }
         busy = true; message = "正在读取路路通官网公开包并校验全库…"
         defer { busy = false }
         do {
-            guard !readOnly else { throw DataError.invalid("原库只读，请先检查损坏文件") }
+            guard !luluReadOnly else { throw DataError.invalid("路路通原库只读，请先检查损坏文件") }
             try Task.checkCancellation()
             guard let next=try await LuluTimetableClient.download(ifChangedSince:automatic ? lulu?.packageETag:nil) else {
                 RailwayMapStore.completedSync(RailwayMapStore.luluAutoKey)
@@ -75,7 +78,7 @@ final class TimetableLibraryStore: ObservableObject {
         } catch { message = "路路通同步失败，原库保留：\(error.localizedDescription)" }
     }
     private func saveLulu(_ next: LuluTimetableSnapshot) throws {
-        guard !readOnly else { throw DataError.invalid("原库只读，请先检查损坏文件") }
+        guard !luluReadOnly else { throw DataError.invalid("路路通原库只读，请先检查损坏文件") }
         let data = try JSONEncoder().encode(next)
         _ = try LuluTimetableSnapshot.read(data)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -117,7 +120,6 @@ final class TimetableLibraryStore: ObservableObject {
                 }
                 return try Data(contentsOf: url)
             }.value
-            guard !readOnly else { throw DataError.invalid("原库只读，请先检查损坏文件") }
             if let e = try await crtransfer.install(data) { message = "已保存 CRTransfer \(e.day) 版。可在「按日期查车次」中离线核对。" }
             else if let next = try? LuluTimetableSnapshot.read(data) {
                 try saveLulu(next)

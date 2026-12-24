@@ -20,7 +20,9 @@ public struct LuluRouteDatabase: Codable, Equatable, Sendable {
         public var id: String
         public var end: String
         public var parts: [Part]
-        public var train: String { String(id.dropFirst(5).prefix(5).drop(while: { $0 == "0" })) }
+        // The public catalogue also contains six-character prefixes (499000C649210).
+        // Keep the full provider ID. The train field precedes the two-character suffix.
+        public var train: String { String(id.dropLast(2).suffix(5).drop(while: { $0 == "0" })) }
     }
     public let lines: [Line]
     public let routes: [Route]
@@ -130,7 +132,9 @@ public struct LuluRouteDatabase: Codable, Equatable, Sendable {
                     && (0...100_000).contains($0.kilometre) }) else { throw Self.invalid("线路站表无效") }
         }
         for route in routes {
-            guard route.id.utf8.count == 12, route.id.utf8.allSatisfy({ $0 < 128 }), !route.train.isEmpty,
+            let extended = route.id.utf8.count == 13 &&
+                route.id.range(of: #"^[0-9]{5}0[A-Z][0-9]{6}$"#, options: .regularExpression) != nil
+            guard route.id.utf8.count == 12 || extended, route.id.utf8.allSatisfy({ (32...126).contains($0) }), !route.train.isEmpty,
                   !route.end.isEmpty, (1...1000).contains(route.parts.count),
                   route.parts.allSatisfy({ ids.contains($0.lineID) && !$0.from.isEmpty }) else {
                 throw Self.invalid("列车径路引用无效")

@@ -30,3 +30,9 @@
     eac6d87b749c8f06029ff6cab39d54b224ac93d211ee5a6d6a2ffcb1436d5966  limits.json
     d7b4a05c745200e85b17a66329b9074fa0a3beff2c3ab4cca61253922e25ab26  un-areas.json
     efc59726337323058f9446210adc96673179cd344e053666ee3d28cb58ba2b05  ne.zip
+
+## 2026-12-24 补充层
+
+两端 context 的 supplement 与原始边界分开。新马水界采用 © OpenStreetMap contributors（ODbL，https://www.openstreetmap.org/copyright ）2026-12-23 18:29:58 UTC 的 SG 与 MY 两个国家关系共有的 9 条 maritime=yes 成员，保留 way 号和原始坐标，以蓝色虚线显示。查询为
+`rel["ISO3166-1"="SG"]["admin_level"="2"]->.sg;rel["ISO3166-1"="MY"]["admin_level"="2"]->.my;way(r.sg)->.s;way(r.my)->.m;way.s.m;out geom;`。
+北疆两个三国交点分别按概览和详细比例尺，从 UN 俄哈、俄蒙单端垂投到天地图中国陆界最近线段（详细格 47-24 中 15842→1309 和 17562→1316）。短虚线仅作比例尺衔接，不能用于测界，不改变原始陆界。重建时保留 supplement，底本变化后须重新核算接缝。

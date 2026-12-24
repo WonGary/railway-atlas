@@ -32,6 +32,8 @@ public struct SatelliteGeography: Sendable {
         }
     }
     private struct File: Decodable {
+        struct Supplement: Decodable { let water, overview, detail: [Line] }
+        let supplement:Supplement?
         let detailIndex:[String:Item]?
         struct Item:Decodable,Sendable { let hash:String;let bytes:Int }
         struct Line: Decodable { let kind:String; let points:[[Double]] }
@@ -91,6 +93,7 @@ public struct SatelliteGeography: Sendable {
             return rows.keys.sorted().compactMap{rows[$0]}
         }
     }
+    private let extra:[(String,Path)]
     private let cells:Cells
     private let lines:[(String,Path)], masks:[Path], admin:[Path]
     let entries:[Entry]
@@ -99,7 +102,14 @@ public struct SatelliteGeography: Sendable {
         guard (data.protected + data.admin + data.lines.map(\.points)).allSatisfy({$0.allSatisfy{$0.count==2}}),
               !data.labels.isEmpty else{throw DataError.invalid("卫星地名资料不完整")}
         cells=Cells(data.detailIndex ?? [:],directory:detailDirectory)
-        lines=data.lines.map { ($0.kind,Path($0.points)) }
+        let water = data.supplement?.water ?? []
+        let overview = data.supplement?.overview ?? []
+        let detail = data.supplement?.detail ?? []
+        guard (water + overview + detail).allSatisfy({ $0.points.allSatisfy { $0.count == 2 } }) else {
+            throw DataError.invalid("边界补充资料不完整")
+        }
+        extra = (water + detail).map { ($0.kind,Path($0.points)) }
+        lines=(data.lines + water + overview).map { ($0.kind,Path($0.points)) }
         masks=data.protected.map(Path.init)
         admin=data.admin.map(Path.init)
         entries=data.labels
@@ -136,7 +146,8 @@ public struct SatelliteGeography: Sendable {
         func stroke(_ kind:String,_ vertices:[CGPoint],_ sides:[String]?) {
             let minor=kind=="province"
             if minor && z<5 {return}
-            let dashed=kind=="pending" || kind=="separation"
+            if kind=="maritime" && z<4 {return}
+            let dashed=kind=="maritime" || kind=="junction" || kind=="pending" || kind=="separation"
             let path=CGMutablePath()
             let input=vertices.map {Coordinate($0.y,$0.x)}
             for segment in datum.displaySegments(input) where segment.count>1 {
@@ -162,10 +173,12 @@ public struct SatelliteGeography: Sendable {
             let width:CGFloat = minor ? 0.65 : (z<4 ? 0.95 : 1.35)
             ctx.setLineDash(phase:0,lengths:dashed ? [5,4]:[])
             ctx.addPath(path);ctx.setStrokeColor(gray:0.1,alpha:0.48);ctx.setLineWidth(width+1.5);ctx.strokePath()
-            ctx.addPath(path);ctx.setStrokeColor(red:1,green:0.86,blue:0.59,alpha:minor ? 0.5:0.93)
+            ctx.addPath(path);if kind=="maritime" {ctx.setStrokeColor(red:0.58,green:0.90,blue:1,alpha:0.93)}
+            else {ctx.setStrokeColor(red:1,green:0.86,blue:0.59,alpha:minor ? 0.5:0.93)}
             ctx.setLineWidth(width);ctx.strokePath()
         }
         if z>=7,let detail=cells.load(visible) {
+            for (kind,geometry) in extra where geometry.bounds.intersects(visible) {stroke(kind,geometry.points,nil)}
             for row in detail where row.intersects(visible) {stroke(row.kind,row.decoded(),row.sides)}
         } else {
             for (kind,geometry) in lines where geometry.bounds.intersects(visible) {stroke(kind,geometry.points,nil)}

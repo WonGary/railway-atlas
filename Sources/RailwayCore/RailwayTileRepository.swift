@@ -26,7 +26,7 @@ public struct RailSourceStatus: Identifiable, Sendable {
 public actor RailwayTileRepository {
     public static let defaultSource = "https://openrailwaymap.app"
     private static var applicationUserAgent: String {
-        let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "1.1.2"
+        let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "1.1.3"
         return "RailwayAtlas/\(version) (https://github.com/WonGary/railway-atlas)"
     }
     public let databaseURL: URL

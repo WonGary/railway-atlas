@@ -49,7 +49,7 @@ enum DesktopUpdate {
     private static func request(_ url:URL,asset:Bool=false)->URLRequest {
         var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:12)
         request.httpShouldHandleCookies=false
-        request.setValue("RailwayAtlas/1.1.2",forHTTPHeaderField:"User-Agent")
+        request.setValue("RailwayAtlas/1.1.3",forHTTPHeaderField:"User-Agent")
         if asset{request.setValue("application/octet-stream",forHTTPHeaderField:"Accept")}
         return request
     }

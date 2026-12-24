@@ -27,6 +27,15 @@ final class SatellitePlaceLabels: NSObject, WKScriptMessageHandler {
     private var requestedRect = MKMapRect.null
     private var requestedSize = CGSize.zero
     private var requestedScale: CGFloat = 0
+    var heading: CGVector? {
+        didSet {
+            if let oldValue,let heading,oldValue.dx*heading.dx+oldValue.dy*heading.dy < 0.3 {
+                requestedRect = .null
+                serial += 1
+            }
+        }
+    }
+    private var submitted = Date.distantPast
     private var renderedRect = MKMapRect.null
 
     // WKUserContentController retains its handler.
@@ -122,13 +131,29 @@ final class SatellitePlaceLabels: NSObject, WKScriptMessageHandler {
 
     private func render(_ map: MKMapView) {
         guard let page, let source else { return }
-        let rect = map.visibleMapRect
-        let size = CGSize(width: map.bounds.width.rounded(), height: map.bounds.height.rounded())
+        var rect = map.visibleMapRect
+        var size = CGSize(width: map.bounds.width.rounded(), height: map.bounds.height.rounded())
         #if os(macOS)
         let scale = map.window?.backingScaleFactor ?? 1
         #else
         let scale = map.traitCollection.displayScale
         #endif
+        if let heading, size.width>1, size.height>1, rect.width>0 {
+            // Keep map scale fixed and put extra pixels on the leading side.
+            // Avoid invalidating an in-flight WK snapshot on every display tick.
+            let unit=rect.width/size.width
+            if frame != nil, !requestedRect.isNull, requestedScale==scale, requestedRect.contains(rect),
+               abs(requestedRect.width/requestedSize.width/unit-1)<0.002 {return}
+            if !requestedRect.isNull, !MKMapRectEqualToRect(renderedRect,requestedRect),
+               requestedRect.intersects(rect), Date().timeIntervalSince(submitted)<1.9 {return}
+            let pixels=size.width*size.height*scale*scale
+            let budget=min(1.0,max(0,9_000_000/pixels-1))
+            let dx=(heading.dx*size.width*budget*0.65).rounded()
+            let dy=(heading.dy*size.height*budget*0.65).rounded()
+            let backX=(size.width*0.05*budget).rounded(),backY=(size.height*0.05*budget).rounded()
+            rect=rect.union(rect.offsetBy(dx:dx*unit,dy:dy*unit)).insetBy(dx:-backX*unit,dy:-backY*unit)
+            size.width+=abs(dx)+2*backX;size.height+=abs(dy)+2*backY
+        }
         guard size.width >= 2, size.height >= 2, !rect.isNull, rect.width > 0, rect.height > 0,
               !MKMapRectEqualToRect(rect, requestedRect) || size != requestedSize || scale != requestedScale else { return }
         // Both views are flat, north-up Web Mercator. Over a GCJ imagery viewport
@@ -140,6 +165,7 @@ final class SatellitePlaceLabels: NSObject, WKScriptMessageHandler {
         guard zoom.isFinite, center.latitude.isFinite, center.longitude.isFinite else { return }
         serial += 1
         let revision = serial
+        submitted = Date()
         requestedRect = rect
         requestedSize = size
         requestedScale = scale

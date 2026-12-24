@@ -40,6 +40,7 @@ extension RailwayMapStore {
 
     func refreshViewport(force: Bool = false) {
         scheduleStationLayouts()
+        supplementTracks(MapBounds(region:region))
         loadViewportDirections()
         guard mapMode != .offline else { refreshOfflineTracks();return }
         let plan = RailTilePlan(bounds: MapBounds(region: region), width: viewportWidth)
@@ -188,10 +189,11 @@ extension RailwayMapStore {
                 guard !Task.isCancelled,self.viewportGeneration==generation else{return}
                 self.cacheStats=finalStats
                 self.sourceStates=sources
-                self.railAccessPaused=paused && self.failedTiles>0
+                if paused || self.fallbackTiles>0 { self.supplementTracks(MapBounds(region:self.region)) }
+                self.railAccessPaused=paused
                 if self.railAccessPaused {
-                    self.onlineStatus="详细图源暂停 · 已加载 \(self.tilesReady)/\(self.tilesExpected)"
-                    self.onlineError="主图源暂不可用，保留铁路概览和本地缓存。"
+                    self.onlineStatus="主图源暂停 · 备用 \(self.fallbackTiles) 块 · 已加载 \(self.tilesReady)/\(self.tilesExpected)"
+                    self.onlineError=self.failedTiles>0 ? "主图源暂停，保留本地资料并使用可用的独立数据源。" : nil
                 } else if self.failedTiles > 0 {
                     self.onlineStatus = "已加载 \(self.tilesReady)/\(self.tilesExpected) · \(self.failedTiles) 块待重试"
                 } else if staleCount > 0 {
@@ -359,12 +361,16 @@ extension RailwayMapStore {
             // Only retire the overview when a replacement is ready to draw.
             self.committedRailKeys=Set(tiles.compactMap { key,value in
                 guard !key.layer.isMetro else{return nil}
-                if fallback.contains(key) && value.lines.isEmpty && value.stations.isEmpty{return nil}
+                if fallback.contains(key) {
+                    if value.lines.isEmpty && value.stations.isEmpty{return nil}
+                    if !key.layer.isStations,key.tile.z<=10,
+                       !value.lines.contains(where:{RailSpeed.maximum(in:$0.tags) != nil}) {return nil}
+                }
                 return key
             })
             for key in requested where !key.layer.isMetro && !key.layer.isStations && !self.committedRailKeys.contains(key) {
                 let inherited=tiles.contains { parent,value in
-                    guard !parent.layer.isMetro,!parent.layer.isStations,parent.tile.z<key.tile.z,
+                    guard !parent.layer.isMetro,!parent.layer.isStations,parent.tile.z<key.tile.z,!fallback.contains(parent),
                           !value.lines.isEmpty else{return false}
                     let shift=key.tile.z-parent.tile.z
                     return key.tile.x>>shift==parent.tile.x && key.tile.y>>shift==parent.tile.y

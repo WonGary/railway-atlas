@@ -1251,3 +1251,111 @@ input, select, textarea { font-size:var(--fs-input); padding:7px 9px; }
 
 .profile-axis b{position:absolute;top:50%;transform:translate(-50%,-50%);width:8px;height:8px;border-radius:100%;border:2px solid #205768;background:white;cursor:pointer}
 .profile-axis::after{pointer-events:none}
+
+.route-profile-content > div:not([class]):not([hidden]) {display:grid;gap:.5em;min-width:0}
+.global-route-profile .profile-plot {min-width:0}
+.global-route-profile .route-profile-intervals {max-height:16em;overflow:auto}
+.global-route-profile-list > button {height:auto;white-space:normal;text-align:left}
+
+.station-operations {margin:.7em 0;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:10px;padding:.65em}
+.station-operations summary {cursor:pointer;font-weight:650;line-height:1.5}
+.operations-body,.operations-body article,.operations-body>div,.operations-body details[open] {display:grid;gap:.4em;min-width:0;overflow-wrap:anywhere}
+.operations-body {margin-top:.7em;font-size:.92em}
+.operations-body article {padding:.55em 0;border-top:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+.operations-body small {display:block;line-height:1.55;opacity:.8}
+.operations-body h4 {margin:.45em 0 .1em}
+.operations-body :is(select,input,button) {max-width:100%;width:100%;min-width:0}
+.operations-body button {text-align:left;white-space:normal;line-height:1.4;height:auto;padding:.55em;overflow-wrap:anywhere}
+.operations-body [hidden] {display:none}
+
+.operations-body article button,.global-route-profile-list>button {
+  border:1px solid color-mix(in srgb,currentColor 17%,transparent);border-radius:8px;
+  background:color-mix(in srgb,#008578 8%,transparent);color:inherit;font:inherit;
+  font-weight:550;text-align:left;cursor:pointer;line-height:1.45;padding:.5em .7em;
+}
+.operations-body article button:hover {background:color-mix(in srgb,#008578 17%,transparent)}
+.major-board:not(:empty){display:grid;gap:8px;min-width:0;border-left:3px solid #278278;padding:.5em .7em;background:color-mix(in srgb,#13817b 5%,transparent)}
+.major-board>div{display:grid;gap:6px;min-width:0}
+.major-board b{font-variant-numeric:tabular-nums}
+.major-board .major-warning{color:#bb5016;font-weight:650}
+.major-board select,.major-board input{font:inherit;padding:.45em;border-radius:7px}
+.major-board details summary{font-size:.94em;font-weight:500;color:var(--accent,#187c74)}
+.operations-body article button::after {content:" ›";color:var(--accent,#008578)}
+.operations-body a {overflow-wrap:anywhere}
+
+/* Departures need to stay readable when the map underneath is busy. */
+#infoPanel:has(.station-operations[open]) .panel-header {padding-block:10px; align-items:center}
+#infoPanel:has(.station-operations[open]) .panel-header .eyebrow {display:none}
+#infoPanel:has(.station-operations[open]) h2 {margin:0;line-height:1.24;overflow-wrap:anywhere}
+.station-operations[open] {padding:0;border:0;margin-top:.5em}
+.station-operations[open] > summary {font-size:.9em;color:var(--muted);margin:.4em 0}
+.station-operations .operations-body:has(.major-board:not(:empty)) {margin-top:0;gap:.45em}
+.station-operations .operations-body > div:empty,.operations-body .major-board:empty {display:none}
+.station-operations .major-board:not(:empty) {
+  border:1px solid var(--line);border-radius:13px;background:var(--panel);
+  padding:0;gap:0;overflow:hidden;min-width:0;
+}
+.major-board .departure-heading,.operations-body .major-board>h4 {
+  display:flex;align-items:center;gap:.6em;padding:.72em .9em .27em;
+  margin:0;font-size:1.04em;letter-spacing:.015em
+}
+.major-board .departure-heading::before {content:"";width:4px;height:1em;border-radius:4px;background:var(--accent)}
+.major-board .departure-heading>span {font-size:.85em;font-weight:550;color:var(--muted);margin-left:auto}
+.operations-body .major-board .departure-meta {display:flex;flex-wrap:wrap;align-items:baseline;
+  justify-content:space-between;gap:.2em;padding:.22em 1em .55em;font-size:.88em;color:var(--muted)}
+.departure-meta span {font-variant-numeric:tabular-nums}
+.departure-meta details[open]{flex-basis:100%}
+.operations-body .departure-meta details small {font-size:1em;line-height:1.4;opacity:1;overflow-wrap:anywhere}
+.operations-body .departure-note.warn>summary {color:#fdb571}
+:root[data-map-theme=light] .operations-body .departure-note.warn>summary {color:#965414}
+.operations-body .major-board .departure-tools {
+  display:flex;flex-wrap:wrap;gap:6px;padding:0 10px 10px;border-bottom:1px solid var(--line)
+}
+.operations-body .departure-tools :is(select,input){flex:1 1 5em;min-width:0;max-width:100%;font-size:.94em;
+  min-height:34px;border:1px solid var(--line);background:var(--ui-raise);border-radius:7px}
+.operations-body .departure-tools select:first-child {flex:0 0 6.1em}
+.operations-body .departure-tools input[type=search]{flex:1 1 9.2em}
+.operations-body .major-board .departure-list {gap:0}
+.operations-body .major-board .departure-count {padding:.4em 1em;font-size:.8em;opacity:1;color:var(--muted);
+  background:var(--ui-raise);letter-spacing:.02em}
+.operations-body .major-board .departure-card {
+  display:grid;grid-template-columns:minmax(3.45em,max-content) minmax(0,1fr);
+  gap:5px .72em;align-items:start;padding:.8em .8em .7em;border-top:1px solid var(--line);
+  min-width:0;content-visibility:auto;contain-intrinsic-size:auto 99px
+}
+.operations-body .departure-card>.departure-time {grid-column:1;grid-row:1}
+.departure-card time {font-variant-numeric:tabular-nums;font-size:1.18em;line-height:1.25;font-weight:670;letter-spacing:-.035em}
+.operations-body .departure-card>.departure-body {min-width:0;display:grid;gap:.15em}
+.departure-top {display:flex;align-items:baseline;gap:.25em .5em;flex-wrap:wrap;justify-content:space-between}
+.departure-top strong {font-size:1.02em;font-weight:680;line-height:1.35;color:var(--ink);overflow-wrap:anywhere}
+.departure-badge {font-size:.8em;line-height:1.6;font-weight:600;padding:0 .53em;border-radius:6px;
+  background:var(--ui-hover);color:var(--muted);overflow-wrap:anywhere;max-width:100%}
+.departure-badge.live {color:#7de3c9;background:#148e7433}
+.departure-badge.late {color:#ffcb82;background:#ed92202b}
+.departure-badge.cancel{color:#ffa9a1;background:#ce3c4033}
+:root[data-map-theme=light] .departure-badge.live{color:#075e48;background:#d8f2e7}
+:root[data-map-theme=light] .departure-badge.late{color:#89500e;background:#ffedcd}
+:root[data-map-theme=light] .departure-badge.cancel{color:#a0272c;background:#ffe4e1}
+.departure-destination {font-weight:500;line-height:1.4;overflow-wrap:anywhere}
+.operations-body .major-board .departure-annotation {line-height:1.45;opacity:1;color:var(--muted);font-size:.89em}
+.operations-body .major-board .departure-card>:is(details,button) {grid-column:2;min-width:0;width:100%;font-size:.92em}
+.operations-body .major-board .departure-card>button {min-height:30px;line-height:1.25;padding:.4em .6em}
+.operations-body .major-board .departure-card>details summary {font-weight:520;min-height:24px;line-height:1.65;color:var(--accent)}
+.operations-body .major-board .route-profile-stops {max-width:100%}
+.operations-body .major-board .route-profile-stops button {width:auto;min-height:32px;padding:.35em .55em}
+.operations-body .major-board>:is(button,a,small,input,div:not([class])) {margin:.45em .8em;max-width:calc(100% - 1.6em)}
+.operations-body .major-board a {color:var(--accent)}
+.operations-body .major-board button {background:var(--ui-hover);color:inherit;border:1px solid var(--line);
+ border-radius:8px;line-height:1.45;cursor:pointer}
+.operations-body .major-board button:hover {background:var(--ui-hover-strong)}
+.operations-body .major-board input[type=file]{margin:.6em;width:calc(100% - 1.2em)}
+@media (max-width:900px) {
+ .app-shell:not(:has(#playbackBar:not([hidden],[data-ui-folded]))) > #infoPanel:has(.station-operations[open]):not([data-line-sheet="compact"]) {
+    max-height:min(73svh,calc(100% - var(--bar-height) - 64px));border-radius:18px 18px 10px 10px;
+ }
+ #infoPanel:has(.station-operations[open]) #infoContent {padding:10px 12px 18px}
+ #infoPanel:has(.station-operations[open]) .panel-header {padding:10px 13px}
+ .operations-body .major-board .departure-tools :is(input,select) {min-height:38px}
+ .operations-body .major-board .departure-card>details summary {min-height:32px}
+ .operations-body .major-board .departure-card {padding:.78em .7em .55em;gap:3px .6em}
+}

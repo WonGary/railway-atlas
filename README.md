@@ -1,6 +1,8 @@
 # 铁道漫游 Railway Atlas
 
-**1.1.2 stable · build 4**　[使用手册](Web/guide/index.html) · [平台区别](Web/guide/features.html) · [稳定版下载](https://github.com/WonGary/railway-atlas/releases/latest)
+**1.1.3 stable · build 1**　[使用手册](Web/guide/index.html) · [平台区别](Web/guide/features.html) · [稳定版下载](https://github.com/WonGary/railway-atlas/releases/latest)
+
+在「车站」搜柏林、KGX、巴黎里昂站、阿姆斯特丹中央站、东京或 NYP。点开「本站线路、运营商和发车」后，可按当地日期和来源查看班次。法国、荷兰的计划与当日更新分开显示。美国计划表由用户在本机下载或导入。详见[运营资料说明](Web/station-directory/major/NOTICE.md)。
 
 在「图层 → 底图与站点」选择「卫星与地名」，可勾选「优先显示中文地名」。没有中文名的地方保留原名。铁路站名仍可单独设置。
 

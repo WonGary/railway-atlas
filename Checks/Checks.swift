@@ -13,6 +13,12 @@ struct Checks {
 
     static func run() async throws {
         let arguments = CommandLine.arguments
+        if arguments.dropFirst() == ["--map-regression"] {
+            try RenderingChecks.run()
+            try ContinuityChecks.run()
+            try await OnlineChecks.run()
+            return
+        }
         if arguments.dropFirst() == ["--border-regression"] {
             try BorderChecks.run()
             return
@@ -121,6 +127,25 @@ struct Checks {
         }
         if arguments.count == 6, arguments[1] == "--llt-route-check" {
             try JourneyRouteChecks.real(snapshot: arguments[2], routing: arguments[3], geometry: arguments[4], output: arguments[5])
+            return
+        }
+        if arguments.count == 2, arguments[1] == "--global-way-live" {
+            let service = RailWayLookup.shared
+            print("query viewport")
+            let rows=try await service.tracks(MapBounds(south:52.52,west:13.35,north:52.53,east:13.38))
+            guard let track=rows.first(where:{$0.id=="way/1035209473"}), RailSpeed.maximum(in:track.tags)==80 else {throw DataError.invalid("柏林轨道或速度缺失")}
+            print("query way memberships")
+            let choices=try await service.routes(track.id)
+            guard let physical=choices.first(where:{$0.id=="relation/7099119"}), choices.contains(where:{$0.tags["route"]=="train"}) else {throw DataError.invalid("共线关系缺失")}
+            print("query member tracks")
+            let profile=try await service.profile(physical)
+            guard profile.parts.count>1,profile.intervals(for:[]).contains(where:{$0.wayReference==track.id && $0.tags["maxspeed"]=="80"}) else {throw DataError.invalid("未能沿线核对所选轨道")}
+            print("query stops")
+            let calls=try await service.calls("relation/10419142")
+            guard calls.first?.name.contains("Berlin")==true,calls.last?.name.contains("Stuttgart")==true,
+                  calls.contains(where:{$0.name=="Erfurt Hbf" && $0.pin != nil}) else {throw DataError.invalid("FLX 10 stop sequence mismatch")}
+            print("FLX 10",calls.count,calls.map(\.name))
+            print("Berlin",rows.count,track.id,track.tags["maxspeed"] ?? "",choices.count,physical.name,profile.parts.count,profile.lengthKilometres)
             return
         }
         if arguments.count == 3, arguments[1] == "--llt-download" {

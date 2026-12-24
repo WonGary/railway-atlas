@@ -249,6 +249,13 @@ public enum LuluTimetableClient {
         if !etag.isEmpty { request.setValue(etag, forHTTPHeaderField: "If-Match") }
         let (bytes, response) = try await session.bytes(for: request)
         defer { bytes.task.cancel() }
+        if let http = response as? HTTPURLResponse, http.statusCode != 206 {
+            switch http.statusCode {
+            case 200: throw DataError.invalid("路路通服务器未提供分段下载，请稍后再试")
+            case 412: throw DataError.invalid("下载期间路路通版次发生变化，请重新同步")
+            default: throw DataError.invalid("路路通下载失败（HTTP \(http.statusCode)）")
+            }
+        }
         guard let http = response as? HTTPURLResponse, http.statusCode == 206,
               http.url?.host == downloadURL.host,
               etag.isEmpty || http.value(forHTTPHeaderField: "ETag") == etag,

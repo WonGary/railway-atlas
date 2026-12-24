@@ -1,0 +1,30 @@
+{
+  "captured": "2026-12-24",
+  "urls": {
+    "jp2": "https://www.jreast-timetable.jp/",
+    "us2": "https://api-v3.amtraker.com/v3/trains",
+    "gb": "https://raw.githubusercontent.com/davwheat/uk-railway-stations/main/stations.json",
+    "sncf": "https://eu.ftp.opendatasoft.com/sncf/plandata/Export_OpenData_SNCF_GTFS_NewTripId.zip",
+    "snd": "https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-trip-updates",
+    "dbtgz": "https://registry.npmjs.org/db-stations/-/db-stations-5.0.2.tgz",
+    "nrt": "https://gtfs.ovapi.nl/nl/trainUpdates.pb",
+    "jrcja": "https://traininfo.jr-central.co.jp/shinkansen/common/data/common_ja.json",
+    "amtrak_on_device": "https://content.amtrak.com/content/gtfs/GTFS.zip"
+  },
+  "sha256": {
+    "sncf": "36c2b76cf8bc815296a20d12184898e3f07abd3d9609941541ae0048fb168dee",
+    "gb": "920c34d12f878609e16093c47fdaa66bbf1f185368fb623161e058f2dba5f87a",
+    "jp2": "e74544fb7e57068717c9f3f6103975ce4f4baa54710cc29aeb150a3dc50cd645",
+    "dbtgz": "ad5b6cb1d718f82c286e6a4af058b9f92f3c7cbf376bb2c3c25e2f84e6a91833",
+    "dbdata": "5d168021cf94582ab6697a4dbf307d7f643f51a60435c83f91d0d72012a38306",
+    "jrcja": "b14a464a5d723707479613ebd6b04213a939c4f65901cb4cf523840c97ab2b7a",
+    "nl-stops": "53bfc6500c9519aa699f7831cf0a309c70571d9ef7fe3247fc7fc029de57322a",
+    "nl-agency": "a241bd60ccfb04d34d3e956504e3075aabda6e67464afa751f3ceb148b87a09a",
+    "nl-routes": "411a43eebedc157f37a6fafd6f8d7ea1ff8d3c86f3a22ddf345f418ebfff0e32",
+    "nl-calendar_dates": "5288d23c032736da58342a42343563cf2fa85dd6e3206691a1b3c127e8267574",
+    "nl-trips": "4bbc4c6e602ed3f67b452940eb9f8471afb93e6b8b4fda484ef2cc6f288f3ae7",
+    "nl-licenses": "39dd6a89ed6e518eae5bcb616c0e6776f5c071422cd001d724bc9eab7f59f5cf"
+  },
+  "nl_zip_url": "https://gtfs.ovapi.nl/nl/gtfs-nl.zip",
+  "nl_crc32_stop_times": 1259199174
+}

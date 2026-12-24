@@ -22,7 +22,14 @@ const AtlasSatelliteOverlay = (() => {
   }
   const Labels=L.Layer.extend({
     options:{attribution:AtlasVectorBasemap.openFreeMapAttribution},
+    lead(x,y){
+      // Quantize direction to avoid resizing the WebGL framebuffer on each turn.
+      this._lead=Math.abs(x)>Math.abs(y)?[Math.sign(x),0]:[0,Math.sign(y)];
+      clearTimeout(this._leadExpiry);
+      this._leadExpiry=setTimeout(()=>{this._lead=null;if(this._surface)this._sync();},650);
+    },
     _camera(){
+      if(this._lead&&this._cameraBounds)return this._cameraBounds;
       const c=this._map.getCenter(), size=this._map.getSize();
       return {center:[c.lng,c.lat],zoom:this._map.getZoom()-1,width:size.x,height:size.y};
     },
@@ -90,8 +97,12 @@ const AtlasSatelliteOverlay = (() => {
       const warn=()=>{if(this._surface===surface)note.hidden=false;};
       const sync=this._sync=()=>{
         if(this._surface!==surface)return;
-        const size=map.getSize(), c=map.getCenter(), zoom=map.getZoom()-1;
-        L.DomUtil.setPosition(surface,map.containerPointToLayerPoint([0,0]));
+        const size=map.getSize(), zoom=map.getZoom()-1;
+        const [x,y]=this._lead||[0,0], w=Math.round(size.x*.5*x), h=Math.round(size.y*.5*y);
+        const c=this._lead?map.containerPointToLatLng([(size.x+w)/2,(size.y+h)/2]):map.getCenter();
+        L.DomUtil.setPosition(surface,map.containerPointToLayerPoint([Math.min(0,w),Math.min(0,h)]));
+        size.x+=Math.abs(w);size.y+=Math.abs(h);
+        this._cameraBounds={center:[c.lng,c.lat],zoom,width:size.x,height:size.y};
         const resized=this._width!==size.x||this._height!==size.y;
         if(resized){this._width=size.x;this._height=size.y;surface.style.width=`${size.x}px`;surface.style.height=`${size.y}px`;}
         const gl=this._labelsMap;if(!gl)return;
@@ -121,6 +132,7 @@ const AtlasSatelliteOverlay = (() => {
       }).catch(warn);
     },
     onRemove(map) {
+      clearTimeout(this._leadExpiry);this._lead=null;
       clearTimeout(this._sizeTimer);
       window.removeEventListener("online",this._retryOnline);
       this._detailUnavailable=false;

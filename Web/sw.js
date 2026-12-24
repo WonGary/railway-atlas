@@ -1,6 +1,6 @@
-const VERSION = "1.1.2";
+const VERSION = "1.1.3";
 if(typeof importScripts==="function")importScripts("station-directory/rail-offline/version.js");
-const SHELL = `railway-atlas-web-${VERSION}-4-${self.railOfflineEdition}-stable-catalog2-frontiers2-profile1`;
+const SHELL = `railway-atlas-web-${VERSION}-1-${self.railOfflineEdition}-stable-catalog1-frontiers3-profile3-ops7`;
 // Retain immutable track, station and timetable chunks. City projections are versioned below.
 const DETAILS = "railway-atlas-detail-0.7.0";
 const base = self.registration.scope;
@@ -17,7 +17,7 @@ const coreFiles = [
   "postcard-editor.js","ticket/index.html","ticket/site.css",
   "ticket-face.js","paper-ticket.js","sale-code.js","ticket-vault.js","data/ticket-stock.js","data/station-transliterations.js","vendor/qrcode-generator.js","journey-keepsakes.js","year-review.js","line-focus.js","route-profile.js","metro-handoff.js","metro-updates.js","metro-source.js","metro-loader.js","card-map.js",
   "station-directory/national.js","station-directory/print-station-codes.json","station-directory/ticket-sale-codes.json","data/journey-aliases.js","station-directory/cnrail.js","station-directory/catalog.js","station-directory/panel.js","station-directory/panel.css","station-directory/paper-scan.js","station-directory/paths.js","station-directory/paths/manifest.js",
-  "map-preferences.js","map-hit.js","station-labels.js","rail-layers.js","vector-basemap.js","satellite-overlay.js","satellite-labels/maplibre-gl.js","satellite-labels/maplibre-gl.css","satellite-labels/styles.js","satellite-labels/context.json","station-board.js","cache-client.js",
+  "map-preferences.js","map-hit.js","station-labels.js","rail-layers.js","vector-basemap.js","satellite-overlay.js","satellite-labels/maplibre-gl.js","satellite-labels/maplibre-gl.css","satellite-labels/styles.js","satellite-labels/context.json","station-board.js","station-directory/major/major.js","station-directory/major/amtrak.js","station-directory/major/import-worker.js","station-directory/operations.js","cache-client.js",
   "line-station-lookup.js","station-directory/station-query.rq","station-directory/line-entry-pins.json",
   "station-directory/section-router.js","station-directory/sections/index.json","station-directory/overviews/index.json",
   ...Array.from({length:32},(_,i)=>`station-directory/overviews/${String(i).padStart(2,"0")}.json`),
@@ -42,7 +42,10 @@ const mapExtras = [
   "licenses/NOTICE.txt","licenses/components.txt","licenses/NATIONAL-METRO-LICENCE.txt","licenses/METRO-PALETTE-LICENCE.txt","licenses/QR-Code-Generator.txt","licenses/TICKET-FONTS.txt",
   "data/discovery.json"
 ];
-const files = [...coreFiles, ...mapExtras];
+// Large station and service tables are cached on first use. Their download
+// must not stall the first offline shell or invalidate an existing installation.
+const serviceTables = ["operations.json","world-stations.json","major/index.json","major/fr.json","major/nl.json","major/stations.json"].map(name=>"station-directory/"+name);
+const files = [...coreFiles, ...mapExtras, ...serviceTables];
 
 async function cacheFiles(cache, paths, concurrency, optional = false) {
   const queue = paths[Symbol.iterator]();
