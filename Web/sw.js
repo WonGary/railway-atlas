@@ -1,6 +1,6 @@
 const VERSION = "1.1.3";
 if(typeof importScripts==="function")importScripts("station-directory/rail-offline/version.js");
-const SHELL = `railway-atlas-web-${VERSION}-1-${self.railOfflineEdition}-stable-catalog2-frontiers3-profile3-ops7`;
+const SHELL = `railway-atlas-web-${VERSION}-1-${self.railOfflineEdition}-stable-catalog2-frontiers3-profile3-ops8`;
 // Retain immutable track, station and timetable chunks. City projections are versioned below.
 const DETAILS = "railway-atlas-detail-0.7.0";
 const base = self.registration.scope;
@@ -87,7 +87,23 @@ self.addEventListener("message", event => {
 
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
-    for (const key of await caches.keys()) {
+    // The public 1.1.3 schedule files are unchanged in this shell update.
+    // Retain first-use downloads, including devices without a network connection.
+    const available=await caches.keys();
+    const previous=`railway-atlas-web-1.1.3-1-${self.railOfflineEdition}-stable-catalog2-frontiers3-profile3-ops7`;
+    const active=await caches.open(SHELL);
+    for(const key of SHELL===previous.replace("-ops7","-ops8")?[previous,previous.replace("catalog2","catalog1")]:[]){
+      if(!available.includes(key))continue;
+      const old=await caches.open(key);
+      for(const path of serviceTables){
+        const url=address(path);
+        try{
+          const copy=await old.match(url);
+          if(copy?.ok&&!(await active.match(url)))await active.put(url,copy);
+        }catch{ /* The new shell can still serve the online tables. */ }
+      }
+    }
+    for (const key of available) {
       if (/^railway-atlas-(web|detail)-/.test(key) && key !== SHELL && key !== DETAILS) await caches.delete(key);
     }
     await self.clients.claim();
@@ -151,7 +167,7 @@ self.addEventListener("fetch", event => {
       }
       return response;
     })());
-  } else if (/^station-directory\/(?:lines|paths|sections)\/(?:[A-Z0-9]+|physical)-[0-9a-f]{12}\.json$/.test(path) || /^data\/(?:rail\/detail\/\d+-\d+-[0-9a-f]{12}\.json|metro\/[a-z0-9-]+\.json|regions\/[a-z-]+\.railmap|world-stations\/(?:sg-lta-)?-?\d+_-?\d+\.[0-9a-f]{12}\.json)$/.test(path)) {
+  } else if (/^station-directory\/(?:prefix\/\d{1,3}|boards\/(?:fr|nl)_\d{1,2}_-?\d+_-?\d+)-[0-9a-f]{16}\.json$/.test(path) || /^station-directory\/(?:lines|paths|sections)\/(?:[A-Z0-9]+|physical)-[0-9a-f]{12}\.json$/.test(path) || /^data\/(?:rail\/detail\/\d+-\d+-[0-9a-f]{12}\.json|metro\/[a-z0-9-]+\.json|regions\/[a-z-]+\.railmap|world-stations\/(?:sg-lta-)?-?\d+_-?\d+\.[0-9a-f]{12}\.json)$/.test(path)) {
     event.respondWith((async () => {
       const cache = await caches.open(DETAILS);
       const cacheKey=path.startsWith("data/metro/") ? address(path+"?edition="+VERSION) : request;

@@ -204,6 +204,53 @@ const StationOperations = (() => {
   }
   let usRefresh=false;
   const planData=new Map(),cachedBoards=new Map(),dbRequests=[];
+  const localBoards=new Map();
+  function hostedBoard(p,key){
+    const boards=globalThis.atlasStationHints?.boards;
+    if(!boards||!["nl","fr"].includes(key)||!p.pid?.startsWith(key+":"))return "";
+    const y=Math.round(p.lat*1e7),x=Math.round(p.lon*1e7);
+    for(let scale=2;scale<=16;scale*=2){
+      const name=[key,scale,Math.floor(y*scale/1e7),Math.floor(x*scale/1e7)].join("_");
+      if(/^[0-9a-f]{16}$/.test(boards[name]))return "./station-directory/boards/"+name+"-"+boards[name]+".json";
+    }
+    return "";
+  }
+  async function stationPlan(p,key,signal){
+    const file=hostedBoard(p,key);
+    if(file&&!planData.has(key)){
+      const url="./station-directory/major/"+key+".json";
+      // A previous full download is also usable offline, including after a shell update.
+      if(!localBoards.has(file)&&navigator.serviceWorker?.controller){
+        try{
+          const summary=await caches.match(new URL(url,document.baseURI));
+          if(summary?.ok&&!planData.has(key)){
+            const data=await summary.json();
+            const code=p.pid.slice(key.length+1);
+            if(data?.provider===key&&data.index?.[code]&&data.stations?.[code]?.[4]===code){
+              planData.set(key,Promise.resolve(data));
+            }
+          }
+        }catch{}
+      }
+      signal.throwIfAborted();
+      if(!planData.has(key)){
+        if(!localBoards.has(file)){
+          if(localBoards.size>=5)localBoards.delete(localBoards.keys().next().value);
+          localBoards.set(file,loadJSON(file,{priority:"high"}).catch(()=>{localBoards.delete(file);return null}));
+        }
+        const pack=await localBoards.get(file);
+        const code=p.pid.slice(key.length+1);
+        if(pack?.provider===key&&pack.index?.[code]&&pack.stations?.[code]?.[4]===code)return pack;
+        signal.throwIfAborted();
+      }
+    }
+    if(!planData.has(key)){
+      planData.set(key,loadJSON("./station-directory/major/"+key+".json",{priority:"high"})
+        .catch(error=>{planData.delete(key);throw error}));
+    }
+    return planData.get(key);
+  }
+
   async function liveBoard(m,signal){
     const now=Date.now(),url=m.url,host=new URL(url).hostname;
     const hit=cachedBoards.get(url);
@@ -332,6 +379,7 @@ const StationOperations = (() => {
       context=api.planFor(p,pack,now,offset);
       if(!context){
         if(key==="us")container.textContent="未能唯一匹配 Amtrak 车站。请用站码或原站名搜索。";
+        else container.replaceChildren();
         return;
       }
       container.replaceChildren(title,meta,tools,output,links);
@@ -382,8 +430,7 @@ const StationOperations = (() => {
           return;
         }
       }
-      if(!planData.has(key))planData.set(key,loadJSON("./station-directory/major/"+key+".json").catch(e=>{planData.delete(key);throw e}));
-      pack=await planData.get(key);
+      pack=await stationPlan(p,key,signal);
       if(!active())return;
       if(api.area(p)==="jr"){
         const extra=node("section","","major-board");
@@ -458,13 +505,10 @@ const StationOperations = (() => {
       current?.abort();
       const task=current=new AbortController(),signal=task.signal;
       const active=()=>!signal.aborted&&root.isConnected&&root.open&&!$("infoPanel").hidden;
-      body.replaceChildren(node("small","正在读取本站资料…"));
       const op=RailOperations;
-      let base;
-      try{catalog??=loadJSON("./station-directory/operations.json").catch(e=>{catalog=null;throw e});base=await catalog;}
-      catch(e){if(active())body.textContent="本站资料索引未能读取。";return;}
-      if(!active())return;
-      const board=op.local(p,base),tasks=AtlasPrefs.value.mode==="online"?op.tasks(p):[];
+      const board=op.local(p,{catalog:[],jp:[]});
+      const tasks=AtlasPrefs.value.mode==="online"?op.tasks(p):[];
+      let base={catalog:[],jp:[]},catalogLoading=true;
       let loading=tasks.length,operator="",query="",limit=10;
       const status=node("small"),summary=node("div"),output=node("div"),list=node("div"),filter=node("select"),search=node("input"),sources=node("details");
       filter.setAttribute("aria-label","选择运营商");search.type="search";search.placeholder="线路、车次、运营商或目的地";search.setAttribute("aria-label",search.placeholder);
@@ -472,6 +516,7 @@ const StationOperations = (() => {
       const refresh=button("刷新",()=>start(p));
       const major=node("section","","major-board");
       body.replaceChildren(summary,major,status,tools,output,list,sources,refresh);
+      if(globalThis.MajorRail?.region(p))major.append(node("small","正在读取本站时刻…"));
       void majorPanel(p,signal,active,major,board,search);
       if(p!==station)body.prepend(button("返回原车站",()=>start(station)));
       function render(){
@@ -479,7 +524,7 @@ const StationOperations = (() => {
         summary.replaceChildren();
         if(board.identity!==$("infoTitle").textContent)summary.append(node("strong",board.identity));
         if(board.agency)summary.append(node("small","车站管理方 · "+board.agency));
-        status.textContent=(loading?"正在补充资料… · ":"")+board.routes.length+" 条站区线路关系 · "+(board.departures.length?board.departures.length+" 条其他发车记录":"地图资料");
+        status.textContent=(loading||catalogLoading?"正在补充资料… · ":"")+board.routes.length+" 条站区线路关系 · "+(board.departures.length?board.departures.length+" 条其他发车记录":"地图资料");
         const all=[...board.routes,...board.departures];
         const ops=[...new Set(all.map(r=>r.operator).filter(Boolean))].sort();
         filter.replaceChildren(new Option("全部运营商",""),...ops.map(o=>new Option(o,o)));
@@ -504,12 +549,13 @@ const StationOperations = (() => {
           list.append(item);
         }
         if(lines.length>limit||departures.length>limit)list.append(button("显示更多",()=>{limit+=25;render()}));
-        if(!loading&&!all.length)list.append(node("p","暂无其他线路记录。资料缺失不表示停运。"));
+        if(!catalogLoading&&!loading&&!all.length)list.append(node("p","暂无其他线路记录。资料缺失不表示停运。"));
         if(!loading&&all.length&&!departures.length&&!lines.length)list.append(node("small","没有匹配项，请调整筛选。"));
         list.append(node("small","线路关系不能确认今天开行。时刻以运营商公告为准。"));
         for(const note of new Set(board.notes))list.append(node("small",note));
         for(const site of board.options)list.append(link(site.name,site.url));
         const candidates=op.local({...p,operators:ops},{catalog:base.catalog,jp:[]}).sources;
+        sources.hidden=catalogLoading||!base.date;
         sources.replaceChildren(node("summary","区域数据目录 · "+candidates.length));
         sources.append(node("small","按覆盖框列出候选，可能包含公交或其他系统，须核对是否服务本站。"));
         for(const row of candidates)sources.append(node("small",row.code+" · "+row.name+" · "+row.kind+" · "+row.id));
@@ -519,6 +565,17 @@ const StationOperations = (() => {
       search.oninput=()=>{query=search.value.trim().toLowerCase();limit=10;render()};
       filter.onchange=()=>{operator=filter.value;limit=10;render()};
       render();
+      // A slow regional directory must not block the station plan or route lookup.
+      catalog??=loadJSON("./station-directory/operations.json").catch(e=>{catalog=null;throw e});
+      void catalog.then(value=>{
+        if(!active())return;
+        const saved=op.local(p,value);
+        base=value;
+        board.departures.unshift(...saved.departures);
+        board.notes.unshift(...saved.notes);
+        board.options.unshift(...saved.options);
+      }).catch(()=>{if(active())board.notes.push("区域资料未能读取，可刷新重试。")})
+        .finally(()=>{catalogLoading=false;render()});
       if(!loading){board.notes.push("离线模式 · 仅显示本地资料");render()}
       await Promise.all(tasks.map(async kind=>{
         let q={...p};

@@ -27,4 +27,10 @@ for (const [title, file] of Object.entries(sections.files)) {
   assert.ok(buckets[file][title]?.edges.length, `Missing geometry for ${title}`);
 }
 const hint = {edition:index.edition, numbers:Object.keys(index.lookup), sections, buckets};
-fs.writeFileSync(output, script + marker + JSON.stringify(hint) + ";\n");
+const {buildStationHints} = require("./build-hosted-stations.cjs");
+// A single output argument retains the historical manifest-only export.
+// A second output argument requests the extra Pages files in that directory.
+const hostedRoot = process.argv[2] ? process.argv[3] : directory;
+const stationHints = hostedRoot ? buildStationHints(directory, hostedRoot) : null;
+fs.writeFileSync(output, script + marker + JSON.stringify(hint) + ";\n" +
+  (stationHints ? "globalThis.atlasStationHints=" + JSON.stringify(stationHints) + ";\n" : ""));

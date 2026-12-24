@@ -12,6 +12,8 @@ on:
       - "Portable/check-points-extension.mjs"
       - "Portable/check-track.mjs"
       - "Scripts/build-hosted-routing.cjs"
+      - "Scripts/build-hosted-stations.cjs"
+      - "Scripts/check-hosted-stations.cjs"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -35,6 +37,8 @@ jobs:
         run: node Portable/check-points-extension.mjs
       - run: test ! -e Web/station-directory/card-contours.json
       - run: node Scripts/build-hosted-routing.cjs
+      - name: Compare every station and scheduled trip with the full tables
+        run: node Scripts/check-hosted-stations.cjs
       - run: node Portable/verify.mjs
       - name: Enable pageviews on the hosted map
         run: |

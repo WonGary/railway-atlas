@@ -1280,34 +1280,112 @@ function selectStation(name, { pan = true } = {}) {
   }
 }
 
-let worldStationIndex,stationLoad,stationLoadError;
+let worldStationIndex;
 const worldSearchCache=new Map();
-let recentWorldSearch=null;
-let importedStationRows=[];
+let recentWorldSearch=null, importedStationRows=[];
+const stationSources=[
+  {file:"major/index.json",label:"运营站表"},
+  {file:"world-stations.json",label:"全球站表"}
+];
+let stationLookupStarted=false,stationHintSlot,stationHintTimer;
+const stationHints=globalThis.atlasStationHints;
+const stationPrefixes=new Map();
+const stationKeyForSearch=query=>query.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
+
+function invalidateStationResults(){
+  recentWorldSearch=null;worldSearchCache.clear();
+}
+function rebuildStationIndex(){
+  // Keep the same final order as the packaged index. OSM and a provider may
+  // have a station with the same name and coordinates, but distinct IDs.
+  const providers=stationSources[0].rows||[],nodes=stationSources[1].rows||[];
+  worldStationIndex=nodes.concat(providers);
+  if(importedStationRows.length){
+    const known=new Set(providers.map(r=>r[4]));
+    for(const row of importedStationRows)if(!known.has(row[4]))worldStationIndex.push([...row,true]);
+  }
+  invalidateStationResults();
+}
+function refreshStationList(){
+  if($("stationSearch")?.value&&!$("metroCitySelect")?.value)renderDirectory();
+}
 function useLocalStations(rows){
   importedStationRows=rows;
-  if(!worldStationIndex)return;
-  worldStationIndex=worldStationIndex.filter(r=>!r[8]);
-  const publicIDs=new Set(worldStationIndex.map(r=>r[4]));
-  for(const row of rows)if(!publicIDs.has(row[4]))worldStationIndex.push([...row,true]);
-  recentWorldSearch=null;worldSearchCache.clear();
-  if($("stationSearch")?.value)renderDirectory();
+  if(!stationLookupStarted)return;
+  rebuildStationIndex();refreshStationList();
+}
+function requestStationTable(source){
+  if(source.rows||source.inFlight||source.failed)return;
+  source.inFlight=true;
+  loadJSON("./station-directory/"+source.file,{priority:"low"}).then(rows=>{
+    if(!Array.isArray(rows)||!rows.length)throw Error("空站表");
+    source.rows=rows;
+    if(stationSources.every(s=>s.rows)){
+      clearTimeout(stationHintTimer);
+      stationPrefixes.clear();
+    }
+    rebuildStationIndex();
+  }).catch(()=>{source.failed=true}).finally(()=>{
+    source.inFlight=false;
+    refreshStationList();
+  });
+}
+function stationPrefixSlot(key){
+  return (31*key.charCodeAt(0)+key.charCodeAt(1))%stationHints.pieces.length;
+}
+function prepareStationLookup(key){
+  if(!stationLookupStarted){
+    stationLookupStarted=true;
+    rebuildStationIndex();
+    if(!importedStationRows.length)void StationOperations.restoreStations();
+  }
+  if(stationSources.every(s=>s.rows))return;
+  // Hosted previews use an existing, small set of station IDs first. A slot
+  // serves many prefixes. No raw search text is sent in a URL.
+  if(stationHints?.pieces?.length){
+    const slot=stationPrefixSlot(key);
+    if(slot!==stationHintSlot){
+      stationHintSlot=slot;clearTimeout(stationHintTimer);invalidateStationResults();
+      if(!stationPrefixes.has(slot)){
+        stationHintTimer=setTimeout(async()=>{
+          if(stationSources.every(s=>s.rows))return;
+          const piece=stationHints.pieces[slot];
+          if(!/^[0-9a-f]{16}$/.test(piece))return;
+          try{
+            const rows=await loadJSON("./station-directory/prefix/"+slot+"-"+piece+".json",{priority:"high"});
+            if(slot!==stationHintSlot||!Array.isArray(rows)||stationSources.every(s=>s.rows))return;
+            if(stationPrefixes.size>=6)stationPrefixes.delete(stationPrefixes.keys().next().value);
+            stationPrefixes.set(slot,rows);
+            invalidateStationResults();refreshStationList();
+          }catch{ /* The full tables still cover these names. */ }
+        },90);
+      }
+    }
+  }
+  for(const source of stationSources)requestStationTable(source);
+}
+function retryStationTables(){
+  for(const source of stationSources)if(source.failed){source.failed=false;requestStationTable(source)}
+  refreshStationList();
 }
 function worldStationMatches(query){
-  const key=query.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
+  const key=stationKeyForSearch(query);
   if(key.length<2)return [];
-  if(!worldStationIndex){
-    stationLoad??=Promise.all([loadJSON("./station-directory/world-stations.json"),loadJSON("./station-directory/major/index.json").catch(()=>[])]).then(([rows,providers])=>{
-      worldStationIndex=rows.concat(providers);renderDirectory();
-      if(importedStationRows.length)useLocalStations(importedStationRows);
-      else StationOperations.restoreStations();
-    }).catch(()=>{stationLoadError=true;stationLoad=null});
-    return [];
-  }
+  prepareStationLookup(key);
   if(worldSearchCache.has(key))return worldSearchCache.get(key);
   const exact=[],prefix=[],other=[],subset=[];
   // A station code may appear for the first time after the final keystroke.
-  const rows=recentWorldSearch&&key.startsWith(recentWorldSearch.key)?recentWorldSearch.rows:worldStationIndex;
+  let rows=recentWorldSearch&&key.startsWith(recentWorldSearch.key)?recentWorldSearch.rows:worldStationIndex;
+  if(rows===worldStationIndex&&stationLookupStarted&&stationHints&&!stationSources.every(s=>s.rows)){
+    const preview=new Map();
+    for(const row of [...stationHints.seed,...(stationPrefixes.get(stationHintSlot)||[])]){
+      if(stationSources[row[5]?0:1].rows)continue;
+      preview.set(row[4],row);
+    }
+    // Local imports can overlap the seven starter IDs in the Amtrak index.
+    for(const local of importedStationRows)preview.delete(local[4]);
+    rows=[...preview.values(),...worldStationIndex];
+  }
   for(const source of rows){
     const [name,token,lat,lon,id,provider,aliases,code]=source;
     const codeHit=provider&&key===code;
@@ -1358,13 +1436,27 @@ function renderDirectory() {
   const city = state.metroCities.find(item => item.id === selectedCityID);
   const loadedNames = metroDetails.map(detail => detail.name);
   const directoryStatus = [];
-  if(!selectedCityID && query.length>=2)directoryStatus.push(worldStationIndex?"全球站点 "+globalStations.length:stationLoadError?"全球站表暂不可用":"正在查全球站表…");
+  const international=!selectedCityID&&stationKeyForSearch(query).length>=2;
+  const loading=international&&stationSources.some(s=>s.inFlight);
+  const failed=international?stationSources.filter(s=>s.failed):[];
+  if(international){
+    if(globalStations.length||(!loading&&!failed.length))directoryStatus.push("全球站点 "+globalStations.length);
+    if(loading)directoryStatus.push("正在补充"+stationSources.filter(s=>s.inFlight).map(s=>s.label).join("、")+"…");
+    if(failed.length)directoryStatus.push(failed.map(s=>s.label).join("、")+"暂不可用");
+  }
   if (city && !state.metroDetails.has(city.id)) directoryStatus.push(`${city.name}详细资料尚未加载`);
   else if (loadedNames.length) directoryStatus.push(`已加载${loadedNames.join("、")}`);
   else directoryStatus.push("可从上方选择城市加载轨道线路和车站");
-  directoryStatus.push(`显示 ${visibleResults.length} / ${items.length} 个匹配结果`);
+  if(items.length||(!loading&&!failed.length))directoryStatus.push(`显示 ${visibleResults.length} / ${items.length} 个匹配结果`);
   $("directoryStatus").textContent = directoryStatus.join(" · ");
-  $("directoryList").innerHTML = visibleResults.join("") || `<p class="panel-note">没有匹配的车站。可更换搜索词或选择其他城市。</p>`;
+  const empty=loading?"正在查找车站…":failed.length?"当前只显示已载入的资料。":"没有匹配的车站。可更换搜索词或选择其他城市。";
+  const focusID=document.activeElement?.dataset?.worldNode;
+  $("directoryList").innerHTML=visibleResults.join("")||'<p class="panel-note">'+empty+'</p>';
+  if(failed.length){
+    const retry=document.createElement("button");retry.type="button";retry.className="text-button";
+    retry.textContent="重新读取站表";retry.onclick=retryStationTables;$("directoryList").append(retry);
+  }
+  if(focusID)Array.from($("directoryList").querySelectorAll("[data-world-node]")).find(b=>b.dataset.worldNode===focusID)?.focus({preventScroll:true});
   if (items.length > visibleResults.length) {
     $("directoryList").insertAdjacentHTML("beforeend", `
       <button id="showMoreDirectory" class="text-button wide-button">显示更多（剩余 ${items.length - visibleResults.length}）</button>`);
@@ -2405,8 +2497,8 @@ function updateBasemapAppearance() {
   AtlasVectorBasemap.setTheme(dark, state.baseLayers[$("baseLayer").value], state.map);
 }
 
-async function loadJSON(path) {
-  const response = await fetch(path, { cache: "no-cache" });
+async function loadJSON(path,options={}) {
+  const response = await fetch(path, { cache: "no-cache",...options });
   if (!response.ok) throw new Error(`无法读取 ${path}（HTTP ${response.status}）`);
   return response.json();
 }
