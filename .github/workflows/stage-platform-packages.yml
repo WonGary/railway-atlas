@@ -1,11 +1,11 @@
-name: Stage full-platform packages
+name: Assemble verified 1.1.4 (1) desktop packages and check iPad
 on:
   workflow_dispatch:
     inputs:
       mobile_run:
         description: Earlier run with the completed mobile archives for this release
         type: string
-        required: false
+        required: true
 permissions:
   contents: read
   actions: read
@@ -23,39 +23,62 @@ jobs:
           MOBILE_RUN: ${{ inputs.mobile_run }}
         run: |
           set -euo pipefail
-          tag=$GITHUB_REF_NAME
-          sha=$GITHUB_SHA
-          if [[ -n "$MOBILE_RUN" ]]; then
-            [[ "$MOBILE_RUN" =~ ^[0-9]+$ ]]
-            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MOBILE_RUN")
-            [[ "$(jq -r .path <<< "$run")" == .github/workflows/stage-platform-packages.yml ]]
-            tag=$(jq -r .head_branch <<< "$run")
-            sha=$(jq -r .head_sha <<< "$run")
-          else
-            [[ "$GITHUB_REF_TYPE" == tag ]]
-          fi
-          [[ "$tag" =~ ^web-v[0-9][0-9A-Za-z.-]*$ ]]
+          test "$GITHUB_REPOSITORY" = WonGary/railway-atlas
+          test "$GITHUB_REF" = refs/heads/codex/qa-114-intel
+          test "$MOBILE_RUN" = 51743326126
+          tag=web-v1.1.4-build1
+          sha=e3b1b17ad861d158a79a343433f26c7b155fa8f0
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$sha"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MOBILE_RUN" | jq -e --arg sha "$sha" --arg tag "$tag" '.head_sha==$sha and .head_branch==$tag and .path==".github/workflows/stage-platform-packages.yml" and .status=="completed"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MOBILE_RUN/jobs?per_page=100" | jq -e --arg sha "$sha" '(["source","ios / simulator","ios / archive","android / apk","android / offline-map"] - [.jobs[]|select(.head_sha==$sha and .conclusion=="success")|.name] | length)==0'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51748062051" | jq -e --arg sha "$sha" '.head_sha==$sha and .conclusion=="success" and .path==".github/workflows/stage-signed-android.yml"'
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-  ios:
+  tablet:
     needs: source
-    if: ${{ !inputs.mobile_run }}
-    uses: ./.github/workflows/ios-device.yml
-    with:
-      archive_only: false
-  android:
-    needs: source
-    if: ${{ !inputs.mobile_run }}
-    uses: ./.github/workflows/android-package.yml
-  desktop:
-    needs: source
-    runs-on: macos-26
-    timeout-minutes: 40
+    runs-on: macos-26-intel
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - name: Verify the unmodified production commit
+        run: test "$(git rev-parse HEAD)" = "${{ needs.source.outputs.sha }}"
+      - name: Exercise the compact ride and iPad panels
+        shell: bash
+        run: |
+          set -euo pipefail
+          device=$(xcrun simctl list devices available --json | python3 -c '
+          import sys,json
+          d=json.load(sys.stdin)["devices"]
+          print(next(t["udid"] for k in sorted(d,reverse=True) if ".iOS-" in k for t in d[k] if t["name"].startswith("iPad") and "mini" not in t["name"]))')
+          xcrun simctl bootstatus "$device" -b
+          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
+            -destination "id=$device" -parallel-testing-enabled NO \
+            -derivedDataPath "$RUNNER_TEMP/tablet" -resultBundlePath "$RUNNER_TEMP/tablet.xcresult" \
+            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests/StationBoardUITests/testCompactRideAndTabletInspector test
+      - name: Export panel screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/tablet.xcresult" --output-path "$RUNNER_TEMP/tablet-shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ipad-panel-screenshots
+          path: ${{ runner.temp }}/tablet-shots
+          if-no-files-found: warn
+
+  desktop:
+    needs: source
+    runs-on: macos-26-intel
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - name: Verify the unmodified production commit
+        run: test "$(git rev-parse HEAD)" = "${{ needs.source.outputs.sha }}"
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.3'
@@ -94,9 +117,9 @@ jobs:
           test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = "$(plutil -extract CFBundleVersion raw Config/Info.plist)"
           cmp "$app/Contents/Resources/Resources/RailSpecimenBody-Regular.ttf" Web/fonts/RailSpecimenBody-Regular.ttf
           ditto -c -k --norsrc --noextattr --keepParent "$app" "out/Railway-Atlas-$version-macOS-Native.zip"
-          python3 -B Mobile/verify-release-payload.py --kind mac --commit "$GITHUB_SHA" --archive "out/Railway-Atlas-$version-macOS-Native.zip" --out out/mac-payload.json
+          python3 -B Mobile/verify-release-payload.py --kind mac --commit "$(git rev-parse HEAD)" --archive "out/Railway-Atlas-$version-macOS-Native.zip" --out out/mac-payload.json
           for package in out/Railway-Atlas-*-{macOS-universal,Windows-x64,Windows-arm64,Web-PWA}.zip; do
-            python3 -B Mobile/verify-release-payload.py --kind web --commit "$GITHUB_SHA" --archive "$package" --out "out/$(basename "$package" .zip)-payload.json"
+            python3 -B Mobile/verify-release-payload.py --kind web --commit "$(git rev-parse HEAD)" --archive "$package" --out "out/$(basename "$package" .zip)-payload.json"
           done
       - uses: actions/upload-artifact@v4
         with:
@@ -108,7 +131,6 @@ jobs:
           if-no-files-found: error
   launch-portable:
     needs: [source, desktop]
-    if: ${{ !inputs.mobile_run }}
     strategy:
       fail-fast: false
       matrix:
@@ -134,6 +156,7 @@ jobs:
           path: out
       - name: Extract and run the exact portable package
         env:
+          PRODUCTION_SHA: ${{ needs.source.outputs.sha }}
           ARCHIVE_PATTERN: ${{ matrix.package }}
           LAUNCHER: ${{ matrix.command }}
         shell: python
@@ -145,7 +168,7 @@ jobs:
           receipt = json.loads((root / (archive.stem + "-payload.json")).read_bytes())
           with archive.open("rb") as stream:
               assert hashlib.file_digest(stream, "sha256").hexdigest() == receipt["sha256"]
-          assert receipt["status"] == "passed" and receipt["sourceCommit"] == os.environ["GITHUB_SHA"]
+          assert receipt["status"] == "passed" and receipt["sourceCommit"] == os.environ["PRODUCTION_SHA"]
           with tempfile.TemporaryDirectory() as scratch:
               with zipfile.ZipFile(archive) as src:
                   src.extractall(scratch)
@@ -171,8 +194,7 @@ jobs:
                   process.terminate()
                   process.wait(timeout=10)
   stage:
-    needs: [source, desktop, ios, android, launch-portable]
-    if: ${{ !cancelled() && needs.desktop.result == 'success' && (inputs.mobile_run || (needs.launch-portable.result == 'success' && needs.ios.result == 'success' && needs.android.result == 'success')) }}
+    needs: [source, desktop, tablet, launch-portable]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -198,6 +220,9 @@ jobs:
           set -euo pipefail
           cd out
           test "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          gh api "repos/$GITHUB_REPOSITORY/releases/497036767" | jq -e --arg tag "$TAG" '.id==497036767 and .draft and .tag_name==$tag and .target_commitish=="e3b1b17ad861d158a79a343433f26c7b155fa8f0"'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "e3b1b17ad861d158a79a343433f26c7b155fa8f0"
+          test "$(sha256sum Railway-Atlas-1.1.4-build1-iOS.ipa | cut -d' ' -f1)" = "2802f65363f7aba9c8e88e034e988c59a2773c921a177c15a96ca68d7d90d155"
           files=(*.zip *.ipa)
           test "${#files[@]}" -eq 8
           for file in "${files[@]}"; do
