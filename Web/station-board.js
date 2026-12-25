@@ -178,7 +178,10 @@ function appendOriginalStationLookup(parent, name) {
 
 // A station selection owns its requests. Network reads only start on expansion.
 const StationOperations = (() => {
-  let current, catalog;
+  let current, catalog,localPanel;
+  function cancelPanel(){
+    current?.abort();localPanel?.abort();localPanel=null;
+  }
 
   const usURL=()=>new URL("./station-directory/local-amtrak.json",document.baseURI).href;
   async function readUS(){
@@ -578,16 +581,17 @@ const StationOperations = (() => {
     return JSON.parse(text);
   }
   function mount(parent,name,coords,tags={},id=""){
-    current?.abort();
+    cancelPanel();
     const pair=pointToLatLng(coords);
     if(!pair)return;
     const station={name,lat:pair[0],lon:pair[1],alias:[tags.name,tags["name:en"],tags["name:zh"],tags.local_name].filter(Boolean),
+      sample:{train:tags["atlas:sampleTrain"]||"",date:tags["atlas:sampleDate"]||""},
       pid:tags["atlas:providerID"]||"",op:tags.operator||"",mode:tags.station||tags.railway||"",uic:tags.uic_ref||"",id:tags["atlas:osm"]||id};
     const root=node("details","","station-operations"),heading=node("summary","本站线路、运营商和发车");
     const body=node("div","","operations-body");
     root.append(heading,body);parent.prepend(root);
     async function start(p){
-      current?.abort();
+      cancelPanel();
       const task=current=new AbortController(),signal=task.signal;
       const active=()=>!signal.aborted&&root.isConnected&&root.open&&!$("infoPanel").hidden;
       const op=RailOperations;
@@ -602,7 +606,14 @@ const StationOperations = (() => {
       const major=node("section","","major-board");
       body.replaceChildren(summary,major,status,tools,output,list,sources,refresh);
       if(globalThis.MajorRail?.region(p))major.append(node("small","正在读取本站时刻…"));
-      void majorPanel(p,signal,active,major,board,search);
+      if(CorridorBoard.relevant(p)){
+        // The scheduled, locally playable board remains interactive when the
+        // network layer is shut down. Closing the station cancels both.
+        const section=localPanel=new AbortController();
+        const visible=()=>!section.signal.aborted&&root.isConnected&&root.open&&!$("infoPanel").hidden;
+        void CorridorBoard.mount(p,major,section.signal,visible,departureCard);
+      }
+      else void majorPanel(p,signal,active,major,board,search);
       if(p!==station)body.prepend(button("返回原车站",()=>start(station)));
       function render(){
         if(!active())return;
@@ -680,7 +691,7 @@ const StationOperations = (() => {
         finally{loading--;render()}
       }));
     }
-    root.ontoggle=()=>{if(root.open)start(station);else if(root.isConnected)current?.abort()};
+    root.ontoggle=()=>{if(root.open)start(station);else if(root.isConnected)cancelPanel()};
   }
-  return {mount,restoreStations,cancel:()=>current?.abort()};
+  return {mount,restoreStations,cancel:cancelPanel,stopOnline:()=>current?.abort()};
 })();

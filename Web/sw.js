@@ -1,6 +1,6 @@
 const VERSION = "1.1.4";
 if(typeof importScripts==="function")importScripts("station-directory/rail-offline/version.js");
-const SHELL = `railway-atlas-web-${VERSION}-1-${self.railOfflineEdition}-stable-catalog2-frontiers3-profile3-ops9`;
+const SHELL = `railway-atlas-web-${VERSION}-2-${self.railOfflineEdition}-stable-catalog2-frontiers3-profile3-ops9-corridors2`;
 // Retain immutable track, station and timetable chunks. City projections are versioned below.
 const DETAILS = "railway-atlas-detail-0.7.0";
 const base = self.registration.scope;
@@ -17,7 +17,8 @@ const coreFiles = [
   "postcard-editor.js","ticket/index.html","ticket/site.css",
   "ticket-face.js","paper-ticket.js","sale-code.js","ticket-vault.js","data/ticket-stock.js","data/station-transliterations.js","vendor/qrcode-generator.js","journey-keepsakes.js","year-review.js","line-focus.js","route-profile.js","metro-handoff.js","metro-updates.js","metro-source.js","metro-loader.js","card-map.js",
   "station-directory/national.js","station-directory/print-station-codes.json","station-directory/ticket-sale-codes.json","data/journey-aliases.js","station-directory/cnrail.js","station-directory/catalog.js","station-directory/panel.js","station-directory/panel.css","station-directory/paper-scan.js","station-directory/paths.js","station-directory/paths/manifest.js",
-  "map-preferences.js","map-hit.js","station-labels.js","rail-layers.js","vector-basemap.js","satellite-overlay.js","satellite-labels/maplibre-gl.js","satellite-labels/maplibre-gl.css","satellite-labels/styles.js","satellite-labels/context.json","station-board.js","station-directory/major/major.js","station-directory/major/amtrak.js","station-directory/major/import-worker.js","station-directory/operations.js","cache-client.js",
+  "map-preferences.js","map-hit.js","station-labels.js","rail-layers.js","vector-basemap.js","satellite-overlay.js","satellite-labels/maplibre-gl.js","satellite-labels/maplibre-gl.css","satellite-labels/styles.js","satellite-labels/context.json","station-board.js","corridor-board.js","station-directory/major/corridors/engine.js",
+  "station-directory/major/corridors/catalog.json","station-directory/major/corridors/dates.js","station-directory/major/corridors/loading.js","station-directory/major/major.js","station-directory/major/amtrak.js","station-directory/major/import-worker.js","station-directory/operations.js","cache-client.js",
   "line-station-lookup.js","station-directory/station-query.rq","station-directory/line-entry-pins.json",
   "station-directory/section-router.js","station-directory/sections/index.json","station-directory/overviews/index.json",
   ...Array.from({length:32},(_,i)=>`station-directory/overviews/${String(i).padStart(2,"0")}.json`),
@@ -120,7 +121,7 @@ self.addEventListener("fetch", event => {
   const pages={"":"index.html","index.html":"index.html","ticket/":"ticket/index.html","ticket/index.html":"ticket/index.html",
     "guide/":"guide/index.html","guide/index.html":"guide/index.html","guide/features.html":"guide/features.html",
     "release/":"release/index.html","release/index.html":"release/index.html"};
-  if (request.cache==="no-store" && (path.startsWith("station-directory/rail-offline/") || path.startsWith("data/rail/"))) return;
+  if (request.cache==="no-store" && (path==="station-directory/major/corridors/plans.json" || path.startsWith("station-directory/rail-offline/") || path.startsWith("data/rail/"))) return;
   if (request.mode === "navigate" && Object.hasOwn(pages,path)) {
     event.respondWith((async () => {
       const cache = await caches.open(SHELL);
@@ -129,6 +130,23 @@ self.addEventListener("fetch", event => {
       // File servers may canonicalize index.html to "./". A navigation in
       // manual redirect mode rejects that cached redirect chain when offline.
       return page.redirected ? new Response(page.body, {headers:page.headers, status:page.status}) : page;
+    })());
+  } else if (/^station-directory\/major\/corridors\/tracks\/[a-z]+-[a-f0-9]{16}\.json$/.test(path)) {
+    event.respondWith((async()=>{
+      const key=address(path),cache=await caches.open(DETAILS);
+      const hit=await cache.match(key);
+      async function matches(r){
+        if(!r?.ok||r.redirected)return false;
+        const data=await r.clone().arrayBuffer();
+        if(data.byteLength>2000000)return false;
+        const sum=new Uint8Array(await crypto.subtle.digest("SHA-256",data));
+        return path.endsWith([...sum.slice(0,8)].map(b=>b.toString(16).padStart(2,"0")).join("")+".json");
+      }
+      if(hit&&await matches(hit))return hit;
+      if(hit)await cache.delete(key);
+      const r=await fetch(request);
+      if(await matches(r))try{await cache.put(key,r.clone())}catch{}
+      return r;
     })());
   } else if (/^satellite-labels\/frontiers\/\d+-\d+-[a-f0-9]{16}\.json$/.test(path)) {
     event.respondWith((async()=>{

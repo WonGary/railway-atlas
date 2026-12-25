@@ -49,6 +49,7 @@ struct DiscoveryView: View {
                 .atlasPanelDecoration(Color.railwayAccent.opacity(0.08), in: RoundedRectangle(cornerRadius: 12 * uiScale))
             }.buttonStyle(.plain).foregroundStyle(Color.railwayAccent)
                 .accessibilityIdentifier("open-railway-experiences")
+            CorridorPicker()
             favoriteSection
             citySection
             stationSection

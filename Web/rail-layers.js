@@ -688,13 +688,14 @@ const RailMapLayers = (() => {
   }
   function toggle(redraw=false) {
     StationMapBoard.refresh();
+    CorridorBoard.refreshPins();
     if (!map) return;
     const rail = $("showRail").checked;
     const mode=AtlasPrefs.value.mode;
     setLayerVisible(world,WorldRail.enabled(map.getZoom()) && mode!=="offline");
     setLayerVisible(overview,mode!=="offline" && (rail || state.showMetro));
     setLayerVisible(live,mode!=="offline" && (rail || state.showMetro));
-    if (mode!=="online") {StationOperations.cancel();discovery?.abort();speedWork?.abort();speedGroup?.clearLayers();}
+    if (mode!=="online") {StationOperations.stopOnline();discovery?.abort();speedWork?.abort();speedGroup?.clearLayers();}
     if (redraw) { scheduleSpeeds();world.repaint(); overview.redraw(); live.redraw(); renderRegion(); }
   }
   let speedGroup,speedWork,speedTimer,speedBox,speedRows=[];

@@ -178,6 +178,7 @@ final class RailMapPlayback: ObservableObject {
         details.append("模拟 \(Int(speed.rounded())) km/h")
         details.append("已用 \(max(0, Int(seconds / 60) - timetable.start)) 分")
         details.append("终到 \(RailTimetable.clock(Double(timetable.end * 60), includeSeconds: false))")
+        if timetable.id.hasPrefix("sample:") { details.append("参考模拟 · "+timetable.timeZone) }
         if timetable.id.hasPrefix("gtfs:") { details.append("GTFS "+timetable.timeZone) }
         return details.filter { !$0.isEmpty }.joined(separator: " · ")
     }
@@ -189,7 +190,7 @@ final class RailMapPlayback: ObservableObject {
         pause()
         rememberCamera()
         var playback = timetable
-        let library = map?.journeyWorkspace.library.lulu
+        let library = timetable.id.hasPrefix("sample:") ? nil : map?.journeyWorkspace.library.lulu
         if playback.routing == nil, playback.routingIssue == nil, !playback.id.hasPrefix("national:") {
             playback.routing = library?.playbackPlan(for: playback)
         }

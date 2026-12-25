@@ -120,6 +120,13 @@ def render():
 <p>卫星陆界 · 天地图 / <a href="https://dcxjegi.cn/portal/metadata/899cdd10-14f1-4cfa-8a97-c652f59e7b4e">干旱区生态与资源科学数据中心</a>（CC BY 4.0）。其他陆界参考 <a href="https://www.arcgis.com/home/item.html?id=ad0c649755114b3cb3be0091696129df">UN Map</a>，国名参考 <a href="https://unstats.un.org/unsd/methodology/m49/overview/?lang=zh">联合国 M49</a>。境外沿界行政区名参考 <a href="https://www.naturalearthdata.com/">Natural Earth</a>。藏南地名取自民政部六批公告。完整链接见来源说明。</p>
 <p>底图与地名 · <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://versatiles.org/">VersaTiles</a></p>
 <p><a href="https://www.openrailwaymap.org/">OpenRailwayMap</a> · <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a> · <a href="../licenses/NOTICE.txt">完整来源说明</a></p></section>'''
+    if candidate["version"]=="1.1.4" and candidate["build"]=="2":
+        release=release.replace('<section id="versions">',f"""<section id="changes"><h2>1.1.4（2）更新内容</h2>
+<ul><li>在车站页选「国际列车 · 选线旅行」。新增阿拉木图至塔什干等 10 条线路，覆盖六国 107 个车站。</li>
+<li>按上车站、日期和下车站选择区间。只读取所选线路，网页还可提前离线保存。</li>
+<li>支持查其他日期的计划，分别核对跨日和换钟。模拟位置不代表实际列车位置。</li></ul>
+<p>{link("../guide/index.html#international","查看上车步骤和日期范围")} · {link(repo+"/blob/main/Web/station-directory/major/NOTICE.md","运营资料来源")}</p></section>
+<section id="versions">""")
     if candidate["version"]=="1.1.4" and candidate["build"]=="1":
         release=release.replace('<section id="versions">',f"""<section id="changes"><h2>1.1.4（1）更新内容</h2>
 <ul><li>从车站发车卡开始沿线旅行。法国、荷兰和本机导入的 Amtrak 班次可按运营日和停站顺序匹配轨迹。</li>

@@ -1,4 +1,4 @@
-// Desktop distribution of the web app. Two fixed public sources supply
+// Desktop distribution of the web app. Fixed public sources supply
 // station reports and timetable resources on request.
 package main
 
@@ -25,7 +25,7 @@ import (
 	"unicode/utf8"
 )
 
-var bundledVersion = "1.1.4-1"
+var bundledVersion = "1.1.4-2"
 
 const feedHost = "cnrail.geogv.org"
 
@@ -166,6 +166,91 @@ func stationFeed(w http.ResponseWriter, r *http.Request) {
 	w.Write(data)
 }
 
+// Only the two read-only KTZ timetable operations are available. The
+// caller supplies public schedule fields, never an upstream URL or headers.
+var corridorHTTP = &http.Client{
+	Timeout:       13 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+var corridorStation = regexp.MustCompile("^[0-9]{7}$")
+var corridorTrain = regexp.MustCompile("^[0-9]{3,4}[А-ЯЁ]$")
+var corridorClock = regexp.MustCompile("^([01][0-9]|2[0-3]):[0-5][0-9]:00$")
+
+func corridorRequest(ctx context.Context, values url.Values) (*http.Request, error) {
+	const origin = "https://bilet.railways.kz"
+	bad := errors.New("invalid timetable fields")
+	for _, fields := range values {
+		if len(fields) != 1 {
+			return nil, bad
+		}
+	}
+	station := values.Get("station")
+	day, err := time.Parse("2006-01-02", values.Get("day"))
+	if err != nil || day.Year() < 2000 || day.Year() > 2099 || !corridorStation.MatchString(station) {
+		return nil, bad
+	}
+	var req *http.Request
+	if len(values) == 2 {
+		query := url.Values{"station_schedule_form[station]": {station}, "station_schedule_form[date]": {day.Format("02-01-2006")}}
+		req, err = http.NewRequestWithContext(ctx, "GET", origin+"/sale/default/station/schedule?"+query.Encode(), nil)
+	} else {
+		train, clock := values.Get("train"), values.Get("time")
+		if len(values) != 4 || !corridorTrain.MatchString(train) || !corridorClock.MatchString(clock) {
+			return nil, bad
+		}
+		body := url.Values{"station": {station}, "trainNumber": {train}, "date": {values.Get("day") + " " + clock}}
+		req, err = http.NewRequestWithContext(ctx, "POST", origin+"/api/v1/ktj/train/route/html", strings.NewReader(body.Encode()))
+		if err == nil {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "RailwayAtlas/1.1.4 (https://github.com/WonGary/railway-atlas)")
+	return req, nil
+}
+
+func corridorQuery(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.Method != "GET" || r.Header.Get("X-Atlas-Board") != "1" || len(r.URL.RawQuery) > 220 {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	values, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	req, err := corridorRequest(r.Context(), values)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	res, err := corridorHTTP.Do(req)
+	if err != nil {
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	defer res.Body.Close()
+	if res.StatusCode == 403 || res.StatusCode == 429 {
+		w.WriteHeader(res.StatusCode)
+		return
+	}
+	if res.StatusCode != 200 || res.ContentLength > 1500000 {
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, 1500001))
+	if err != nil || len(data) > 1500000 || !utf8.Valid(data) {
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	w.Write(data)
+}
+
 func main() {
 	quiet := flag.Bool("no-open", false, "print the address without opening a browser")
 	flag.Parse()
@@ -195,12 +280,14 @@ func main() {
 			http.Error(w, "invalid request", http.StatusForbidden)
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, "/station-feed/") || r.URL.Path == "/timetable-package" {
+		if strings.HasPrefix(r.URL.Path, "/station-feed/") || r.URL.Path == "/timetable-package" || r.URL.Path == "/corridor-query" {
 			if r.Header.Get("Sec-Fetch-Site") == "cross-site" || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "http://"+address) {
 				http.Error(w, "local app only", 403)
 				return
 			}
-			if r.URL.Path == "/timetable-package" {
+			if r.URL.Path == "/corridor-query" {
+				corridorQuery(w, r)
+			} else if r.URL.Path == "/timetable-package" {
 				timetablePackage(w, r)
 			} else {
 				stationFeed(w, r)

@@ -1364,3 +1364,39 @@ input, select, textarea { font-size:var(--fs-input); padding:7px 9px; }
 body:has(#playbackBar:not([hidden],[data-ui-folded])) .app-toast:not([data-ui-folded]) {
   bottom: max(calc(22px + var(--ui-shelf-height,0px)),var(--playback-toast-clearance,170px));
 }
+
+/* International timetable examples share the map's station sheet. */
+#intlRoutes > summary {font-weight:650;color:var(--accent);cursor:pointer}
+#intlChoices {min-width:0;display:grid;gap:.5em}
+#intlChoices > small {color:var(--muted);line-height:1.45}
+.intl-filter {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:6px}
+.intl-filter > :is(input,select),.intl-destination {min-width:0;width:100%;font-size:.92em}
+.intl-list {display:grid;gap:6px;max-height:min(43vh,390px);overflow:auto;overscroll-behavior:contain}
+.intl-list .intl-choice {display:grid;grid-template-columns:4.1em minmax(0,1fr);align-items:baseline;gap:3px;
+  padding:.65em .7em;background:var(--ui-hover);border:1px solid var(--line);border-radius:10px;
+  cursor:pointer;text-align:left;font:inherit;line-height:1.35;min-width:0;overflow-wrap:anywhere;color:var(--ink)}
+.intl-choice strong {color:var(--accent);font-variant-numeric:tabular-nums}
+.intl-choice small {grid-column:2;color:var(--muted);font-size:.84em}
+.intl-list .intl-choice:hover {background:var(--ui-hover-strong);border-color:var(--accent)}
+.operations-body .intl-board .intl-tools select:first-child {flex:1 1 8.7em}
+.operations-body .intl-board .intl-tools input[type=search] {flex:1 1 7em}
+.operations-body .intl-board .departure-card {content-visibility:visible;contain-intrinsic-size:auto}
+.operations-body .intl-board .departure-card :is(.intl-destination,.intl-play,.intl-warning) {grid-column:1/-1;min-width:0}
+.operations-body .intl-board .departure-card .intl-play {background:var(--accent);border:0;color:var(--panel-deep);font-weight:650;min-height:39px}
+.operations-body .intl-board .departure-card .intl-play:hover {background:var(--accent-strong)}
+.intl-destination {min-height:36px;border:1px solid var(--line);border-radius:8px;background:var(--ui-raise);color:var(--ink);padding:.4em .6em}
+.operations-body .intl-board .departure-card > details.intl-calls {grid-column:1/-1;width:100%;padding:.15em 0}
+.operations-body .intl-board .intl-call {display:flex;align-items:baseline;flex-wrap:wrap;text-align:left;gap:2px 10px;justify-content:space-between;
+  font:inherit;padding:.42em .55em;margin:.17em 0;width:100%;overflow-wrap:anywhere}
+.intl-board .intl-call[aria-current] {border-color:var(--accent);color:var(--accent)}
+.intl-board .intl-call small {font-variant-numeric:tabular-nums}
+.intl-board .intl-note,.intl-board .intl-warning {line-height:1.5;color:var(--muted)}
+
+.intl-board .intl-lookup {margin:.35rem 0;min-width:0;line-height:1.45}
+.intl-board .intl-lookup summary {cursor:pointer;font-weight:600;color:var(--accent);padding:.45em 0}
+.intl-board .intl-lookup :is(small,a),.intl-board .intl-result:not(:empty) {display:block;overflow-wrap:anywhere;line-height:1.5;margin:.35em 0}
+.intl-board .intl-query {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.4rem}
+.intl-board .intl-query :is(select,input,button) {font:inherit;font-size:.92em;min-width:0;max-width:100%;min-height:38px;width:100%;box-sizing:border-box}
+.intl-board .intl-query select {grid-column:1/-1}
+.intl-board .intl-query .intl-check,.intl-save {padding:.45em .65em;touch-action:manipulation}
+#intlChoices .intl-save {margin-top:.5em;font-size:.87em;width:100%;white-space:normal}

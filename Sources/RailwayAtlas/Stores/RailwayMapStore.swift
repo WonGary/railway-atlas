@@ -1541,7 +1541,7 @@ final class RailwayMapStore: ObservableObject {
     }
 
     func station(withID id: String) -> RailStation? {
-        if id.hasPrefix("rapid/node/") {
+        if id.hasPrefix("rapid/node/") || id.hasPrefix("service/sample:") {
             if let current=visibleStations.first(where:{$0.id==id}){return current}
             if let hit=selection,hit.id==id {return RailStation(id:id,name:hit.name,coordinate:hit.coordinate,tags:hit.tags)}
             return nil
@@ -1716,6 +1716,17 @@ final class RailwayMapStore: ObservableObject {
             }
         }
         let stationCount=addStationSnapshot(to:&displayedStations,policy:policy)
+        if mapMode != .offline, showsStations, networks.contains(.railway), displayZoom >= 8,
+           let bounds=renderBounds, bounds.south<=61, bounds.north>=36, bounds.west<=79, bounds.east>=26 {
+            let present=Set(displayedStations.map { $0.tags["atlas:osm"] ?? $0.id })
+            for pin in CorridorIndex.pins where !present.contains(pin.osm) {
+                let item=pin.selection()
+                guard bounds.contains(item.coordinate) else { continue }
+                if let shown=policy.visible(RailStation(id:item.id,name:item.name,coordinate:item.coordinate,tags:item.tags)){
+                    displayedStations.append(shown)
+                }
+            }
+        }
         if stationCount != stationSnapshotCount {stationSnapshotCount=stationCount}
         visibleStations = displayedStations
         renderGroups = grouped.map { style, lines in
@@ -1839,6 +1850,10 @@ final class RailwayMapStore: ObservableObject {
             }
         }
         let input=searchText.trimmingCharacters(in:.whitespacesAndNewlines)
+        for pin in CorridorIndex.find(input).prefix(12).reversed() {
+            hits.removeAll { $0.id == pin.id || ($0.osmReference != nil && $0.osmReference == pin.osmReference) }
+            hits.insert(pin, at: 0)
+        }
         let global=worldStations(matching:input).filter { row in
             !hits.contains(where:{$0.id==row.id || (row.osmReference != nil && $0.osmReference==row.osmReference) ||
                 (row.tags["atlas:providerID"]==nil && $0.name==row.name && RailTrackJourney.metres($0.coordinate,row.coordinate)<80)})

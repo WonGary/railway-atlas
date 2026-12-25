@@ -51,6 +51,7 @@ struct FeatureInspectorContent: View {
         VStack(alignment: .leading, spacing: 12 * uiScale) {
             heading(model)
             if model.isStation {
+                CorridorStationView(item:item).id(item.id)
                 StationOperationsPanel(item:item).id(item.id)
                 StationActionLayout(spacing: 6 * uiScale) { stationActions }
                     .buttonStyle(.bordered)

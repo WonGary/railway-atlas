@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>跨国列车旅行 · 铁道漫游 1.1.4（2）</title>
+<style>@@APP_CSS@@</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <symbol id="rail" viewBox="0 0 28 28"><path d="M7 20l-3 5m17-5 3 5M6 23h16M5 17V8Q5 3 14 3t9 5v9q0 3-3 3H8q-3 0-3-3zM5 13h18M5 7h18M14 7v6"/><path d="M9 16.5h.6m8.8 0h.6" stroke-width="2.7"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8Z" fill="currentColor"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
+    <symbol id="locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+    <symbol id="left" viewBox="0 0 24 24"><path d="M6 6v12m12-12-9 6 9 6z"/></symbol>
+    <symbol id="right" viewBox="0 0 24 24"><path d="M18 6v12M6 6l9 6-9 6z"/></symbol>
+    <symbol id="swap" viewBox="0 0 24 24"><path d="M4 7h16l-4-4m4 14H4l4 4"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></symbol>
+  </defs>
+</svg>
+<header>
+  <div class="brand"><span class="mark"><svg><use href="#rail"/></svg></span>铁道漫游</div>
+  <span class="divider"></span><h1>跨国列车旅行</h1>
+  <span class="local">离线试用</span>
+  <button id="guide">资料与说明</button>
+</header>
+<main>
+  <aside>
+    <div class="trip">
+      <div class="top"><span id="number"></span><span id="scope"></span><button id="choose"><svg><use href="#search"/></svg>换车次</button></div>
+      <div class="heading"><h2 id="endpoint"></h2><button id="reverse" class="tool" title="找返程列车" aria-label="找返程列车"><svg><use href="#swap"/></svg></button></div>
+      <p id="area"></p>
+      <div class="two"><label>上车站<select id="origin"></select></label><label>下车站<select id="destination"></select></label></div>
+      <div class="when"><label>上车日期<select id="date" aria-label="上车日期"></select></label><span id="duration"></span></div>
+      <p id="caution"></p>
+    </div>
+    <div class="listhead"><strong>经停时刻</strong><span id="count"></span><span>各站铁路时间</span></div>
+    <div id="stops" aria-label="逐站时刻"></div>
+    <div id="credits">点地图车站查车次 · OSM 参考走向</div>
+  </aside>
+  <section id="stage" aria-label="地图和列车播放">
+    <div id="viewport">
+      <canvas id="map" aria-label="列车参考线路图，可拖动或缩放"></canvas>
+      <div id="floatTitle"><strong id="mapTitle"></strong><span>计划模拟</span></div>
+      <div class="maptools">
+        <button id="zoomIn" aria-label="放大" title="放大">+</button>
+        <button id="zoomOut" aria-label="缩小" title="缩小">−</button>
+        <button id="fit" aria-label="查看全程" title="查看全程"><svg><use href="#expand"/></svg></button>
+        <button id="follow" aria-pressed="false" aria-label="跟随列车" title="跟随列车"><svg><use href="#locate"/></svg></button>
+      </div>
+      <div id="mapNote">© OpenStreetMap 贡献者 · Natural Earth</div>
+    </div>
+    <div class="deck">
+      <div class="status">
+        <div class="time"><strong id="clock"></strong><small id="zone"></small></div>
+        <div class="phase"><strong id="movement"></strong><small id="phase"></small></div>
+        <div id="distance"></div>
+      </div>
+      <input type="range" id="seek" min="0" max="65580" value="0" step="1" aria-label="旅行进度">
+      <div class="range"><span id="dep"></span><span id="arr"></span></div>
+      <div class="transport">
+        <button id="back" class="tool" title="上一站" aria-label="上一站"><svg><use href="#left"/></svg></button>
+        <button id="start"><svg><use href="#play"/></svg><span>开始旅行</span></button>
+        <button id="next" class="tool" title="下一站" aria-label="下一站"><svg><use href="#right"/></svg></button>
+        <select id="speed" aria-label="播放倍速"><option value="1">1×</option><option value="60">60×</option><option value="300">300×</option><option value="1200" selected>1,200×</option><option value="3600">3,600×</option><option value="7200">7,200×</option></select>
+        <button id="chase" aria-pressed="false"><svg><use href="#locate"/></svg><span>跟车</span></button>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="notice" role="status" hidden></div>
+<dialog id="finder">
+  <div class="bar"><div class="modes" role="group" aria-label="按车次或车站选取"><button id="numberMode" aria-pressed="true">选车次</button><button id="stationMode" aria-pressed="false">查车站</button></div><button class="tool dismiss" aria-label="关闭"><svg><use href="#close"/></svg></button></div>
+  <div class="finderTools"><select id="country" aria-label="途经国家"><option value="">全部国家</option></select><input type="search" id="filter" placeholder="车次、车站或城市" aria-label="查询车次或车站"></div>
+  <div id="hints"></div><div id="results"></div>
+</dialog>
+<dialog id="station">
+  <div class="bar"><h2 id="boardName">车站</h2><button class="tool dismiss" aria-label="关闭"><svg><use href="#close"/></svg></button></div>
+  <p id="boardCaption"></p>
+  <label class="station-bar">站牌日期<select id="boardDate"></select></label>
+  <div id="boardRows"></div>
+</dialog>
+<dialog id="manual">
+  <div class="bar"><h2>这趟车的数据</h2><button class="tool dismiss" aria-label="关闭"><svg><use href="#close"/></svg></button></div>
+  <div class="copy">
+    <strong id="infoId"></strong>
+    <p id="infoSource"></p>
+    <p><a id="originLink" target="_blank" rel="noreferrer">查阅哈铁始发日站牌 ↗</a></p>
+    <h3>怎么用</h3>
+    <p>点「换车次」可按车次或车站查找。支持中文、拉丁字母和站牌原名。选择上车站后，日期会按该站发车日切换。点地图站点可查本站列车，也能换车。点经停列表可跳到对应时刻。拖动地图可查看周边，双击放大。返程按钮只列抵达后才从该站开出的反向示例，不保证可换乘或有票。跟车时，镜头随列车移动。空格键播放或暂停，左右方向键切换车站。</p>
+    <h3>1.1.4（2） · 时间和距离</h3>
+    <p>2026 年 12 月 26 日采集的时刻表快照，收录 6 国、31 个车次号、97 个始发日期与车次组合。只显示有来源的运行日。经停表沿用各站的铁路时钟，播放器统一使用所选上车站的时钟。时刻表未注明到发时间的边境点不作为乘车站。317Щ 的铁路时钟在土西铁路站和奥伦堡发生切换，部分站牌与市区民用时间不同。</p>
+    <p>铁路参考走向按停站顺序和地图连通关系选取。站间按计划时长和轨迹长度模拟，公里数只表示这条参考线的长度。没有接入列车定位或临时调度，不能用于购票或确认开行。329Щ 只展示杜尚别至阿特劳一段。</p>
+    <h3>地图与许可</h3>
+    <p>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap 贡献者</a>，轨道取自 HOT / HDX 与 QLever，衍生铁路数据库按 <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer">ODbL 1.0</a> 提供。边界来自铁道漫游已有的天地图与 UN Map 概览，仅供定位。水系及地形阴影来自 <a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">Natural Earth</a>。页面内嵌资料，只有点击外部链接时才需联网。</p>
+  </div>
+</dialog>
+<script id="geo" type="application/json">@@TERRAIN@@</script>
+<script id="data" type="application/json">@@SCHEDULE@@</script>
+<script id="tracks" type="application/json">@@TRACKS@@</script>
+<script>@@ENGINE@@</script>
+<script>@@APP_JS@@</script>
+</body></html>

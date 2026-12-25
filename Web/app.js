@@ -241,6 +241,7 @@ function routeTitle(route) {
 }
 
 function geometryStatus(route) {
+  if (route.referenceSimulation) return "参考模拟 · "+route.clockLabel;
   if (route.geometryAvailable) return "有路线几何";
   const total = route.stops.length - 1;
   const covered = route.legs.filter(leg => leg?.length >= 2).length;
@@ -432,12 +433,13 @@ function closeJourney() {
 }
 
 function leaveJourney() {
-  ++journeyRequest;
+  ++journeyRequest;CorridorBoard.cancel();
   setPlaybackVisible(false);
   setLayerVisible(state.routeLayer,false);
   if (state.journeyCamera && state.map) state.map.setView(state.journeyCamera.center,state.journeyCamera.zoom,{animate:false});
   state.journeyCamera=null;
   state.route=null;
+  CorridorBoard.refreshPins();
   if (!state.selectedMetroRoute && !state.selectedMetroStation && !state.selectedMapFeature) {
     state.selectedStation="";renderInfo("");
   }
@@ -540,6 +542,7 @@ function drawSelectedRoute() {
     }
   }
   setLayerVisible(state.routeLayer,state.playbackVisible);
+  CorridorBoard.refreshPins();
   updatePlaybackBounds();
   updateZoom();
 }
@@ -565,13 +568,13 @@ function updatePlaybackBounds() {
   $("followJourney").disabled = input.disabled;
   input.setAttribute("aria-label", `${route?.train || "列车"} 沿线旅行进度`);
   $("playbackTrain").textContent = route?.train || "沿线旅行";
-  $("playbackTrain").title = route ? routeTitle(route) : "";
+  $("playbackTrain").title = route ? routeTitle(route)+(route.referenceSimulation?" · 参考模拟 · "+route.clockLabel:"") : "";
   state.playbackSeconds = start * 60;
   updatePlayback();
 }
 
 function selectRoute(id, { fit = true, from = 0, to } = {}) {
-  ++journeyRequest;
+  ++journeyRequest;CorridorBoard.cancel();
   const full = state.routes.find(item => item.id === id);
   if (!full) return;
   LineFocus.clear();
@@ -600,6 +603,7 @@ function selectRoute(id, { fit = true, from = 0, to } = {}) {
         edges:plan.edges.slice(first,last),stopIndices:plan.stopIndices.slice(from,to+1).map(index=>index-first)
       }:null};
   }
+  if(partial && full.referenceSimulation)Object.assign(route,RailCorridors.sectionClock(full,from,to));
   function fillOptions(select, start, end, value) {
     select.replaceChildren(...full.stops.slice(start,end).map((stop,i)=>new Option(stop.name,String(start+i))));
     select.value=String(value);
@@ -607,7 +611,7 @@ function selectRoute(id, { fit = true, from = 0, to } = {}) {
   fillOptions($("routeFrom"),0,full.stops.length-1,from);
   fillOptions($("routeTo"),from+1,full.stops.length,to);
   $("fullJourney").hidden=!partial;
-  route.nightRides=RailLibrary.nightRides(route);
+  route.nightRides=route.referenceSimulation?{}:RailLibrary.nightRides(route);
   route.simulateNightWait=$("nightRide").checked;
   const estimates=Object.values(route.nightRides);
   $("nightRideSettings").hidden=!estimates.length;
@@ -1083,7 +1087,8 @@ function updatePlayback(value = Number($("journeyProgress").value), camera = "pr
     state.lastPlaybackText = now;
     $("journeyProgress").value = String(seconds);
     const clock = formatClock(seconds / 60);
-    if ($("playbackClock").textContent !== clock) $("playbackClock").textContent = clock;
+    const shown = state.route?.referenceSimulation ? clock+" "+state.route.clockLabel : clock;
+    if ($("playbackClock").textContent !== shown) $("playbackClock").textContent = shown;
     const info = RailRunInfo.describe(state.route, seconds);
     if ($("playbackPhase").textContent !== info.phase) $("playbackPhase").textContent = info.phase;
     if ($("runInfo").textContent !== info.detail) $("runInfo").textContent = info.detail;
@@ -1408,6 +1413,7 @@ function worldStationMatches(query){
   }
   return ordered;
 }
+CorridorBoard.setup();
 function renderDirectory() {
   if (!$("directoryList")) return;
   const query = $("stationSearch").value.trim().toLocaleLowerCase();
@@ -1423,7 +1429,8 @@ function renderDirectory() {
   const metroStations = metroDetails.flatMap(detail =>
     (detail.stations || []).filter(station => !query || station.name.toLocaleLowerCase().includes(query))
       .map(station => ({ name: station.name, city: detail, station, metroCount: station.routes?.length || 0 })));
-  const globalStations=selectedCityID?[]:worldStationMatches(query);
+  const samples=selectedCityID?[]:CorridorBoard.search(query);
+  const globalStations=selectedCityID?[]:[...samples,...worldStationMatches(query)];
   const items=[...railwayStations,...metroStations,...globalStations];
   if(globalStations.length)items.sort((a,b)=>Number(b.name.toLowerCase()===query)-Number(a.name.toLowerCase()===query));
   const visibleResults = items.slice(0, state.directoryLimit).map(item => item.world ? `
@@ -1469,6 +1476,7 @@ function renderDirectory() {
   }
   $("directoryList").querySelectorAll("[data-world-node]").forEach(b=>b.onclick=()=>{
     const r=globalStations.find(row=>String(row.id)===b.dataset.worldNode);if(!r)return;
+    if(r.id?.startsWith?.("sample:")){CorridorBoard.open(r.code);return}
     const ll=L.latLng(r.lat,r.lon);
     state.map.setView(ll,15,{animate:false});
     RailMapLayers.inspect(r.name,r.provider?{railway:"station","atlas:providerID":r.id,"atlas:source":r.provider}:{railway:"station","atlas:osm":"node/"+r.id,"atlas:source":"OSM · 车站快照"},true,ll);
@@ -3918,6 +3926,7 @@ function initializeMap() {
   state.map.on("zoomend", () => { state.mapZooming = false; });
   state.map.on("zoomend", updateZoom);
   state.map.on("moveend", refreshMetroDetailVisibility);
+  state.map.on("moveend", CorridorBoard.refreshPins);
   state.map.on("moveend",()=>{if(!state.playbackVisible){const c=state.map.getCenter();writeStored("railway-atlas-map-camera",{lat:c.lat,lng:c.lng,z:state.map.getZoom()});}});
   MapHit.setup(state.map);
   StationLabels.setup(state.map, RailMapLayers.eachVisibleStation);

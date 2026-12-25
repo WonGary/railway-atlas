@@ -12,6 +12,14 @@
 - 联网展开站点可能将公开站点标识或地理查询范围发送给相应服务。离线模式读取已保存的计划及索引。时间表覆盖范围以每个文件 valid 为准。站牌状态为查询快照，换站或刷新时重新核对。
 - 法国、荷兰和 Amtrak 的派生 `runs` 现在保留每个停站的到达秒数与运营方 IANA 时区，供统一的「从本站开始沿线旅行」入口还原跨午夜停站。旧版已导入的 Amtrak 资料若缺少到达时刻，需在本机重新获取。只有所选停站与连续轨迹匹配后才允许播放，不能据此推定当日实际运行路线。
 
+## 国际列车沿线旅行
+
+本版核对了 6 个国家、10 条参考轨道、107 个车站、31 个车次，共 97 组始发日期和车次。所列始发日在 2026 年 12 月 26 日至 2027 年 1 月 4 日之间，各车次覆盖不同。按日期补查时，应用仅提交公开的站码、运行日、车号和时刻，不向站牌发送护照、定位或个人信息。普通网页使用同站核对过的日期包。资料不足时保留原选择，不把未收录判作停运。
+
+[哈铁客运站牌](https://bilet.railways.kz/sale/default/station/schedule)和对应的逐站详情提供车次、到发时间及部分承运信息。2026 年 12 月 26 日读取的计划样例只适用列出的运行日，未接入实时定位。阿拉木图与塔什干两个方向独立核对。317Щ 在土西铁路站和奥伦堡切换铁路时钟。329Щ 只展示杜尚别到阿特劳区间。
+
+参考轨迹来自 © [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)，经 HOT / HDX 和 QLever 获取。覆盖 [哈萨克斯坦](https://data.humdata.org/dataset/hotosm_kaz_railways)、[乌兹别克斯坦](https://data.humdata.org/dataset/hotosm_uzb_railways)、[吉尔吉斯斯坦](https://data.humdata.org/dataset/hotosm_kgz_railways)、[塔吉克斯坦](https://data.humdata.org/dataset/hotosm_tjk_railways)、[白俄罗斯](https://data.humdata.org/dataset/hotosm_blr_railways)和[俄罗斯](https://data.humdata.org/dataset/hotosm_rus_railways)。OSM 衍生地理数据库按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。地图按停站顺序选取连通的参考走向，实际开行和径路以运营方为准。
+
 ## 本地补充新一版计划表
 
 从上述发布方获取新的源包，以项目根为当前目录运行下列命令。可以只提供其中一个系统，其余保留已有资料。Amtrak 源包和离线转换结果仅供个人在发布目录外使用，不加入公开版本。脚本只生成独立候选目录，加载在用版本前须核对区域、日期、来源许可与同版测试。

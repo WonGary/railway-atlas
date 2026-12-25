@@ -1,0 +1,144 @@
+{
+  "kz.zip": {
+    "dataset": "https://data.humdata.org/dataset/hotosm_kaz_railways",
+    "license": "Open Database License (ODC-ODbL)",
+    "modified": "2026-10-12T18:25:09.488476",
+    "url": "https://production-raw-data-api.s3.amazonaws.com/ISO3/KAZ/railways/hotosm_kaz_railways_osm_geojson.zip",
+    "bytes": 2831494,
+    "sha256": "e8613b8d3e01324ca918e6c3f9f2024f4d023a33211cfe936e048b76d975eaf9",
+    "retrieved": "2026-12-26T03:53:53+0800"
+  },
+  "uz.zip": {
+    "dataset": "https://data.humdata.org/dataset/hotosm_uzb_railways",
+    "license": "Open Database License (ODC-ODbL)",
+    "modified": "2026-12-03T09:42:31.441066",
+    "url": "https://production-raw-data-api.s3.amazonaws.com/ISO3/UZB/railways/hotosm_uzb_railways_osm_geojson.zip",
+    "bytes": 1220163,
+    "sha256": "30a342cd411c8b56fcf98443374d735472ae0ebd88b8f2bc1811bf89aec203bd",
+    "retrieved": "2026-12-26T03:53:56+0800"
+  },
+  "by.zip": {
+    "dataset": "https://data.humdata.org/dataset/hotosm_blr_railways",
+    "license": "Open Database License (ODC-ODbL)",
+    "modified": "2026-12-02T20:38:26.085676",
+    "url": "https://production-raw-data-api.s3.amazonaws.com/ISO3/BLR/railways/hotosm_blr_railways_osm_geojson.zip",
+    "bytes": 1897689,
+    "sha256": "7b76cc66cc3877ce43058f02ba736adf9d0d1ca2c540400bc35e281c88b687ca",
+    "retrieved": "2026-12-26T04:00:38+0800"
+  },
+  "ru.zip": {
+    "dataset": "https://data.humdata.org/dataset/hotosm_rus_railways",
+    "license": "Open Database License (ODC-ODbL)",
+    "modified": "2026-10-18T12:04:13.020377",
+    "url": "https://production-raw-data-api.s3.amazonaws.com/ISO3/RUS/railways/hotosm_rus_railways_osm_geojson.zip",
+    "bytes": 32056641,
+    "sha256": "c71abe370bf7f661f00b9325236ee5e2c93496c9982da4e64d17a4f40c9c88d7",
+    "retrieved": "2026-12-26T04:05:21+0800"
+  },
+  "kg.zip": {
+    "dataset": "https://data.humdata.org/dataset/hotosm_kgz_railways",
+    "license": "Open Database License (ODC-ODbL)",
+    "modified": "2026-12-03T01:44:38.844912",
+    "url": "https://production-raw-data-api.s3.amazonaws.com/ISO3/KGZ/railways/hotosm_kgz_railways_osm_geojson.zip",
+    "bytes": 141752,
+    "sha256": "35b46493b99b4ba83b88b224ea613a8527a1077045439c46a4e8ab8d575a4878",
+    "retrieved": "2026-12-26T03:59:04+0800"
+  },
+  "tj.zip": {
+    "dataset": "https://data.humdata.org/dataset/hotosm_tjk_railways",
+    "license": "Open Database License (ODC-ODbL)",
+    "modified": "2026-12-03T07:15:17.872650",
+    "url": "https://production-raw-data-api.s3.amazonaws.com/ISO3/TJK/railways/hotosm_tjk_railways_osm_geojson.zip",
+    "bytes": 179633,
+    "sha256": "06df1655731af48db7a1b7536403322df6740910719af1c62ebfc31a6f5cf753",
+    "retrieved": "2026-12-26T04:00:40+0800"
+  },
+  "mos-ways.json": {
+    "url": "https://qlever.dev/api/osm-planet",
+    "query": "PREFIX k:<https://www.openstreetmap.org/wiki/Key:> PREFIX geo:<http://www.opengis.net/ont/geosparql#> PREFIX osm:<https://www.openstreetmap.org/> PREFIX geof:<http://www.opengis.net/def/function/geosparql/> SELECT ?way ?kind ?name ?service ?g WHERE { VALUES ?kind {\"rail\"} ?way a osm:way; k:railway ?kind; geo:hasGeometry/geo:asWKT ?g . FILTER geof:sfIntersects(\"POLYGON((37.45 55.7,37.68 55.7,37.68 55.835,37.45 55.835,37.45 55.7))\"^^geo:wktLiteral, ?g) OPTIONAL {?way k:name ?name} OPTIONAL {?way k:service ?service} } LIMIT 4800",
+    "sha256": "995f97ae2b42de81cd93707ae40fd6d7bb7752e61aee6db02cc8391c051fce66",
+    "retrieved": "2026-12-26T04:14:04+0800"
+  },
+  "mos-nodes.json": {
+    "url": "https://qlever.dev/api/osm-planet",
+    "query": "PREFIX k:<https://www.openstreetmap.org/wiki/Key:> PREFIX geo:<http://www.opengis.net/ont/geosparql#> PREFIX osm:<https://www.openstreetmap.org/> PREFIX geof:<http://www.opengis.net/def/function/geosparql/> SELECT ?way ?kind ?name ?g WHERE { VALUES ?kind {\"station\" \"halt\" \"stop\"} ?way a osm:node; k:railway ?kind; geo:hasGeometry/geo:asWKT ?g . FILTER geof:sfIntersects(\"POLYGON((37.49 55.729,37.67 55.729,37.67 55.816,37.49 55.816,37.49 55.729))\"^^geo:wktLiteral, ?g) ?way k:name ?name } LIMIT 500",
+    "sha256": "17b1f9a73970505e5645b3746d30806295ae30e606a266df72d85c1242c3c743",
+    "retrieved": "2026-12-26T04:13:59+0800"
+  },
+  "mos-south.json": {
+    "url": "https://qlever.dev/api/osm-planet",
+    "query": "PREFIX k:<https://www.openstreetmap.org/wiki/Key:> PREFIX geo:<http://www.opengis.net/ont/geosparql#> PREFIX osm:<https://www.openstreetmap.org/> PREFIX geof:<http://www.opengis.net/def/function/geosparql/> SELECT ?way ?kind ?name ?service ?g WHERE { VALUES ?kind {\"rail\"} ?way a osm:way; k:railway ?kind; geo:hasGeometry/geo:asWKT ?g . FILTER geof:sfIntersects(\"POLYGON((37.57 55.65,37.75 55.65,37.75 55.75,37.57 55.75,37.57 55.65))\"^^geo:wktLiteral, ?g) OPTIONAL {?way k:name ?name} OPTIONAL {?way k:service ?service} } LIMIT 4800",
+    "sha256": "f6138bd4f8d2faa8ae7029e351776384b38b10addd2d7c04ab1a37020c0f1c08",
+    "retrieved": "2026-12-26T04:49:50+0800"
+  },
+  "oren.json": {
+    "url": "https://qlever.dev/api/osm-planet",
+    "query": "PREFIX k:<https://www.openstreetmap.org/wiki/Key:> PREFIX geo:<http://www.opengis.net/ont/geosparql#> PREFIX osm:<https://www.openstreetmap.org/> PREFIX geof:<http://www.opengis.net/def/function/geosparql/> SELECT ?way ?kind ?name ?service ?g WHERE { VALUES ?kind {\"rail\"} ?way a osm:way; k:railway ?kind; geo:hasGeometry/geo:asWKT ?g . FILTER geof:sfIntersects(\"POLYGON((54.85 51.05,55.25 51.05,55.25 51.9,54.85 51.9,54.85 51.05))\"^^geo:wktLiteral, ?g) OPTIONAL {?way k:name ?name} OPTIONAL {?way k:service ?service} } LIMIT 4800",
+    "sha256": "f3ed316f471a1fb6e0cde8638534c1e9f81b8d2e3cc5d484125106c2ccdcac41",
+    "retrieved": "2026-12-26T04:53:08+0800"
+  },
+  "oren2.json": {
+    "url": "https://qlever.dev/api/osm-planet",
+    "query": "PREFIX k:<https://www.openstreetmap.org/wiki/Key:> PREFIX geo:<http://www.opengis.net/ont/geosparql#> PREFIX osm:<https://www.openstreetmap.org/> PREFIX geof:<http://www.opengis.net/def/function/geosparql/> SELECT ?way ?kind ?name ?service ?g WHERE { VALUES ?kind {\"rail\"} ?way a osm:way; k:railway ?kind; geo:hasGeometry/geo:asWKT ?g . FILTER geof:sfIntersects(\"POLYGON((53.03 51.62,54.97 51.62,54.97 52.58,53.03 52.58,53.03 51.62))\"^^geo:wktLiteral, ?g) OPTIONAL {?way k:name ?name} OPTIONAL {?way k:service ?service} } LIMIT 4800",
+    "sha256": "0b0918fc5197bb7c9ea1221011c572acd39d0e82ef9ddee7889ce605863d2cb6",
+    "retrieved": "2026-12-26T04:53:12+0800"
+  },
+  "penza.json": {
+    "url": "https://qlever.dev/api/osm-planet",
+    "query": "PREFIX k:<https://www.openstreetmap.org/wiki/Key:> PREFIX geo:<http://www.opengis.net/ont/geosparql#> PREFIX osm:<https://www.openstreetmap.org/> PREFIX geof:<http://www.opengis.net/def/function/geosparql/> SELECT ?way ?kind ?name ?service ?g WHERE { VALUES ?kind {\"rail\"} ?way a osm:way; k:railway ?kind; geo:hasGeometry/geo:asWKT ?g . FILTER geof:sfIntersects(\"POLYGON((41.65 53.08,43.97 53.08,43.97 53.61,41.65 53.61,41.65 53.08))\"^^geo:wktLiteral, ?g) OPTIONAL {?way k:name ?name} OPTIONAL {?way k:service ?service} } LIMIT 4800",
+    "sha256": "82b4b28043fc046c27f893dc45d61cb8adb77d3654c7d09253dfafb1a96258b8",
+    "retrieved": "2026-12-26T04:53:05+0800"
+  },
+  "sor.json": {
+    "url": "https://qlever.dev/api/osm-planet",
+    "query": "PREFIX k:<https://www.openstreetmap.org/wiki/Key:> PREFIX geo:<http://www.opengis.net/ont/geosparql#> PREFIX osm:<https://www.openstreetmap.org/> PREFIX geof:<http://www.opengis.net/def/function/geosparql/> SELECT ?way ?kind ?name ?service ?g WHERE { VALUES ?kind {\"rail\"} ?way a osm:way; k:railway ?kind; geo:hasGeometry/geo:asWKT ?g . FILTER geof:sfIntersects(\"POLYGON((52.07 52.3,53.27 52.3,53.27 52.9,52.07 52.9,52.07 52.3))\"^^geo:wktLiteral, ?g) OPTIONAL {?way k:name ?name} OPTIONAL {?way k:service ?service} } LIMIT 4800",
+    "sha256": "00793cc73fa05d3ec8a4045a43678f3b26bf62a86e453282bef2f4190059ec1a",
+    "retrieved": "2026-12-26T04:53:15+0800"
+  },
+  "pach-nodes.json": {
+    "url": "https://qlever.dev/api/osm-planet",
+    "query": "PREFIX k:<https://www.openstreetmap.org/wiki/Key:> PREFIX geo:<http://www.opengis.net/ont/geosparql#> PREFIX osm:<https://www.openstreetmap.org/> PREFIX geof:<http://www.opengis.net/def/function/geosparql/> SELECT ?way ?kind ?name ?g WHERE { VALUES ?kind {\"station\" \"halt\" \"stop\"} ?way a osm:node; k:railway ?kind; geo:hasGeometry/geo:asWKT ?g . FILTER geof:sfIntersects(\"POLYGON((43.15 53.19,43.48 53.19,43.48 53.4,43.15 53.4,43.15 53.19))\"^^geo:wktLiteral, ?g) ?way k:name ?name } LIMIT 500",
+    "sha256": "ed3fb04ef6e28e0febfc1d5993025e7be4570fd3328a7a68e684005ca9d21cf8",
+    "retrieved": "2026-12-26T04:48:25+0800"
+  },
+  "bash-nodes2.json": {
+    "url": "https://qlever.dev/api/osm-planet",
+    "query": "PREFIX k:<https://www.openstreetmap.org/wiki/Key:> PREFIX geo:<http://www.opengis.net/ont/geosparql#> PREFIX osm:<https://www.openstreetmap.org/> PREFIX geof:<http://www.opengis.net/def/function/geosparql/> SELECT ?way ?kind ?name ?g WHERE { VALUES ?kind {\"station\" \"halt\" \"stop\"} ?way a osm:node; k:railway ?kind; geo:hasGeometry/geo:asWKT ?g . FILTER geof:sfIntersects(\"POLYGON((42.78 53.15,43.16 53.15,43.16 53.39,42.78 53.39,42.78 53.15))\"^^geo:wktLiteral, ?g) ?way k:name ?name } LIMIT 500",
+    "sha256": "6c34f07e3ed5c86764ff6938b9b3bc8a417ea2b79f853f241bdd117342496a18",
+    "retrieved": "2026-12-26T04:49:49+0800"
+  },
+  "sor1": {
+    "url": "https://api.openstreetmap.org/api/0.6/way/970172160.json",
+    "id": 970172160,
+    "version": 3,
+    "type": "way",
+    "nodes": [
+      8977977552,
+      14516268030,
+      8977977553,
+      8977977544,
+      8977977554
+    ],
+    "timestamp": "2026-12-23T20:10:57Z"
+  },
+  "sor2": {
+    "url": "https://api.openstreetmap.org/api/0.6/way/970172163.json",
+    "id": 970172163,
+    "version": 2,
+    "type": "way",
+    "nodes": [
+      8977977554,
+      8977977546
+    ],
+    "timestamp": "2025-12-08T09:39:57Z"
+  },
+  "sor-node": {
+    "url": "https://api.openstreetmap.org/api/0.6/node/8977977554.json",
+    "id": 8977977554,
+    "version": 1,
+    "type": "node",
+    "lat": 52.6349789,
+    "lon": 52.445557,
+    "timestamp": "2021-08-03T18:54:39Z"
+  }
+}

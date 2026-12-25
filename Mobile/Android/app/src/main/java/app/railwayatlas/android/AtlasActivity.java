@@ -103,6 +103,25 @@ public final class AtlasActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
                 Uri uri = req.getUrl();
                 if (!WebViewAssetLoader.DEFAULT_DOMAIN.equals(uri.getHost())) return null;
+                if ("/atlas/corridor-query".equals(uri.getPath())) {
+                    boolean valid = "GET".equals(req.getMethod()) && !req.isForMainFrame() &&
+                            "https".equals(uri.getScheme()) && uri.getPort()==-1 &&
+                            uri.toString().length() <= 300 && v==main;
+                    boolean requested=false;
+                    for (java.util.Map.Entry<String,String> h : req.getRequestHeaders().entrySet()) {
+                        if ("X-Atlas-Board".equalsIgnoreCase(h.getKey()) && "1".equals(h.getValue())) requested=true;
+                        if ("Origin".equalsIgnoreCase(h.getKey()) && !ORIGIN.equals(h.getValue())) valid=false;
+                    }
+                    java.util.Map<String,String> fields=new java.util.HashMap<>();
+                    if (valid && requested) for (String name : uri.getQueryParameterNames()) {
+                        if (uri.getQueryParameters(name).size()!=1) {valid=false;break;}
+                        fields.put(name,uri.getQueryParameter(name));
+                    }
+                    CorridorQuery.Reply reply=valid && requested ? CorridorQuery.fetch(fields) : new CorridorQuery.Reply(400);
+                    return new WebResourceResponse("text/plain","utf-8",reply.status,
+                            reply.status==200 ? "OK" : "Unavailable", Collections.singletonMap("Cache-Control","no-store"),
+                            new ByteArrayInputStream(reply.body));
+                }
                 WebResourceResponse resource = assets.shouldInterceptRequest(uri);
                 if (resource == null || resource.getData() == null)
                     return new WebResourceResponse("text/plain","utf-8",404,"Not Found",

@@ -22,6 +22,10 @@ enum OnlineUIValidation {
         var observations: [String] = []
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if arguments.contains("--corridor-check") {
+                try await checkCorridors(store, directory: directory)
+                NSApp.terminate(nil);return
+            }
             if arguments.contains("--international-journey-check") {
                 try await checkInternational(store,directory:directory)
                 NSApp.terminate(nil);return
@@ -651,6 +655,132 @@ enum OnlineUIValidation {
             print(report)
             exit(1)
         }
+    }
+
+    private static func checkCorridors(_ store: RailwayMapStore, directory: URL) async throws {
+        var lines = [String]()
+        let samples: [(String,String,String,String,Int,Int,Int)] = [
+            ("阿拉木图","ALM","001Х","2026-12-26",9,1125,2218),
+            ("阿拉木图","ALM","001Х","2026-12-31",9,1125,2218),
+            ("Shymkent","SYM","001Х","2027-01-01",4,390,778),
+            ("Orenburg","ORE","317Щ","2027-01-04",18,1084,2768),
+            ("Dushanbe","DUS","329Щ","2027-01-02",12,785,3480),
+            ("Shymkent","SYM","001Х","2026-12-27",4,390,778),
+            ("Ташкент","TAS","001Ь","2026-12-27",8,881,2005),
+            ("阿斯塔纳","NUR","004Т","2026-12-26",4,787,1970),
+            ("Bishkek","BIS","317Щ","2026-12-26",43,1272,5828),
+            ("Orenburg","ORE","317Щ","2026-12-28",18,1084,2768),
+            ("Dushanbe","DUS","329Щ","2026-12-26",12,785,3480),
+            ("明斯克","MIN","722Б","2026-12-26",5,376,795),
+            ("Москва","MBE","717М","2026-12-26",5,378,818),
+            ("圣彼得堡","SPB","755А","2026-12-26",5,400,651),
+            ("撒马尔罕","SMK","762Ж","2026-12-27",3,513,610)
+        ]
+        for (name,key,train,day,count,start,end) in samples {
+            store.searchText=name
+            guard let selection=store.results.first(where:{$0.tags["atlas:providerID"]=="sample:"+key}),
+                  let board=CorridorIndex.board(selection),board.station==key,
+                  let row=board.rows.first(where:{$0.train==train && $0.date==day && !$0.terminal}) else {
+                throw DataError.invalid("没有找出 \(key) \(train) 的上车记录")
+            }
+            let (table,route) = try await CorridorPlayer.shared.section(row,end:row.calls.count-1)
+            guard table.train==train,table.serviceDate==day,table.start==start,table.end==end,
+                  table.stops.count==count,route.legs.count==count-1 else {
+                throw DataError.invalid("上车后时刻或站数与参考不符 \(key) \(train)")
+            }
+            try store.journeyPlayer.start(table,route:route)
+            let wasPlaying=store.journeyPlayer.playing
+            store.journeyPlayer.pause()
+            let a=store.experienceMarker
+            store.journeyPlayer.seek(Double(start+end)*30)
+            guard wasPlaying, !store.journeyPlayer.playing,let a,let b=store.experienceMarker,a != b,
+                  store.experienceLines.count==count-1 else {throw DataError.invalid("地图进度未更新 \(train)")}
+            lines.append("PASS \(key) \(day) \(train) calls=\(count) \(start)..\(end) \(table.timeZone) start/pause/seek/marker")
+            store.journeyPlayer.stop()
+        }
+        let pin=CorridorIndex.pins.first(where:{$0.code=="ALM"})!
+        guard let b=CorridorIndex.board(pin.selection()),let r=b.rows.first(where:{$0.train=="001Х" && $0.date=="2026-12-26"}) else{throw DataError.invalid("缺少选段样例")}
+        let (short,track)=try await CorridorPlayer.shared.section(r,end:5)
+        guard track.legs.count==5,short.end==1818,short.stops.last?.station=="奇姆肯特" else{throw DataError.invalid("途中下车失败")}
+        lines.append("PASS 001Х ALM to SYM only, five intervals")
+        guard CorridorIndex.find("舒").contains(where:{$0.tags["atlas:providerID"]=="sample:SHU"}),
+              let site=CorridorIndex.pins.first(where:{$0.code=="ATY"}) else{
+            throw DataError.invalid("单字站名或阿特劳缺失")
+        }
+        let click=RailwaySelection(id:site.osm,name:site.name,subtitle:"OSM",
+                                   tags:["railway":"station"],coordinate:site.selection().coordinate)
+        guard CorridorIndex.board(click)?.rows.allSatisfy(\.terminal)==true else{
+            throw DataError.invalid("阿特劳区间止点被误作上车站")
+        }
+        lines.append("PASS single-character station and OSM terminal selection")
+        store.mapMode = .cached
+        store.showsStations = true
+        store.networks.insert(.railway)
+        var onMap=0
+        for pin in CorridorIndex.pins {
+            let item=pin.selection()
+            store.region=MKCoordinateRegion(center:item.coordinate.location,
+              span:MKCoordinateSpan(latitudeDelta:0.018,longitudeDelta:0.024))
+            store.rebuildVisible()
+            guard let visible=store.visibleStations.first(where:{$0.tags["atlas:osm"]==pin.osm || $0.id==pin.osm}),
+                  CorridorIndex.board(RailwayMapStore.item(visible))?.station==pin.code else{
+                throw DataError.invalid("离线视野没有可查询的站点 "+pin.code)
+            }
+            onMap+=1
+        }
+        guard onMap==107 else{throw DataError.invalid("国际列车索引不完整")}
+        store.showsStations=false
+        guard !store.visibleStations.contains(where:{$0.id.hasPrefix("service/sample:")}) else{
+            throw DataError.invalid("关闭车站图层后仍显示车站")
+        }
+        store.showsStations=true
+        lines.append("PASS \(onMap) station annotations and station boards with cached map, hidden layer respected")
+        if CommandLine.arguments.contains("--corridor-live") || CommandLine.arguments.contains("--corridor-reopen") {
+            if CommandLine.arguments.contains("--corridor-live"){
+                let value=try await CorridorPlayer.shared.fetch(train:"001Х",station:"SYM",date:"2027-01-06")
+                guard try CorridorIndex.add(value,train:"001Х",station:"SYM",date:"2027-01-06") else {
+                    throw DataError.invalid("已核对计划，但缓存写入失败")
+                }
+            }
+            guard let p=CorridorIndex.pins.first(where:{$0.code=="SYM"}),
+                  let middle=CorridorIndex.board(p.selection())?.rows.first(where:{$0.train=="001Х" && $0.date=="2027-01-06"}),
+                  let start=CorridorIndex.board(pin.selection())?.rows.first(where:{$0.train=="001Х" && $0.date=="2027-01-05"}),
+                  start.id==middle.id,middle.when=="06:30",start.when=="18:45" else{
+                throw DataError.invalid("补查的跨日计划未在两个车站同时显示")
+            }
+            let (dated,path)=try await CorridorPlayer.shared.section(middle,end:8)
+            guard dated.serviceDate=="2027-01-06",dated.start==390,dated.end==778,path.legs.count==3 else{
+                throw DataError.invalid("补查日期的途中上车和终点不符")
+            }
+            try store.journeyPlayer.start(dated,route:path)
+            guard store.journeyPlayer.playing else{throw DataError.invalid("新日期未能播放")}
+            store.journeyPlayer.stop()
+            lines.append("PASS 001Х 2027-01-05 at ALM, 2027-01-06 at SYM via dated index, 06:30 to 12:58, three legs")
+        }
+        if CommandLine.arguments.contains("--corridor-views") {
+            let win=NSWindow(contentRect:NSRect(x:65,y:80,width:392,height:644),
+                             styleMask:[.titled],backing:.buffered,defer:false)
+            win.isReleasedWhenClosed=false
+            win.title="国际列车 · 本地试验"
+            defer { win.orderOut(nil) }
+            for (key,train,date) in [("ALM","001Х","2026-12-26"),("SYM","001Х","2026-12-27"),("BIS","317Щ","2026-12-26")] {
+                guard let pin=CorridorIndex.pins.first(where:{$0.code==key}) else {
+                    throw DataError.invalid("测试站点缺失")
+                }
+                let item=pin.selection(train:train,date:date)
+                let pane=CorridorStationView(item:item).environmentObject(store)
+                let view=NSHostingView(rootView:ScrollView{VStack(alignment:.leading,spacing:10){
+                    Text(pin.name).font(.title2.weight(.semibold))
+                    pane
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(18)})
+                win.contentView=view
+                win.orderFront(nil)
+                try await Task.sleep(for:.milliseconds(750))
+                view.layoutSubtreeIfNeeded()
+                _=try await capture("station-"+key,directory:directory,window:win)
+            }
+        }
+        try (lines.joined(separator:"\n")+"\n").write(to:directory.appendingPathComponent("corridors.txt"),atomically:true,encoding:.utf8)
     }
 
     /// Exercise the released station reader and map player using an OSM fixture
