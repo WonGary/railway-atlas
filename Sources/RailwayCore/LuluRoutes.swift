@@ -458,7 +458,8 @@ extension RailTimetable {
         result.selectedSection = nil
         result.id += "/section/\(a)-\(b)"; result.serviceDate = date
         result.stops = Array(stops[a...b]).map { stop in
-            .init(stop.station, arrival: stop.arrival.map { $0 - offset }, departure: stop.departure.map { $0 - offset })
+            .init(stop.station, arrival: stop.arrival.map { $0 - offset },
+                  departure: stop.departure.map { $0 - offset }, coordinate: stop.coordinate)
         }
         result.stops[0].arrival = nil; result.stops[result.stops.count - 1].departure = nil
         if var plan = routing {

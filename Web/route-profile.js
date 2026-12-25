@@ -125,6 +125,16 @@ const RouteProfile = (() => {
     }
     return [...positions.values()];
   }
+  async function journeyProfile(route,signal){
+    const id=relationNumber(route);if(!id)throw Error("线路编号无效");
+    const rows=await query('SELECT ?idx ?way ?g WHERE { m:'+id+' m:member ?entry . ?entry m:member_id ?way; m:member_pos ?idx . ?way a osm:way; k:railway ?kind; geo:hasGeometry/geo:asWKT ?g . VALUES ?kind {'+kinds+'} } ORDER BY ?idx LIMIT 5001',signal);
+    if(!rows.length||rows.length>5000)throw Error("线路缺少有序轨道成员或超过上限");
+    const positions=rows.map(x=>/^\d+$/.test(x.idx)?Number(x.idx):NaN);
+    if(!positions.every((n,i)=>Number.isSafeInteger(n)&&(!i||n>positions[i-1])))throw Error("线路顺序不明确");
+    const parts=rows.map(row=>readWay(row).coordinates);
+    if(parts.reduce((n,p)=>n+p.length,0)>200000)throw Error("线路几何点数超出上限");
+    return {parts,positions};
+  }
   async function memberProfile(route,signal) {
     const id=relationNumber(route);if(!id)throw Error("线路编号无效");
     const rows=await query('SELECT DISTINCT ?way ?g ?maxspeed ?electrified ?gauge ?voltage ?bridge ?tunnel WHERE { m:'+id+' m:member/m:member_id ?way . ?way a osm:way; k:railway ?kind; geo:hasGeometry/geo:asWKT ?g . VALUES ?kind {'+kinds+'} OPTIONAL {?way k:maxspeed ?maxspeed} OPTIONAL {?way k:electrified ?electrified} OPTIONAL {?way k:gauge ?gauge} OPTIONAL {?way k:voltage ?voltage} OPTIONAL {?way k:bridge ?bridge} OPTIONAL {?way k:tunnel ?tunnel} } LIMIT 5001',signal);
@@ -477,5 +487,5 @@ const RouteProfile = (() => {
       finally{loading=false;}
     });
   }
-  return {mount,geometry,relationsFrom,intervals,tracks,routes,closest,memberProfile,calls};
+  return {mount,geometry,relationsFrom,intervals,tracks,routes,closest,memberProfile,journeyProfile,calls};
 })();

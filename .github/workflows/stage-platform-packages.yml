@@ -68,6 +68,8 @@ jobs:
           node Portable/verify.mjs
           node QA/dispatch.cjs
           node Scripts/check-route-profile.cjs
+          node Scripts/check-major-rail.cjs
+          node Portable/check-international-journeys.cjs
           python3 Portable/package.py out
           python3 Portable/package-points-extension.py out
       - name: Build and verify the universal native Mac app

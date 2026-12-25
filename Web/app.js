@@ -628,7 +628,7 @@ function selectRoute(id, { fit = true, from = 0, to } = {}) {
   $("routeSummary").innerHTML = `
     <span class="route-code">${escapeHTML(route.train)}</span>
     <span class="route-name">${escapeHTML(route.stops[0]?.name || "未知起点")} → ${escapeHTML(route.stops.at(-1)?.name || "未知终点")}</span>
-    <span class="route-meta">${escapeHTML(route.serviceDate || "日期未记录")} · ${route.stops.length} 站 · ${geometryStatus(route)}</span>`;
+    <span class="route-meta">${escapeHTML(route.serviceDate || "日期未记录")} · ${route.stops.length} 站 · ${geometryStatus(route)}${route.id?.startsWith("gtfs:")&&route.timeZone?" · GTFS "+escapeHTML(route.timeZone):""}</span>`;
   $("routeSummary").onclick = fitRoute;
   $("routeSummary").onkeydown = event => { if (event.key === "Enter" || event.key === " ") fitRoute(); };
   $("routeSummary").tabIndex = 0;
@@ -1120,6 +1120,8 @@ function startPlayback() {
     if (state.playbackTimer != null) state.playbackTimer = requestAnimationFrame(frame);
   };
   state.playbackTimer = requestAnimationFrame(frame);
+  revealJourneyMapOnPhone();
+  showToast(`${state.route.train} 已出发，可暂停或拖动进度。`);
 }
 
 function renderStationList() {
@@ -2162,13 +2164,20 @@ function setupPanels() {
     if(card){card.open=true;card.scrollIntoView({block:"nearest"});}
   };
   const playbackBar = $("playbackBar");
-  new ResizeObserver(() => {
+  function updatePlaybackClearance() {
     const height = playbackBar.offsetHeight;
     if (height) {
       const bottom = parseFloat(getComputedStyle(playbackBar).bottom) || 0;
       document.documentElement.style.setProperty("--playback-clearance", `${height + bottom + 8}px`);
+      // The fixed toast also has to clear the footer below the map pane.
+      const lift=Math.ceil(innerHeight-playbackBar.getBoundingClientRect().top)+10;
+      document.documentElement.style.setProperty("--playback-toast-clearance",lift+"px");
     }
-  }).observe(playbackBar);
+  }
+  const playbackLayout=new ResizeObserver(updatePlaybackClearance);
+  playbackLayout.observe(playbackBar);
+  playbackLayout.observe(playbackBar.parentElement);
+  window.addEventListener("resize",updatePlaybackClearance);
   if (state.assistantWindow) {
     document.body.classList.add("assistant-window");
     $("assistantPanel").hidden = false;
@@ -2621,6 +2630,19 @@ function setupLibrary() {
     }
     journeyChoices=picks;populateRoutePicker();
     $("libraryStatus").textContent=`${library ? `本机时刻库 ${library.edition} / 全国快照` : `全国快照 ${national.edition}`} · ${matches.length.toLocaleString()} 条匹配记录`;
+    const noDatedResult=Boolean(text)&&(!matches.length||(/^[A-Z]?\d+$/.test(text)&&!matches.some(row=>RailLibrary.trainNames(row.train).includes(text))));
+    const priorSummary=$("routeSummary"),prior=priorSummary.querySelector(".prior-selection-note");
+    if(noDatedResult&&state.route){
+      $("libraryStatus").textContent+=` · 未找到 ${text}。下方保留上次选择的 ${state.route.train}（${state.route.serviceDate}）。`;
+      const note=prior||document.createElement("span");
+      note.className="prior-selection-note";
+      note.textContent=`上次选择 · ${state.route.train} · ${state.route.serviceDate}`;
+      if(!priorSummary.contains(note))priorSummary.append(note);
+      priorSummary.setAttribute("aria-label",`上次选择的车次 ${state.route.train}，${state.route.serviceDate}`);
+    }else{
+      prior?.remove();
+      if(state.route)priorSummary.setAttribute("aria-label",`${state.route.train}，${state.route.serviceDate}`);
+    }
     if(text) for(const choice of picks) {
       const button=document.createElement("button");button.className="directory-item";
       button.textContent=choice.label;button.onclick=choice.open;list.append(button);

@@ -128,8 +128,10 @@ public struct RailTimetable: Codable, Equatable, Identifiable, Sendable {
         /// Minutes since 00:00 on serviceDate. Day two 01:20 is 1520.
         public var arrival: Int?
         public var departure: Int?
-        public init(_ station: String, arrival: Int?, departure: Int?) {
-            self.station = station; self.arrival = arrival; self.departure = departure
+        /// WGS84 station coordinate when supplied by a dated feed.
+        public var coordinate: Coordinate?
+        public init(_ station: String, arrival: Int?, departure: Int?, coordinate: Coordinate? = nil) {
+            self.station = station; self.arrival = arrival; self.departure = departure; self.coordinate = coordinate
         }
         public var stationKey: String { RailStationCall.key(station) }
         public func sameCall(as other: Self) -> Bool {

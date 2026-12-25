@@ -1,6 +1,6 @@
-const VERSION = "1.1.3";
+const VERSION = "1.1.4";
 if(typeof importScripts==="function")importScripts("station-directory/rail-offline/version.js");
-const SHELL = `railway-atlas-web-${VERSION}-1-${self.railOfflineEdition}-stable-catalog2-frontiers3-profile3-ops8`;
+const SHELL = `railway-atlas-web-${VERSION}-1-${self.railOfflineEdition}-stable-catalog2-frontiers3-profile3-ops9`;
 // Retain immutable track, station and timetable chunks. City projections are versioned below.
 const DETAILS = "railway-atlas-detail-0.7.0";
 const base = self.registration.scope;
@@ -87,20 +87,22 @@ self.addEventListener("message", event => {
 
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
-    // The public 1.1.3 schedule files are unchanged in this shell update.
-    // Retain first-use downloads, including devices without a network connection.
+    // Keep compatible indexes and any plans already fetched by this build.
+    // Older NL/FR tables have no complete arrival times.
     const available=await caches.keys();
-    const previous=`railway-atlas-web-1.1.3-1-${self.railOfflineEdition}-stable-catalog2-frontiers3-profile3-ops7`;
     const active=await caches.open(SHELL);
-    for(const key of SHELL===previous.replace("-ops7","-ops8")?[previous,previous.replace("catalog2","catalog1")]:[]){
-      if(!available.includes(key))continue;
+    for(const key of available){
+      if(key===SHELL||!key.startsWith("railway-atlas-web-"))continue;
+      const sameBuild=key.startsWith("railway-atlas-web-1.1.4-1-")&&key.endsWith("-ops9");
+      if(!sameBuild&&!key.startsWith("railway-atlas-web-1.1.3-1-"))continue;
       const old=await caches.open(key);
       for(const path of serviceTables){
+        if(!sameBuild&&/major\/(nl|fr)\.json$/.test(path))continue;
         const url=address(path);
         try{
           const copy=await old.match(url);
           if(copy?.ok&&!(await active.match(url)))await active.put(url,copy);
-        }catch{ /* The new shell can still serve the online tables. */ }
+        }catch{ /* First-use loading remains available. */ }
       }
     }
     for (const key of available) {

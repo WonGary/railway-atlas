@@ -178,6 +178,7 @@ final class RailMapPlayback: ObservableObject {
         details.append("模拟 \(Int(speed.rounded())) km/h")
         details.append("已用 \(max(0, Int(seconds / 60) - timetable.start)) 分")
         details.append("终到 \(RailTimetable.clock(Double(timetable.end * 60), includeSeconds: false))")
+        if timetable.id.hasPrefix("gtfs:") { details.append("GTFS "+timetable.timeZone) }
         return details.filter { !$0.isEmpty }.joined(separator: " · ")
     }
     func start(_ timetable: RailTimetable, route: RailTrackJourney, continuing: Bool = false) throws {

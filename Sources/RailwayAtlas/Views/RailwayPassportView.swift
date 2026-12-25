@@ -773,10 +773,16 @@ struct RailwayPassportView: View {
 }
 
 private struct PassportTicketThumbnail: View {
+    private struct RenderInput: Equatable {
+        let journey: RailJourney
+        let large: Bool
+        let retry: Int
+    }
     let journey: RailJourney
     var large = false
     @State private var image: CGImage?
     @State private var failed = false
+    @State private var retry = 0
     @MainActor private static let cache: NSCache<NSString, NSData> = {
         let c = NSCache<NSString, NSData>()
         c.totalCostLimit = 16 * 1024 * 1024
@@ -788,12 +794,20 @@ private struct PassportTicketThumbnail: View {
         Color.clear.aspectRatio(85.6 / 54.0, contentMode: .fit)
             .overlay {
                 if let image { Image(decorative: image, scale: 1).resizable().scaledToFit() }
-                else if failed { Text("\(journey.train)  \(journey.from) → \(journey.to)") }
-                else { ProgressView().controlSize(.small) }
+                else if failed {
+                    VStack(spacing: 5) {
+                        Text("票根暂时未生成").font(.caption)
+                        Button("重试") { retry += 1 }.font(.caption)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ProgressView("正在绘制票根…").controlSize(.small)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
             .clipShape(RoundedRectangle(cornerRadius: 6))
             .contentShape(Rectangle())
-            .task(id: journey) {
+            .task(id: RenderInput(journey: journey, large: large, retry: retry)) {
                 image = nil
                 failed = false
                 await Task.yield()

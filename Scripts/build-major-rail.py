@@ -58,7 +58,8 @@ def make(kind):
  for r in read('stop_times'):
   tid=r['trip_id']
   if tid not in trips:continue
-  calls[tid].append((int(r['stop_sequence']),r['stop_id'],seconds(r['departure_time']),r.get('pickup_type','0')))
+  calls[tid].append((int(r['stop_sequence']),r['stop_id'],seconds(r['arrival_time']),seconds(r['departure_time']),
+                     r.get('pickup_type','0'),r.get('drop_off_type','0')))
  shapes={}
  if isUS:
   wanted={r['shape_id'] for r in trips.values() if r.get('shape_id')}
@@ -73,13 +74,14 @@ def make(kind):
   rt=routes[t['route_id']];ag=agency[rt['agency_id']];assert ag['agency_timezone']=={'nl':'Europe/Amsterdam','fr':'Europe/Paris','us':'America/New_York'}[kind]
   dmask=''.join('1' if d in cal[t['service_id']] else '0' for d in dates)
   ds=days.setdefault(dmask,len(days))
-  ids=[];tm=[]
-  for i,(seq,s,sec,pickup) in enumerate(path):
+  ids=[];tm=[];arrivals=[]
+  for i,(seq,s,arrival,departure,pickup,dropoff) in enumerate(path):
    row=stops[s];g=row.get('parent_station') or s;base=stops.get(g,row)
    if g not in used:
     used[g]=[base['stop_name'],float(base['stop_lat']),float(base['stop_lon']),base.get('stop_timezone') or ag['agency_timezone'],g]
    ids.append(platforms.setdefault((s,g,row.get('platform_code','')),len(platforms)))
-   tm.append(sec if pickup not in ('1','2','3') and sec>=0 and i<len(path)-1 else -1)
+   tm.append(departure if pickup not in ('1','2','3') and departure>=0 and i<len(path)-1 else -1)
+   arrivals.append(arrival if dropoff not in ('1','2','3') and arrival>=0 and i>0 else -1)
   if max(tm)<0:continue
   route=rt['route_short_name'] or rt['route_long_name']
   label=t.get('trip_short_name') or ''
@@ -90,7 +92,8 @@ def make(kind):
   if isNL:route=t.get('trip_long_name') or route
   to=stops[path[-1][1]]['stop_name'] if kind=='fr' else t['trip_headsign'] or stops[path[-1][1]]['stop_name']
   i=len(runs)
-  runs.append([tid,ds,patterns.setdefault(tuple(ids),len(patterns)),tm,route,label,to,ag['agency_name'],rt['route_long_name'],t['route_id'],t.get('shape_id') if isUS else None])
+  runs.append([tid,ds,patterns.setdefault(tuple(ids),len(patterns)),tm,route,label,to,ag['agency_name'],
+               rt['route_long_name'],t['route_id'],t.get('shape_id') if isUS else None,arrivals,ag['agency_timezone']])
   for s in dict.fromkeys(x[1] for x in path):stationIndex[stops[s].get('parent_station') or s].append(i)
  for k in stationIndex:stationIndex[k]=sorted(set(stationIndex[k]))
  assert runs and used and any(day.strftime("%Y%m%d") in days for days in cal.values())

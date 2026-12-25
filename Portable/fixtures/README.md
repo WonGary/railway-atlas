@@ -1,0 +1,1 @@
+`osm-route-c13-22786191.geojson` is the OpenRailwayMap response for OSM relation 22786191, retrieved 2026-12-25 for an offline integration test. Its route geometry is derived from OpenStreetMap contributors and is subject to ODbL 1.0. The fixture is used to verify ordered station matching and playback wiring; it is not bundled as production route data.

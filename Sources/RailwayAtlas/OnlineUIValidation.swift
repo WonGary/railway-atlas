@@ -22,6 +22,10 @@ enum OnlineUIValidation {
         var observations: [String] = []
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if arguments.contains("--international-journey-check") {
+                try await checkInternational(store,directory:directory)
+                NSApp.terminate(nil);return
+            }
             if arguments.contains("--major-board-check") {
                 var notes=[String]()
                 let tests=[("柏林","de:8011160"),("KGX","gb:KGX"),("巴黎里昂站","fr:StopArea:OCE87686006"),
@@ -648,6 +652,81 @@ enum OnlineUIValidation {
             exit(1)
         }
     }
+
+    /// Exercise the released station reader and map player using an OSM fixture
+    /// supplied by the QA caller. Nothing is read from the user's library.
+    private static func checkInternational(_ store:RailwayMapStore, directory:URL) async throws {
+        var report=[String]()
+        let date="2026-12-24"
+        let instant=Date(timeIntervalSince1970:1798124400)
+        let profileURL=directory.appendingPathComponent("osm-route-c13-22786191.geojson")
+        let profile=try RailRouteProfile.decode(Data(contentsOf:profileURL),relationID:"relation/22786191")
+        func play(_ table:RailTimetable,_ route:RailTrackJourney) throws {
+            try route.validate(for:table)
+            try store.journeyPlayer.start(table,route:route)
+            guard store.journeyPlayer.playing else{throw DataError.invalid("列车未开始播放")}
+            store.journeyPlayer.pause()
+            let start=store.experienceMarker
+            store.journeyPlayer.seek(Double(table.start+table.end)*30)
+            guard let first=start,let marker=store.experienceMarker,first != marker,
+                  store.experienceLines.count==route.legs.count,!store.journeyPlayer.playing else{
+                throw DataError.invalid("播放进度与地图轨迹不符")
+            }
+            report.append("PASS \(table.train) \(table.serviceDate) \(table.stops.count) stops, \(route.legs.count) legs, start/pause/seek/map marker")
+            store.journeyPlayer.stop()
+        }
+        for (query,provider,no) in [("Beaulieu-sur-Mer","fr:StopArea:OCE87756379","86075"),("阿姆斯特丹中央站","nl:stoparea:18188","8121")] {
+            store.searchText=query
+            guard let pin=store.results.first(where:{$0.tags["atlas:providerID"]==provider}) else{
+                throw DataError.invalid("站码未找到 \(provider)")
+            }
+            var output:MajorBoard?
+            try await MajorReader.shared.read(item:pin,online:false,offset:0,link:nil,sampleTime:instant){value,_ in output=value}
+            guard let row=output?.departures.first(where:{$0.no==no}),
+                  let trip=row.id,let day=row.day,let stop=row.stop,day=="20261224" else{
+                throw DataError.invalid("站牌未返回 \(no)")
+            }
+            let full=try await MajorReader.shared.timetable(provider:String(provider.prefix(2)),trip:trip,day:day,boardingStop:stop,stopIndex:row.index)
+            guard let range=full.selectedSection else{throw DataError.invalid("站序缺失")}
+            let table=try full.passengerSection(indices:range)
+            try table.validate()
+            guard table.train==no,table.serviceDate==date,table.hasCompleteDwellTimes else{
+                throw DataError.invalid("日期、车次或到发时刻不符")
+            }
+            if no=="86075" {
+                guard full.stops.count==23,table.stops.count==7,table.start==1265,table.end==1297,
+                      table.stops.first?.station=="Beaulieu-sur-Mer",table.stops.last?.station=="Menton",
+                      let hit=try await MajorReader.shared.route(table,profile:profile) else{
+                    throw DataError.invalid("C13 连续区间未匹配")
+                }
+                try play(table,hit.route)
+                if CommandLine.arguments.contains("--verify-live-members") {
+                    let route=RailRoute(id:"relation/22786191",name:"C13 · Menton",tags:["route":"train"])
+                    let ordered=try await RailWayLookup.shared.journeyProfile(route)
+                    guard let loaded=try await MajorReader.shared.route(table,profile:ordered) else{
+                        throw DataError.invalid("C13 在线轨道成员不连续")
+                    }
+                    report.append("PASS live C13 \(ordered.parts.count) ordered members")
+                    try play(table,loaded.route)
+                }
+            }else{
+                guard table.start==395,table.end==418,table.stops.last?.station=="Hoofddorp" else{
+                    throw DataError.invalid("8121 时刻失配")
+                }
+                report.append("PASS 8121 \(table.serviceDate) Amsterdam Centraal to Hoofddorp 06:35-06:58")
+            }
+        }
+        await store.journeyWorkspace.load()
+        for train in ["G1","G6580"] {
+            guard let table=try await NationalJourneyPaths.shared.timetable(train:train,date:date) else{
+                throw DataError.invalid("全国快照缺少 \(train)")
+            }
+            let route=try await store.journeyWorkspace.prepareRoute(table,allowNetwork:false)
+            try play(table,route)
+        }
+        try report.joined(separator:"\n").write(to:directory.appendingPathComponent("international.txt"),atomically:true,encoding:.utf8)
+    }
+
 
     private static func checkDirectoryEntry(_ store:RailwayMapStore,_ window:NSWindow?,_ dir:URL) async throws {
         struct Ref:Decodable {let title:String,station:String,names:[String],pins:[[Double]],edges:[[[Double]]] }

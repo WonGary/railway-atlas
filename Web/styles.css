@@ -293,6 +293,7 @@ h2 { font-size: calc(16px * var(--font-factor)); line-height: 1.3; margin-top: 4
 .route-code { color: var(--accent-strong); font-size: calc(17px * var(--font-factor)); font-weight: 750; }
 .route-name { font-size: calc(12px * var(--font-factor)); }
 .route-meta { color: var(--muted); font-size: calc(11px * var(--font-factor)); }
+.prior-selection-note { color: var(--warning, #ad6324); font-size: calc(11px * var(--font-factor)); font-weight: 650; }
 .subsection { margin-top: 24px; }
 .subsection-title { color: var(--muted); font-size: calc(11px * var(--font-factor)); margin-bottom: 8px; }
 .station-list { display: grid; gap: 2px; }
@@ -1358,4 +1359,8 @@ input, select, textarea { font-size:var(--fs-input); padding:7px 9px; }
  .operations-body .major-board .departure-tools :is(input,select) {min-height:38px}
  .operations-body .major-board .departure-card>details summary {min-height:32px}
  .operations-body .major-board .departure-card {padding:.78em .7em .55em;gap:3px .6em}
+}
+/* Place travel feedback clear of the controls at all compact font settings. */
+body:has(#playbackBar:not([hidden],[data-ui-folded])) .app-toast:not([data-ui-folded]) {
+  bottom: max(calc(22px + var(--ui-shelf-height,0px)),var(--playback-toast-clearance,170px));
 }

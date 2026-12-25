@@ -200,6 +200,9 @@ public struct RailTrackJourney: Codable, Identifiable, Sendable {
     public var source: RailEvidence
     // The checked run supplies the backdrop. Keep exported rides and the route cache passenger-only.
     private enum CodingKeys: String, CodingKey { case id, train, serviceDate, stations, legs, source }
+    public init(id:String,train:String,serviceDate:String,stations:[String],legs:[[Coordinate]],source:RailEvidence) {
+        self.id=id;self.train=train;self.serviceDate=serviceDate;self.stations=stations;self.legs=legs;self.source=source
+    }
     public var distance: Double { legs.reduce(0) { $0 + Self.length($1) } }
     public func validate(for timetable: RailTimetable) throws {
         try source.validate()

@@ -992,7 +992,7 @@ actor StationOperationReader {
         if let until=suspended[host],until>Date(){throw DataError.invalid("数据源限制访问，请稍后再试")}
         var request=URLRequest(url:url,timeoutInterval:18)
         request.setValue(host=="qlever.dev" ? "application/sparql-results+json":"application/json",forHTTPHeaderField:"Accept")
-        request.setValue("RailwayAtlas/1.1.3 (https://github.com/WonGary/railway-atlas)",forHTTPHeaderField:"User-Agent")
+        request.setValue("RailwayAtlas/1.1.4 (https://github.com/WonGary/railway-atlas)",forHTTPHeaderField:"User-Agent")
         let (bytes,response)=try await session.bytes(for:request)
         defer {bytes.task.cancel()}
         guard let http=response as? HTTPURLResponse,http.url?.host==host else {throw URLError(.badServerResponse)}
@@ -1216,10 +1216,11 @@ struct MajorBoard:Decodable,Sendable {
         let when,service,to,detail:String
         let company:String
         let via:[String]?
-        let line,no,origin,description,status,shape,badge,note:String?
+        let line,no,origin,description,status,shape,badge,note,id,day,stop:String?
+        let index:Int?
         let stops:[String]?
         let points:[[Double]]?
-        enum CodingKeys:String,CodingKey{case when,service,to,detail,company="operator",via,line,no,origin,description,status,shape,stops,points,badge,note}
+        enum CodingKeys:String,CodingKey{case when,service,to,detail,company="operator",via,line,no,origin,description,status,shape,stops,points,badge,note,id,day,stop,index}
     }
     struct Option:Codable,Sendable,Hashable {
         let name,url:String
@@ -1270,7 +1271,7 @@ actor MajorReader {
         }
         let job=Task<Data,Error> {
             var req=URLRequest(url:u,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:host=="gtfs.ovapi.nl" ? 80:25)
-            req.setValue("RailwayAtlas/1.1.3 (https://github.com/WonGary/railway-atlas)",forHTTPHeaderField:"User-Agent")
+            req.setValue("RailwayAtlas/1.1.4 (https://github.com/WonGary/railway-atlas)",forHTTPHeaderField:"User-Agent")
             if host=="dbf.finalrewind.org" {req.setValue("application/json",forHTTPHeaderField:"Accept")}
             let (data,response)=try await session.data(for:req)
             guard let http=response as? HTTPURLResponse,http.url?.host==host else{throw URLError(.badServerResponse)}
@@ -1335,7 +1336,97 @@ actor MajorReader {
             return Coordinate(p[0],p[1])
         }
     }
-    func read(item:RailwaySelection,online:Bool,offset:Int,link:MajorBoard.Option?,secondary:Bool=false,
+    func timetable(provider:String,trip:String,day:String,boardingStop:String,stopIndex:Int?=nil) throws ->RailTimetable {
+        guard let pack=lastPack,pack.0==provider else{throw DataError.invalid("列车计划已切换，请重新展开本站发车")}
+        let context=pack.1,engine=pack.2
+        context.exception=nil
+        guard let value=engine.invokeMethod("journey",withArguments:[pack.3,trip,day,boardingStop,stopIndex.map{NSNumber(value:$0) as Any} ?? NSNull()]),
+              !value.isNull,!value.isUndefined,context.exception==nil,
+              let json=context.objectForKeyedSubscript("JSON")?.invokeMethod("stringify",withArguments:[value])?.toString(),
+              context.exception==nil else{throw DataError.invalid(context.exception?.toString() ?? "无法读取全程时刻")}
+        struct Plan:Decodable {
+            struct Stop:Decodable {let station:String;let coordinate:[Double];let arrival:Int?;let departure:Int?}
+            let id,serviceDate,timeZone,train,title,origin,destination,provider,version:String
+            let boarding:Int
+            let stops:[Stop]
+        }
+        let plan=try JSONDecoder().decode(Plan.self,from:Data(json.utf8))
+        guard (2...250).contains(plan.stops.count),plan.stops.indices.contains(plan.boarding) else {
+            throw DataError.invalid("全程停站不完整，无法模拟")
+        }
+        let stops=try plan.stops.map { stop ->RailTimetable.Stop in
+            guard stop.coordinate.count==2 else{throw DataError.invalid("停站坐标不完整")}
+            let coordinate=Coordinate(stop.coordinate[0],stop.coordinate[1])
+            guard coordinate.isValid else{throw DataError.invalid("停站坐标无效")}
+            return RailTimetable.Stop(stop.station,arrival:stop.arrival,departure:stop.departure,coordinate:coordinate)
+        }
+        let label=["fr":"SNCF 全国 GTFS 计划","nl":"荷兰 OVapi GTFS 计划","us":"Amtrak GTFS 计划"][provider] ?? "铁路运营方 GTFS 计划"
+        let url=["fr":"https://transport.data.gouv.fr/datasets/horaires-des-lignes-ferroviaires-sncf",
+                 "nl":"https://gtfs.ovapi.nl/nl/",
+                 "us":"https://content.amtrak.com/content/gtfs/GTFS.zip"][provider] ?? "https://gtfs.org/"
+        var timetable=RailTimetable(id:plan.id,train:plan.train,serviceDate:plan.serviceDate,timeZone:plan.timeZone,
+            source:RailEvidence(title:label,url:url,retrievedOn:plan.version,
+                note:"按 GTFS 运营时区播放，跨时区或夏令时切换时可能与车站当地钟表不同。"),
+            stops:stops)
+        timetable.selectedSection=plan.boarding...(stops.count-1)
+        // Validate the chosen calls after slicing. Pickup and drop-off rules
+        // can leave a non-public call outside the passenger section.
+        _ = try timetable.passengerSection(indices:plan.boarding...(stops.count-1))
+        return timetable
+    }
+    func route(_ timetable:RailTimetable,profile:RailRouteProfile) throws ->(route:RailTrackJourney,score:Double)? {
+        let formatter=DateFormatter()
+        formatter.locale=Locale(identifier:"en_US_POSIX")
+        formatter.timeZone=TimeZone(secondsFromGMT:0)
+        formatter.dateFormat="yyyy-MM-dd"
+        let ranks=profile.memberTracks.compactMap { Int($0["atlas:position"] ?? "") }
+        if !profile.memberTracks.isEmpty && ranks.count != profile.parts.count {throw DataError.invalid("线路顺序不明确")}
+        return try matchedJourney(timetable,parts:profile.parts,id:profile.relationID,positions:ranks,
+            evidence:RailEvidence(title:(ranks.isEmpty ? "OpenRailwayMap 列车线路关系 · ":"OSM 轨道成员 · ")+profile.label,url:profile.sourceURL,
+                retrievedOn:formatter.string(from:profile.fetchedAt),
+                note:"按计划停站顺序与轨道几何逐段匹配，仅供沿线旅行模拟。"))
+    }
+    func scheduledRoute(_ timetable:RailTimetable,shapeID:String) throws ->(route:RailTrackJourney,score:Double)? {
+        let path=try shape(shapeID)
+        return try matchedJourney(timetable,parts:[path],id:"amtrak:"+shapeID,
+            evidence:RailEvidence(title:"Amtrak GTFS 计划轨迹",url:"https://content.amtrak.com/content/gtfs/GTFS.zip",
+                retrievedOn:timetable.source.retrievedOn,note:"按计划轨迹、站序和到发时刻模拟。"))
+    }
+    private func matchedJourney(_ timetable:RailTimetable,parts:[[Coordinate]],id:String,positions:[Int]=[],evidence:RailEvidence) throws ->(route:RailTrackJourney,score:Double)? {
+        guard timetable.stops.allSatisfy({$0.coordinate != nil}),let engine=lastPack?.2,
+              let context=lastPack?.1 else {throw DataError.invalid("这趟车缺少可匹配的车站坐标")}
+        context.exception=nil
+        var geometry:[String:Any]=["parts":parts.map{$0.map{[$0.latitude,$0.longitude]}}]
+        if !positions.isEmpty {geometry["positions"]=positions}
+        let stops=timetable.stops.map{["station":$0.station,"coordinate":[$0.coordinate!.latitude,$0.coordinate!.longitude]] as [String:Any]}
+        guard JSONSerialization.isValidJSONObject(geometry),JSONSerialization.isValidJSONObject(stops),
+              let data=engine.invokeMethod("matchedRoute",withArguments:[geometry,stops]) else {
+            throw DataError.invalid(context.exception?.toString() ?? "无法检查列车和线路的站序")
+        }
+        if data.isNull||data.isUndefined{return nil}
+        guard let json=context.objectForKeyedSubscript("JSON")?.invokeMethod("stringify",withArguments:[data])?.toString(),
+              let object=try JSONSerialization.jsonObject(with:Data(json.utf8)) as? [String:Any],
+              let raw=object["legs"] as? [[[Double]]],raw.count==timetable.stops.count-1 else {
+            throw DataError.invalid(context.exception?.toString() ?? "没有连续匹配到整段列车线路")
+        }
+        let legs=try raw.map { part ->[Coordinate] in
+            let points=try part.map { pair ->Coordinate in
+                guard pair.count==2 else{throw DataError.invalid("列车线路坐标不完整")}
+                let point=Coordinate(pair[0],pair[1])
+                guard point.isValid else{throw DataError.invalid("列车线路坐标无效")}
+                return point
+            }
+            guard points.count>=2 else{throw DataError.invalid("至少有一个经停区间没有连续轨道")}
+            return points
+        }
+        let route=RailTrackJourney(id:"\(id)/\(timetable.id)",train:timetable.train,
+            serviceDate:timetable.serviceDate,stations:timetable.stops.map(\.station),legs:legs,source:evidence)
+        try route.validate(for:timetable)
+        let mean = (object["meanStationOffsetMetres"] as? NSNumber)?.doubleValue ?? 0
+        let maximum = (object["maxStationOffsetMetres"] as? NSNumber)?.doubleValue ?? 0
+        return (route,mean+maximum*0.25)
+    }
+    func read(item:RailwaySelection,online:Bool,offset:Int,link:MajorBoard.Option?,secondary:Bool=false,sampleTime:Date?=nil,
               show:@MainActor @Sendable (MajorBoard,String)->Void) async throws {
         try Task.checkCancellation()
         let folder=MapContextFiles.directory.appendingPathComponent("major")
@@ -1368,7 +1459,7 @@ actor MajorReader {
             context=js;engine=api;pack=parsed
             lastPack=(key,context,engine,pack)
         }
-        let now=Date().timeIntervalSince1970*1000
+        let now=(sampleTime ?? Date()).timeIntervalSince1970*1000
         if secondary {
             guard key=="stations",engine.invokeMethod("area",withArguments:[p])?.toString()=="jr" else{return}
             let urls=engine.invokeMethod("extra",withArguments:[p,pack])?.forProperty("urls")?.toArray() as? [String] ?? []
@@ -1400,7 +1491,7 @@ actor MajorReader {
           let kind=m.forProperty("kind")?.toString(),let url=link?.url ?? m.forProperty("url")?.toString() else{return}
         func result(_ value:Any,_ selection:Any) throws ->MajorBoard {
             context.exception=nil
-            guard let data=engine.invokeMethod("serviceInfo",withArguments:[m,pack,value,Date().timeIntervalSince1970*1000,offset,selection])?.toString(),
+            guard let data=engine.invokeMethod("serviceInfo",withArguments:[m,pack,value,(sampleTime ?? Date()).timeIntervalSince1970*1000,offset,selection])?.toString(),
                   context.exception==nil else {throw DataError.invalid(context.exception?.toString() ?? "无法解析站牌")}
             return try JSONDecoder().decode(MajorBoard.self,from:Data(data.utf8))
         }
@@ -1455,6 +1546,10 @@ struct MajorPanel:View {
     @State private var error=""
     @State private var localRevision=0
     @State private var receiving=false
+    @State private var journeyRowID=""
+    @State private var journeyMessage=""
+    @State private var journeyTask:Task<Void,Never>?
+    @State private var journeyToken=UUID()
     private var key:String { "\(item.id)-\(online)-\(refresh)-\(offset)-\(localRevision)-\(trail.last?.url ?? "")" }
     private var feedButton:some View {
         Button {
@@ -1506,6 +1601,10 @@ struct MajorPanel:View {
                         ForEach(value.companies,id:\.self){Text($0).tag($0)}
                     }
                 }
+                if !journeyMessage.isEmpty {
+                    Text(journeyMessage).font(.caption).foregroundStyle(journeyMessage.hasPrefix("已开始") ? Color.secondary : Color.orange)
+                        .fixedSize(horizontal:false,vertical:true)
+                }
                 entries(value)
                 if kind=="us" {feedButton.font(.caption)}
                 Divider()
@@ -1513,6 +1612,8 @@ struct MajorPanel:View {
             if !error.isEmpty {Text(error).font(.caption)}
         }.task(id:key){
             working=true;limit=8;selected="";error="";output=nil
+            journeyMessage=""
+            journeyTask?.cancel();journeyTask=nil;journeyRowID=""
             do {
                 try await MajorReader.shared.read(item:item,online:online,offset:offset,link:trail.last,secondary:secondary){board,k in
                     if !Task.isCancelled {output=board;kind=k}
@@ -1520,6 +1621,7 @@ struct MajorPanel:View {
             } catch {if !Task.isCancelled {self.error=error.localizedDescription}}
             if !Task.isCancelled {working=false}
         }.onChange(of:search){_,_ in limit=8}
+            .onDisappear { journeyTask?.cancel() }
     }
     private func candidate(_ row:MajorBoard.Departure)->RailRoute? {
         func norm(_ value:String)->String {
@@ -1578,6 +1680,95 @@ struct MajorPanel:View {
                             }catch{self.error=error.localizedDescription}
                         }
                     }.buttonStyle(.bordered)
+                }
+                if ["fr","nl","us"].contains(kind),let trip=row.id,let day=row.day,let stop=row.stop {
+                    if kind=="us" {Text("播放按美东运营时区，站牌按车站当地时间。").font(.caption).foregroundStyle(.secondary)}
+                    Button(journeyRowID==trip ? "正在匹配线路…" : "从本站开始沿线旅行",systemImage:"play.fill") {
+                        journeyTask?.cancel()
+                        let token=UUID()
+                        journeyToken=token
+                        journeyRowID=trip
+                        journeyMessage="正在核对运营日、本站时刻和连续铁路线路…"
+                        let destination=row.to.folding(options:.diacriticInsensitive,locale:.current)
+                            .filter{$0.isLetter || $0.isNumber}
+                        let exactCandidate=candidate(row)
+                        let candidates=(exactCandidate.map{[$0]} ?? services.filter { ["train","railway"].contains($0.mode.lowercased()) }
+                            .map(\.route)).sorted {
+                                let a=$0.tags["to",default:""].folding(options:.diacriticInsensitive,locale:.current)
+                                    .filter{$0.isLetter || $0.isNumber}
+                                let b=$1.tags["to",default:""].folding(options:.diacriticInsensitive,locale:.current)
+                                    .filter{$0.isLetter || $0.isNumber}
+                                return (a==destination ? 0:1)<(b==destination ? 0:1)
+                            }.prefix(12)
+                        journeyTask=Task {
+                            defer { if journeyToken==token { journeyRowID="" } }
+                            do {
+                                guard online,map.mapMode == .apple else {throw DataError.invalid("需要联网读取列车线路，离线模式不启动。")}
+                                guard output?.departures.contains(where:{$0.id==trip && $0.day==day && $0.stop==stop}) == true else {
+                                    throw DataError.invalid("车站发车记录已更新，请重新选择。")
+                                }
+                                let full=try await MajorReader.shared.timetable(provider:kind,trip:trip,day:day,boardingStop:stop,stopIndex:row.index)
+                                guard full.stops.indices.contains(full.selectedSection?.lowerBound ?? -1) else {
+                                    throw DataError.invalid("本站上车位置未能对应到完整时刻。")
+                                }
+                                let first=full.selectedSection!.lowerBound
+                                let passenger=try full.passengerSection(indices:first...(full.stops.count-1))
+                                var matches:[(route:RailTrackJourney,score:Double)] = []
+                                if kind=="us",let shape=row.shape,!shape.isEmpty,
+                                   let hit=try await MajorReader.shared.scheduledRoute(passenger,shapeID:shape) {
+                                    matches.append(hit)
+                                }
+                                let direct=candidates.filter { c in
+                                    !destination.isEmpty && c.tags["to",default:""].folding(options:.diacriticInsensitive,locale:.current)
+                                        .filter{$0.isLetter || $0.isNumber} == destination
+                                }
+                                let options=direct.isEmpty ? Array(candidates) : Array(direct)
+                                for candidate in options.prefix(matches.isEmpty ? (exactCandidate == nil ? 6 : 1) : 0) {
+                                    try Task.checkCancellation()
+                                    do {
+                                        let profile=try await map.journeyRouteProfile(candidate)
+                                        if let match=try await MajorReader.shared.route(passenger,profile:profile) {
+                                            let duplicate=matches.contains { item in
+                                                let lhs=item.route.legs,rhs=match.route.legs
+                                                return lhs.count==rhs.count && zip(lhs,rhs).allSatisfy { a,b in
+                                                    a.count==b.count && zip(a,b).allSatisfy { p,q in
+                                                        RailTrackJourney.metres(p,q)<0.1
+                                                    }
+                                                }
+                                            }
+                                            if !duplicate {matches.append(match)}
+                                        }
+                                    } catch {
+                                        try Task.checkCancellation()
+                                        continue
+                                    }
+                                }
+                                matches.sort{$0.score<$1.score}
+                                if matches.count>1 && matches[1].score-matches[0].score<30 {
+                                    throw DataError.invalid("已找到多个同样接近的列车线路，无法唯一确定实际径路，未启动。")
+                                }
+                                let route=matches.first?.route
+                                guard let route else {
+                                    throw DataError.invalid(candidates.isEmpty
+                                        ? "已找到这趟车的计划，但本站没有可核对的 OSM 列车线路，未启动。"
+                                        : "已找到这趟车和全程计划；候选线路未能与所有经停站连续匹配，未启动。")
+                                }
+                                try Task.checkCancellation()
+                                guard journeyToken==token,online,map.mapMode == .apple,
+                                      output?.departures.contains(where:{$0.id==trip && $0.day==day && $0.stop==stop && $0.index==row.index})==true else {return}
+                                try map.journeyPlayer.start(passenger,route:route)
+                                map.message="已开始 \(passenger.train) · \(passenger.stops.first!.station) → \(passenger.stops.last!.station) · GTFS \(passenger.timeZone)"
+                                map.isError=false
+                                journeyMessage="已开始沿线旅行 · \(passenger.train) · \(route.source.title)"
+                            } catch {
+                                if !Task.isCancelled && journeyToken==token {
+                                    journeyMessage=error.localizedDescription
+                                    map.message=error.localizedDescription
+                                    map.isError=true
+                                }
+                            }
+                        }
+                    }.buttonStyle(.bordered).disabled(journeyRowID==trip || !online || working)
                 }
             }.padding(.vertical,7).padding(.horizontal,9)
                 .background(.secondary.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
