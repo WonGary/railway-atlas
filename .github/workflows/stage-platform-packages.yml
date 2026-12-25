@@ -50,7 +50,7 @@ jobs:
           persist-credentials: false
       - name: Verify the unmodified production commit
         run: test "$(git rev-parse HEAD)" = "${{ needs.source.outputs.sha }}"
-      - name: Exercise the compact ride and iPad panels
+      - name: Build the iPad UI test bundle before booting the simulator
         shell: bash
         run: |
           set -euo pipefail
@@ -58,16 +58,31 @@ jobs:
           import sys,json
           d=json.load(sys.stdin)["devices"]
           print(next(t["udid"] for k in sorted(d,reverse=True) if ".iOS-" in k for t in d[k] if t["name"].startswith("iPad") and "mini" not in t["name"]))')
+          echo "ATLAS_IPAD_UDID=$device" >> "$GITHUB_ENV"
+          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
+            -destination "id=$device" -parallel-testing-enabled NO \
+            -derivedDataPath "$RUNNER_TEMP/tablet" \
+            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests/StationBoardUITests/testCompactRideAndTabletInspector build-for-testing
+      - name: Restart the iPad simulator and exercise the compact ride and panels
+        shell: bash
+        run: |
+          set -euo pipefail
+          device="$ATLAS_IPAD_UDID"
+          xcrun simctl shutdown "$device" || true
+          xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
           xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
             -destination "id=$device" -parallel-testing-enabled NO \
             -derivedDataPath "$RUNNER_TEMP/tablet" -resultBundlePath "$RUNNER_TEMP/tablet.xcresult" \
-            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests/StationBoardUITests/testCompactRideAndTabletInspector test
+            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests/StationBoardUITests/testCompactRideAndTabletInspector test-without-building
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tablet.xcresult" > "$RUNNER_TEMP/tablet-summary.json"
           python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print("iPad acceptance",v["passedTests"],v["failedTests"],v["skippedTests"]); assert v["passedTests"]==1 and v["failedTests"]==0 and v["skippedTests"]==0' "$RUNNER_TEMP/tablet-summary.json"
       - name: Export panel screenshots
         if: always()
-        run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/tablet.xcresult" --output-path "$RUNNER_TEMP/tablet-shots"
+        run: |
+          if [[ -d "$RUNNER_TEMP/tablet.xcresult" ]]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/tablet.xcresult" --output-path "$RUNNER_TEMP/tablet-shots"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
