@@ -87,6 +87,7 @@ jobs:
             web-v1.1.2-build3) previous_tag=web-v1.1.2-build2 ;;
             web-v1.1.2-build4) previous_tag=web-v1.1.2-build3 ;;
             web-v1.1.3-build1) previous_tag=web-v1.1.2-build4 ;;
+            web-v1.1.4-build1) previous_tag=web-v1.1.3-build1 ;;
           esac
           if [[ -n "$previous_tag" ]]; then
             GH_TOKEN="${{ github.token }}" gh release download "$previous_tag" --repo "$GITHUB_REPOSITORY" --dir previous --pattern '*-Android.apk'

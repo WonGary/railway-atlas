@@ -38,11 +38,20 @@ if(packs.us?.version==="20261223"&&packs.us.dates.includes("20261224")){
  A.amtrak(ny,{f:[f]},{code:"NYP"},now);assert.equal(t.status,"已发");assert.equal(t.estimate-t.planned,120000);
 }
 if(packs.fr.version==="2026-12-23"&&packs.fr.dates.includes("20261224"))assert(lyon.some(t=>t.no==="889461"&&t.when.endsWith("06:12")));
-if(packs.nl.version==="2026-12-24")assert(ams.some(t=>t.no==="8121"&&t.when.endsWith("06:35")&&t.platform==="11a"));
+if(["2026-12-24","2026-12-25"].includes(packs.nl.version))assert(ams.some(t=>t.no==="8121"&&t.when.endsWith("06:35")&&t.platform==="11a"));
 for(const data of [packs.fr,packs.nl,packs.us].filter(Boolean)){
- for(const [id,ci,pi,times]of data.runs){
+ for(const run of data.runs){
+  const id=run[0],ci=run[1],pi=run[2],times=run[3],arrivals=run[11],zone=run[12];
   assert.equal(data.patterns[pi].length,times.length,id);assert.equal(data.days[ci].length,data.dates.length);
   for(const n of data.patterns[pi])assert(data.stations[data.platforms[n][1]]);
+  if(data.provider==="fr"||data.provider==="nl"){
+   assert.equal(arrivals?.length,times.length,`${data.provider} arrivals ${id}`);
+   assert.equal(zone,data.provider==="fr"?"Europe/Paris":"Europe/Amsterdam",`${data.provider} timezone ${id}`);
+   let prior=-1;
+   for(let i=0;i<times.length;i++)for(const minute of [arrivals[i],times[i]])if(minute>=0){
+    assert(minute>=prior,`${data.provider} chronological stop time ${id} ${i}`);prior=minute;
+   }
+  }
  }
 }
 assert.equal(A.stamp(A.start("2027-03-28","Europe/Paris")+12*3600000,"Europe/Paris"),"2027-03-28 12:00");

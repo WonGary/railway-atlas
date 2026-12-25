@@ -14,19 +14,48 @@ struct RailwaySimulationView: View {
     @State private var retry = 0
     @State private var retryTrainID = ""
     @State private var inspectionRevision = 0
-    private var timetable: RailTimetable? { model.timetables.first { $0.id == selectedID } ?? model.timetables.first }
+    @State private var lookupTrain = ""
+    @State private var lookupDate = Self.today
+    @State private var lookupBusy = false
+    @State private var lookupMessage: String?
+    private static var today: String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: Date())
+    }
+    private var timetable: RailTimetable? { model.timetables.first { $0.id == selectedID } }
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasMetrics.m) {
-            PassportTrainLookup(select: choose)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("随附全国时刻快照").font(.headline)
+                TextField("车次", text: $lookupTrain)
+                    .accessibilityLabel("车次").accessibilityIdentifier("snapshot-train")
+                TextField("始发日期 YYYY-MM-DD", text: $lookupDate)
+                    .accessibilityLabel("始发日期").accessibilityIdentifier("snapshot-date")
+                Button("查找车次") { searchDatedTrain() }
+                    .disabled(lookupBusy || lookupTrain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !RailCivilDate.valid(lookupDate))
+                    .accessibilityIdentifier("snapshot-find")
+                if lookupBusy { ProgressView("正在查找日期车次…").controlSize(.small) }
+                if let lookupMessage {
+                    Text(lookupMessage).font(.caption)
+                        .foregroundStyle(lookupMessage.hasPrefix("找到") ? Color.secondary : Color.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }.textFieldStyle(.roundedBorder)
             TimetableLibraryPanel(library: model.library, select: choose)
-            if let timetable {
-                HStack {
+            HStack {
+                if !model.timetables.isEmpty {
                     Picker("已选车次", selection: $selectedID) {
+                        Text("选择车次").tag("")
                         ForEach(model.timetables) { Text("\($0.train) · \($0.serviceDate)").tag($0.id) }
                     }.frame(maxWidth: 350)
-                    Spacer()
-                    Button("导入时刻包", systemImage: "square.and.arrow.down") { importing = true }
                 }
+                Spacer()
+                Button("导入时刻包", systemImage: "square.and.arrow.down") { importing = true }
+            }
+            if let timetable {
                 VStack(alignment: .leading, spacing: AtlasMetrics.m) {
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 6) {
@@ -42,7 +71,8 @@ struct RailwaySimulationView: View {
                     if let route = matchedRoute, routeTimetableID == timetable.id {
                         Button("在主地图沿实际铁路出发", systemImage: "map") {
                             do {
-                                try model.map?.journeyPlayer.start(timetable, route: route)
+                                guard let map = model.map else { throw DataError.invalid("主地图尚未准备好，请稍后重试。") }
+                                try map.journeyPlayer.start(timetable, route: route)
                                 #if os(macOS)
                                 openWindow(id: "main-map")
                                 #else
@@ -97,7 +127,11 @@ struct RailwaySimulationView: View {
             }
             if !Task.isCancelled && retryTrainID == timetable.id { inspectionRevision += 1 }
         }
-        .onAppear { if selectedID.isEmpty { selectedID = model.selectedTrainID.isEmpty ? timetable?.id ?? "" : model.selectedTrainID } }
+        .onAppear {
+            if selectedID.isEmpty {
+                selectedID = model.timetables.first(where: { $0.id == model.selectedTrainID })?.id ?? model.timetables.first?.id ?? ""
+            }
+        }
         .onChange(of: selectedID) { old, id in
             if let map = model.map, map.lineFocus?.inspectionOwner == old { map.clearLineFocus() }
             model.selectedTrainID = id
@@ -124,6 +158,30 @@ struct RailwaySimulationView: View {
         selectedID = item.id
         model.selectedTrainID = item.id
         retry += 1
+    }
+    private func searchDatedTrain() {
+        let number = lookupTrain.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let day = lookupDate
+        lookupBusy = true
+        lookupMessage = nil
+        error = nil; preparing = false
+        selectedID = ""
+        model.selectedTrainID = ""
+        matchedRoute = nil
+        routeTimetableID = ""
+        Task {
+            defer { lookupBusy = false }
+            do {
+                if let table = try await NationalJourneyPaths.shared.timetable(train: number, date: day) {
+                    guard !Task.isCancelled, selectedID.isEmpty, lookupTrain.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == number, lookupDate == day else { return }
+                    choose(table)
+                    lookupMessage = "找到 \(day) 始发的 \(number)。"
+                } else {
+                    guard !Task.isCancelled else { return }
+                    lookupMessage = "快照里没有 \(day) 始发的 \(number)。可改查下方离线时刻库。"
+                }
+            } catch { if !Task.isCancelled { lookupMessage = error.localizedDescription } }
+        }
     }
     private func time(_ minute: Int?) -> String {
         minute.map { RailTimetable.clock(Double($0 * 60), includeSeconds: false) } ?? "—"

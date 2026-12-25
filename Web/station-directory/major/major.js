@@ -104,6 +104,161 @@ globalThis.MajorRail=(()=>{
    cache.set(cacheID,out.map(r=>({...r})));
    return out;
  }
+ function journey(pack,trip,day,boardingStop,stopIndex){
+   if(!pack?.stations||!Array.isArray(pack.dates)||!Array.isArray(pack.runs))throw Error("此运营方没有随包全日计划");
+   const index=pack.dates.indexOf(String(day).replaceAll("-",""));
+   if(index<0)throw Error("该计划表未覆盖此运营日");
+   const found=pack.runs.filter(run=>run[0]===trip&&pack.days[run[1]]?.[index]==="1");
+   if(found.length!==1)throw Error(found.length?"同一运营日有多个时刻版本，暂不能确定":"运营日快照未收录该车次");
+   const run=found[0],path=pack.patterns[run[2]],arrivals=run[11],zone=run[12];
+   if(!Array.isArray(arrivals)||arrivals.length!==path.length||typeof zone!=="string")
+     throw Error("计划快照缺少完整到达时刻，请先更新该运营方时刻表");
+   const calls=path.flatMap((id,i)=>pack.platforms[id]?.[0]===boardingStop?[i]:[]);
+   if(calls.length>1&&!Number.isInteger(stopIndex))throw Error("本站经停多次，请重新选择具体发车时刻");
+   const boarding=Number.isInteger(stopIndex)?(calls.includes(stopIndex)?stopIndex:-1):(calls[0]??-1);
+   if(boarding<0||!(run[3][boarding]>=0)||path.length<2||run[3].length!==path.length)
+     throw Error("本站没有这趟车的可乘车发时");
+   const first=run[3][0];
+   if(!Number.isInteger(first)||first<0)throw Error("缺少始发时刻，无法模拟");
+   const toISO=value=>String(value||"").replace(/^(\d{4})(\d\d)(\d\d)$/,"$1-$2-$3");
+   // Keep the operating day for real-time joins. A 25:00 departure is
+   // 01:00 on the next calendar date in the timetable player.
+   const startDays=Math.floor(first/86400),shift=startDays*1440;
+   const serviceDate=date(toISO(pack.dates[index]),startDays);
+   const stops=path.map((id,i)=>{
+     const station=pack.stations[pack.platforms[id]?.[1]];
+     if(!station||!Number.isFinite(station[1])||!Number.isFinite(station[2]))throw Error("计划停站缺少站点坐标");
+     return {station:station[0],coordinate:[station[1],station[2]],
+       arrival:Number.isInteger(arrivals[i])&&arrivals[i]>=0?Math.floor(arrivals[i]/60)-shift:null,
+       departure:Number.isInteger(run[3][i])&&run[3][i]>=0?Math.floor(run[3][i]/60)-shift:null};
+   });
+   if(boarding>=stops.length-1||!stops.slice(boarding).every((s,i,list)=>
+     (i===0||(s.arrival!=null&&s.arrival>list[i-1].departure))&&
+     (i===list.length-1||(s.departure!=null&&(i===0||s.departure>=s.arrival)))))
+     throw Error("所选区间缺少连续到发时刻，请换一个上车站或车次");
+   return {id:`gtfs:${pack.provider}:${trip}:${day}`,serviceDate,timeZone:zone,train:String(run[5]||run[4]||trip),
+     title:String(run[4]||""),origin:stops[0].station,destination:stops.at(-1).station,boarding,stops,
+     provider:pack.provider,version:toISO(pack.version)};
+ }
+ function pointDistance(a,b){
+   const c=Math.cos((a[0]+b[0])*Math.PI/360);
+   return 111195*Math.hypot(a[0]-b[0],(a[1]-b[1])*c);
+ }
+ // Only consecutive relation members sharing an exact endpoint may form
+ // a longer chain. Normal profile components remain separate.
+ function orderedParts(parts,positions){
+   if(!Array.isArray(positions)||positions.length!==parts.length||parts.length>5000)return [];
+   const out=[],same=(a,b)=>a[0]===b[0]&&a[1]===b[1];
+   let previous=-1,pair=null;
+   for(let i=0;i<parts.length;i++){
+     const rank=positions[i],part=parts[i];
+     if(!Number.isSafeInteger(rank)||rank<0||rank<=previous||!Array.isArray(part)||part.length<2||
+        part.some(p=>!Array.isArray(p)||p.length!==2||!p.every(Number.isFinite)||Math.abs(p[0])>85||Math.abs(p[1])>180))return [];
+     if(rank!==previous+1)pair=null;
+     previous=rank;
+     const first=part[0],last=part.at(-1);
+     if(pair&&pair.count===1&&!same(pair.tail,first)&&!same(pair.tail,last)&&
+        (same(pair.line[0],first)||same(pair.line[0],last))){
+       pair.line.reverse();pair.tail=pair.line.at(-1);
+     }
+     if(!pair||(!same(pair.tail,first)&&!same(pair.tail,last))){
+       pair={line:part.slice(),count:1,tail:last};
+       out.push(pair.line);
+     }else{
+       const forward=same(pair.tail,first);
+       for(let k=1;k<part.length;k++)pair.line.push(part[forward?k:part.length-1-k]);
+       pair.tail=pair.line.at(-1);pair.count++;
+     }
+   }
+   return out;
+ }
+ function sameTrack(a,b){
+   return a.legs.length===b.legs.length&&a.legs.every((leg,i)=>
+     leg.length===b.legs[i].length&&leg.every((p,j)=>pointDistance(p,b.legs[i][j])<0.1));
+ }
+ function matchedRoute(profile,stops){
+   if(!Array.isArray(stops)||stops.length<2||stops.some(s=>!Array.isArray(s.coordinate)||s.coordinate.length!==2||
+       !s.coordinate.every(Number.isFinite)))return null;
+   const options=[];
+   const parts=profile?.parts||[];
+   const lines=profile?.positions?orderedParts(parts,profile.positions):parts;
+   for(const source of lines){
+     if(!Array.isArray(source)||source.length<2||source.some(p=>!Array.isArray(p)||p.length!==2||!p.every(Number.isFinite)))continue;
+     for(const reverse of [false,true]){
+       const line=reverse?source.slice().reverse():source,offsets=[0];
+       for(let i=1;i<line.length;i++)offsets.push(offsets.at(-1)+pointDistance(line[i-1],line[i]));
+       if(!Number.isFinite(offsets.at(-1))||offsets.at(-1)<=0)continue;
+       const candidates=stops.map(stop=>{
+         const rows=[];
+         for(let i=1;i<line.length;i++){
+           const a=line[i-1],b=line[i],cos=Math.cos(stop.coordinate[0]*Math.PI/180),
+             dx=(b[1]-a[1])*111195*cos,dy=(b[0]-a[0])*111195,
+             px=(stop.coordinate[1]-a[1])*111195*cos,py=(stop.coordinate[0]-a[0])*111195,
+             f=Math.max(0,Math.min(1,(px*dx+py*dy)/Math.max(1e-12,dx*dx+dy*dy))),
+             point=[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f],
+             offset=offsets[i-1]+(offsets[i]-offsets[i-1])*f,
+             distance=pointDistance(point,stop.coordinate);
+           if(distance<=450)rows.push({point,offset,distance});
+         }
+         rows.sort((a,b)=>a.offset-b.offset);
+         // Use the closest projection within each nearby run of segments,
+         // keeping separate visits to the same stop on a loop.
+         const local=[];
+         for(let i=0;i<rows.length;i++){
+           if(i===0||rows[i].offset-rows[i-1].offset>80)local.push(rows[i]);
+           else if(rows[i].distance<local.at(-1).distance)local[local.length-1]=rows[i];
+         }
+         return local.slice(0,80);
+       });
+       if(candidates.some(a=>!a.length))continue;
+       let states=candidates[0].map(row=>({row,cost:row.distance**2,chain:[row]}));
+       for(let i=1;i<candidates.length;i++){
+         const direct=pointDistance(stops[i-1].coordinate,stops[i].coordinate),next=[];
+         for(const row of candidates[i]){
+           let win=null;
+           for(const prior of states){
+             const length=row.offset-prior.row.offset;
+             if(length<Math.max(80,direct*.72)||length>Math.max(1200,direct*5))continue;
+             const cost=prior.cost+row.distance**2+(length-direct*1.15)**2*.0002;
+             if(!win||cost<win.cost)win={row,cost,chain:[...prior.chain,row]};
+           }
+           if(win)next.push(win);
+         }
+         states=next;if(!states.length)break;
+       }
+       for(const state of states){
+         const mean=Math.sqrt(state.cost/stops.length),maximum=Math.max(...state.chain.map(r=>r.distance)),
+           score=mean+maximum*.25;
+         if(maximum>350||mean>200||score>300)continue;
+         const slice=(start,end)=>{
+           if(end<=start)return[];
+           const at=offset=>{
+             let i=1;while(i<offsets.length-1&&offsets[i]<offset)i++;
+             const span=offsets[i]-offsets[i-1],f=span?(offset-offsets[i-1])/span:0,a=line[i-1],b=line[i];
+             return [a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f];
+           };
+           const first=at(start),points=[first];
+           for(let i=1;i<offsets.length-1;i++)if(offsets[i]>start&&offsets[i]<end)points.push(line[i]);
+           points.push(at(end));
+           if(points.some((p,i)=>i&&pointDistance(points[i-1],p)>2000))return[];
+           return points;
+         };
+         const legs=state.chain.slice(1).map((row,i)=>slice(state.chain[i].offset,row.offset));
+         if(legs.some(part=>part.length<2))continue;
+         const value={legs,matchedStops:state.chain.map(r=>r.point),
+           maxStationOffsetMetres:Math.round(maximum),meanStationOffsetMetres:Math.round(mean),
+           score,reversed:reverse};
+         if(!options.some(a=>sameTrack(a,value))){
+           options.push(value);
+           options.sort((a,b)=>a.score-b.score);
+           if(options.length>2)options.pop();
+         }
+       }
+     }
+   }
+   if(options.length>1&&options[1].score-options[0].score<30)return null;
+   return options[0]||null;
+ }
  function startLabel(day,target){return day===target?"":"运营日 "+day}
  // GTFS Realtime: bounded, read-only wire reader. Ignore extensions except
  // documented TripUpdate, stop IDs and optional platform, never infer run identity.
@@ -442,5 +597,6 @@ globalThis.MajorRail=(()=>{
    return result;
  }
 
- return {extra,related,advisory,central,region,parseBoard,serviceInfo,area,match,stamp,start,url,page,timetable,jrList,wire,realtime,amtrak,jrPage,planFor,stationLinks};
+ return {extra,related,advisory,central,region,parseBoard,serviceInfo,area,match,stamp,start,url,page,timetable,journey,matchedRoute,orderedParts,sameTrack,
+   jrList,wire,realtime,amtrak,jrPage,planFor,stationLinks};
 })();

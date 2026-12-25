@@ -193,7 +193,7 @@ actor BasemapNetwork {
         }
         let task=Task<Data,Error> {
             var request=URLRequest(url:url,timeoutInterval:15)
-            request.setValue("RailwayAtlas/1.1.3 (https://github.com/WonGary/railway-atlas)",forHTTPHeaderField:"User-Agent")
+            request.setValue("RailwayAtlas/1.1.4 (https://github.com/WonGary/railway-atlas)",forHTTPHeaderField:"User-Agent")
             let (data,response)=try await imagerySession.data(for:request)
             guard let http=response as? HTTPURLResponse else {throw URLError(.badServerResponse)}
             if http.statusCode==403 || http.statusCode==429 {

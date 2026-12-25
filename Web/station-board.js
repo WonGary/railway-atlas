@@ -226,7 +226,7 @@ const StationOperations = (() => {
           if(summary?.ok&&!planData.has(key)){
             const data=await summary.json();
             const code=p.pid.slice(key.length+1);
-            if(data?.provider===key&&data.index?.[code]&&data.stations?.[code]?.[4]===code){
+            if(data?.provider===key&&data.index?.[code]&&data.stations?.[code]?.[4]===code&&Array.isArray(data.runs?.[0]?.[11])&&typeof data.runs[0][12]==="string"){
               planData.set(key,Promise.resolve(data));
             }
           }
@@ -297,6 +297,11 @@ const StationOperations = (() => {
     const api=MajorRail,key=api.region(p);
     if(!key)return;
     let job,offset=0,limit=8,filter="",data,context,pack,trail=[],loading=false;
+    let journeySequence=0,journeyController=null;
+    function cancelJourney(){
+      journeySequence++;journeyController?.abort();journeyController=null;
+    }
+    signal.addEventListener("abort",cancelJourney,{once:true});
     const title=node("h4","本站发车与运行信息"),meta=node("div"),tools=node("div","","operations-tools"),
       output=node("div"),links=node("div"),searchText=node("input"),company=node("select"),dates=node("select");
     company.setAttribute("aria-label","班次运营商");
@@ -304,8 +309,8 @@ const StationOperations = (() => {
     searchText.placeholder="车次或目的地";searchText.type="search";searchText.setAttribute("aria-label",searchText.placeholder);
     for(let i=-1;i<=7;i++)dates.add(new Option((["昨天","今天","明天"][i+1]||i+" 天后"),i));
     dates.value="0";dates.onchange=()=>{offset=Number(dates.value);load()};
-    company.onchange=()=>{filter=company.value;limit=8;paint()};
-    searchText.oninput=()=>{limit=8;paint()};
+    company.onchange=()=>{cancelJourney();filter=company.value;limit=8;paint()};
+    searchText.oninput=()=>{cancelJourney();limit=8;paint()};
     tools.classList.add("departure-tools");tools.append(dates,company,searchText);
     title.className="departure-heading";title.textContent="发车";
     title.append(node("span",({de:"DBF",gb:"National Rail",us:"Amtrak",fr:"SNCF",nl:"OVapi",jr:"JR 东日本"})[api.area(p)]||""));
@@ -353,6 +358,86 @@ const StationOperations = (() => {
           LineFocus.set("计划线路 · "+r.service,[pack.shapes[r.shape]],[],{fittedLine:true,note:"Amtrak GTFS · "+r.when});
           LineFocus.fitSelection();
         }));
+        if(["fr","nl","us"].includes(key)&&r.id&&r.day&&r.stop){
+          const originNames={fr:"SNCF",nl:"荷兰铁路",us:"Amtrak"};
+          const journeyButton=button("从本站开始沿线旅行",async()=>{
+            const token=++journeySequence;
+            journeyController?.abort();
+            journeyController=new AbortController();
+            const travelSignal=AbortSignal.any([signal,journeyController.signal]);
+            journeyButton.disabled=true;journeyButton.textContent="正在匹配沿线轨道…";
+            try{
+              travelSignal.throwIfAborted();
+              const run=api.journey(pack,r.id,r.day,r.stop,r.index),first=run.boarding,
+                boarded=run.stops.slice(first),offset=Math.floor((boarded[0].departure??boarded[0].arrival??0)/1440),
+                stops=boarded.map((s,i)=>({name:s.station,arrival:i===0?null:s.arrival==null?null:s.arrival-offset*1440,
+                  departure:i===boarded.length-1?null:s.departure==null?null:s.departure-offset*1440,coordinate:s.coordinate}));
+              const departure=stops[0].departure;
+              if(!Number.isInteger(departure)||stops.length<2)throw Error("本站没有完整的后续停站时刻。");
+              let geometry=null,source="",sourceURL="";
+              if(key==="us"&&r.shape&&pack.shapes?.[r.shape]){
+                const points=pack.shapes[r.shape].map(p=>Array.isArray(p)&&p.length>=2?[p[0],p[1]]:null);
+                if(points.some(p=>!p||!p.every(Number.isFinite)))throw Error("Amtrak 计划轨迹含无效坐标。");
+                geometry=api.matchedRoute({parts:[points]},stops);
+                source=`${originNames[key]} GTFS shape ${r.shape}`;
+                sourceURL="https://content.amtrak.com/content/gtfs/GTFS.zip";
+              }else{
+                if(typeof RouteProfile==="undefined")throw Error("地图线路匹配器尚未载入。");
+                const normalize=value=>String(value||"").toLocaleLowerCase().normalize("NFKD").replace(/\p{M}/gu,"")
+                  .replace(/[^\p{L}\p{N}]/gu,"");
+                const wanted=normalize(r.to),related=new Set(r.relations||[]),
+                  candidates=board.routes.filter(candidate=>
+                    (candidate.mode??candidate.tags?.route)==="train"&&/^relation\/[1-9]\d*$/.test(candidate.id)&&
+                    (!related.size||related.has(candidate.id)));
+                candidates.sort((a,b)=>{
+                  const to=value=>normalize(value.to??value.tags?.to??"");
+                  return Number(to(b)===wanted)-Number(to(a)===wanted);
+                });
+                const directed=candidates.filter(c=>wanted&&normalize(c.to??c.tags?.to)===wanted);
+                const choices=directed.length?directed:candidates;
+                let lastError="",matches=[];
+                for(const candidate of choices.slice(0,6)){
+                  try{
+                    travelSignal.throwIfAborted();
+                    const profile=await RouteProfile.journeyProfile(candidate,travelSignal);
+                    const parts=(profile.parts||[]).map(part=>part.map(([lon,lat])=>[lat,lon]));
+                    const match=api.matchedRoute({parts,positions:profile.positions},stops);
+                    if(match&&!matches.some(row=>api.sameTrack(row.match,match)))matches.push({candidate,match});
+                  }catch(error){
+                    if(travelSignal.aborted)throw error;
+                    if(error.name==="AbortError"||error.name==="TimeoutError")throw Error("线路查询超时，请重试。");
+                    lastError=error.message;
+                  }
+                }
+                matches.sort((a,b)=>a.match.score-b.match.score);
+                if(matches.length>1&&matches[1].match.score-matches[0].match.score<30)
+                  throw Error("已找到多个同样接近的列车线路，无法唯一确定实际径路，未启动。");
+                if(matches[0]) {
+                  geometry=matches[0].match;
+                  source="OSM 轨道成员 · "+matches[0].candidate.name;
+                  sourceURL=`https://www.openstreetmap.org/${matches[0].candidate.id}`;
+                }
+                if(!geometry)throw Error(choices.length
+                  ? `已找到${originNames[key]}全程时刻，但候选 OSM 线路没有按站序匹配成连续轨迹${lastError?" · "+lastError:""}。未开始播放。`
+                  : `已找到${originNames[key]}全程时刻，但本站没有可核对的 OSM 列车线路。未开始播放。`);
+              }
+              travelSignal.throwIfAborted();
+              if(token!==journeySequence||!active()||!data.departures.some(x=>x.id===r.id&&x.stop===r.stop&&x.day===r.day&&x.index===r.index))throw new DOMException("旧的列车选择已取消","AbortError");
+              if(!geometry||geometry.legs.length!==stops.length-1)throw Error("全程线路不完整或未能连续匹配，未开始播放。");
+              const dateOffset=StationCatalog.day(run.serviceDate,offset),
+                route={id:`${run.id}/section/${first}-${run.stops.length-1}`,train:run.train,serviceDate:dateOffset,
+                  stops:stops.map(s=>({...s,arrival:s.arrival,departure:s.departure})),legs:geometry.legs,
+                  stopCoordinates:geometry.matchedStops,geometryAvailable:true,
+                  geometryKinds:geometry.legs.map(()=>3),timeZone:run.timeZone,
+                  source:{title:source,url:sourceURL,note:`${originNames[key]} ${run.version} · GTFS 运营时区 ${run.timeZone}。按上车区间和停站顺序匹配计划轨迹，仅供模拟。`}};
+              displayTimetableJourney(route);
+              startPlayback();
+            }catch(error){if(!travelSignal.aborted&&active())showToast(error.message||"无法匹配这趟列车的连续线路。");}
+            finally{journeyButton.disabled=false;journeyButton.textContent="从本站开始沿线旅行";if(token===journeySequence)journeyController=null;}
+          });
+          item.append(journeyButton);
+          if(key==="us")item.append(node("small","播放按美东运营时区，站牌按车站当地时间。"));
+        }
         if(r.points&&r.stops){
           const calls=node("div","","route-profile-stops");
           r.stops.forEach((name,i)=>calls.append(button(name,()=>{
@@ -367,13 +452,13 @@ const StationOperations = (() => {
       for(const o of data.options.filter(o=>o.external||!(/\/tt\d+\/|\/train\/\d+\//.test(o.url))))links.append(link(o.name,o.url));
       for(const o of next.slice(0,limit))links.append(button(o.name,()=>{trail.push({...o,line:trail[0]?.name.split(" · ")[0]});load()}));
       if(key==="us")links.append(button("更新本机 Amtrak 时刻表",()=>{
-        planData.delete(key);usRefresh=true;majorPanel(p,signal,active,container,board,search);
+        cancelJourney();planData.delete(key);usRefresh=true;majorPanel(p,signal,active,container,board,search);
       }));
       if(entries.length>limit||next.length>limit)links.append(button("再显示 20 条",()=>{limit+=20;paint()}));
     }
     container.addEventListener("relations",paint);
     async function load(){
-      job?.abort();job=new AbortController();const local=job.signal;
+      cancelJourney();job?.abort();job=new AbortController();const local=job.signal;
       const now=Date.now();
       limit=8;filter="";searchText.value="";
       context=api.planFor(p,pack,now,offset);

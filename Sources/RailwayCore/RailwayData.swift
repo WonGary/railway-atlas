@@ -567,7 +567,7 @@ public actor RailWayLookup {
         url.queryItems=[URLQueryItem(name:"query",value:prefix+"\n"+body)]
         var request=URLRequest(url:url.url!,timeoutInterval:15)
         request.setValue("application/sparql-results+json",forHTTPHeaderField:"Accept")
-        request.setValue("RailwayAtlas/1.1.3 (https://github.com/WonGary/railway-atlas)",forHTTPHeaderField:"User-Agent")
+        request.setValue("RailwayAtlas/1.1.4 (https://github.com/WonGary/railway-atlas)",forHTTPHeaderField:"User-Agent")
         let (bytes,response)=try await URLSession.shared.bytes(for:request)
         defer {bytes.task.cancel()}
         guard let http=response as? HTTPURLResponse else {throw URLError(.badServerResponse)}
@@ -677,6 +677,33 @@ public actor RailWayLookup {
         return result
     }
 
+    /// Preserve repeated ways and member order. Never join a general
+    /// unordered profile as though it were an ordered train itinerary.
+    public func journeyProfile(_ route:RailRoute) async throws ->RailRouteProfile {
+        let id=try number(route.id,"relation")
+        let rows=try await query("""
+        SELECT ?idx ?way ?g WHERE {
+          m:\(id) m:member ?entry . ?entry m:member_id ?way; m:member_pos ?idx .
+          ?way a osm:way; k:railway ?kind; geo:hasGeometry/geo:asWKT ?g .
+          VALUES ?kind {"rail" "narrow_gauge" "light_rail" "subway" "monorail" "tram" "funicular"}
+        } ORDER BY ?idx LIMIT 5001
+        """)
+        guard !rows.isEmpty,rows.count<=5000 else{throw DataError.invalid("暂无有序轨道成员或已超出上限")}
+        var members=[RailLine](),previous = -1
+        for row in rows {
+            guard let rank=Int(row["idx"]?.value ?? ""),rank>previous,var segment=way(row) else{
+                throw DataError.invalid("线路成员或轨道顺序不明确")
+            }
+            previous=rank
+            segment.tags["atlas:position"]=String(rank)
+            members.append(segment)
+        }
+        let raw:[String:Any]=["type":"Feature","id":id,"properties":["label":route.name],
+            "geometry":["type":"MultiLineString","coordinates":members.map{$0.coordinates.map{[$0.longitude,$0.latitude]}}]]
+        var result=try RailRouteProfile.decode(JSONSerialization.data(withJSONObject:raw),relationID:route.id,fetchedAt:.now,limit:5000)
+        result.memberTracks=members.map{$0.tags}
+        return result
+    }
     public func profile(_ route:RailRoute) async throws ->RailRouteProfile {
         let id=try number(route.id,"relation")
         let rows=try await query("""

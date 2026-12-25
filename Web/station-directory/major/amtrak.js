@@ -107,12 +107,15 @@ globalThis.AmtrakFeed=(()=>{
    rows("stop_times",r=>{
      const trip=trips.get(r.trip_id);if(!trip)return;
      if(!stops.has(r.stop_id)||!Number.isSafeInteger(+r.stop_sequence)||trip.calls.length>800)reject();
-     const [h,m,s]=r.departure_time.split(":").map(Number);
-     let v=-1;
-     if(r.departure_time&&(!r.pickup_type||r.pickup_type==="0")){
-       v=h*3600+m*60+s;if(!(v>=0&&h<=120&&m<60&&s<60))reject();
-     }
-     trip.calls.push([+r.stop_sequence,r.stop_id,v]);
+     const clock=value=>{
+       if(!value)return -1;
+       const [h,m,s]=value.split(":").map(Number);
+       if(!Number.isInteger(h)||!Number.isInteger(m)||!Number.isInteger(s)||h<0||h>120||m<0||m>=60||s<0||s>=60)reject();
+       return h*3600+m*60+s;
+     };
+     const arrival=(!r.drop_off_type||r.drop_off_type==="0")?clock(r.arrival_time):-1;
+     const departure=(!r.pickup_type||r.pickup_type==="0")?clock(r.departure_time):-1;
+     trip.calls.push([+r.stop_sequence,r.stop_id,arrival,departure]);
    });
    const shapes=Object.create(null),seq=new Map();
    if(files.has("shapes.txt"))rows("shapes",r=>{
@@ -132,8 +135,10 @@ globalThis.AmtrakFeed=(()=>{
      });
      for(const k of new Set(calls.map(c=>c[1])))(index[k]??=[]).push(runs.length);
      const route=routes.get(t.route_id),label=route.route_short_name||route.route_long_name;
-     const times=calls.map(c=>c[2]);times[times.length-1]=-1;
-     runs.push([id,ci,patterns.push(path)-1,times,label,t.trip_short_name||"",t.trip_headsign||stops.get(calls.at(-1)[1])[0],"Amtrak",route.route_long_name,t.route_id,t.shape_id||null]);
+     const arrivals=calls.map(c=>c[2]);arrivals[0]=-1;
+     const times=calls.map(c=>c[3]);times[times.length-1]=-1;
+     runs.push([id,ci,patterns.push(path)-1,times,label,t.trip_short_name||"",t.trip_headsign||stops.get(calls.at(-1)[1])[0],
+       "Amtrak",route.route_long_name,t.route_id,t.shape_id||null,arrivals,"America/New_York"]);
    }
    if(!runs.length||!stations.NYP||!stations.WAS)reject();
    return {version:info.feed_version,valid:[info.feed_start_date,info.feed_end_date],provider:"us",days,dates,patterns,platforms,stations,index,runs,shapes};

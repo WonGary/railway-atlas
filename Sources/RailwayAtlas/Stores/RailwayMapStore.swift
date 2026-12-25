@@ -389,6 +389,11 @@ final class RailwayMapStore: ObservableObject {
         labelRevision+=1
     }
 
+    func journeyRouteProfile(_ route: RailRoute) async throws -> RailRouteProfile {
+        guard mapMode == .apple else { throw DataError.invalid("离线模式无法读取新的列车线路几何") }
+        return try await RailWayLookup.shared.journeyProfile(route)
+    }
+
     func focusRelation(_ route: RailRoute) {
         let choices=discoveredRoutes, note=trackNotice
         focusRelation(route, near: selection?.coordinate ?? Coordinate(region.center.latitude, region.center.longitude), selectedLine: nil)
