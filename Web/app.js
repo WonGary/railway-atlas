@@ -422,7 +422,10 @@ function setPlaybackVisible(visible) {
   if (visible && !state.playbackVisible) $("followJourney").checked = true;
   state.playbackVisible = visible;
   $("playbackBar").hidden = !visible;
-  if (!visible) stopPlayback();
+  if (!visible) {
+    stopPlayback();$("statsToggle").setAttribute("aria-expanded","false");
+    $("runInfo").hidden=true;$("statsToggle").lastElementChild.textContent="详情";
+  }
   updateJourneyControl();
 }
 
@@ -567,6 +570,7 @@ function updatePlaybackBounds() {
   $("playJourney").disabled = input.disabled;
   $("followJourney").disabled = input.disabled;
   input.setAttribute("aria-label", `${route?.train || "列车"} 沿线旅行进度`);
+  $("playbackBar").classList.toggle("simulated-rail",!!route?.referenceSimulation);
   $("playbackTrain").textContent = route?.train || "沿线旅行";
   $("playbackTrain").title = route ? routeTitle(route)+(route.referenceSimulation?" · 参考模拟 · "+route.clockLabel:"") : "";
   state.playbackSeconds = start * 60;
@@ -1091,7 +1095,15 @@ function updatePlayback(value = Number($("journeyProgress").value), camera = "pr
     if ($("playbackClock").textContent !== shown) $("playbackClock").textContent = shown;
     const info = RailRunInfo.describe(state.route, seconds);
     if ($("playbackPhase").textContent !== info.phase) $("playbackPhase").textContent = info.phase;
-    if ($("runInfo").textContent !== info.detail) $("runInfo").textContent = info.detail;
+    if ($("runInfo").dataset.full !== info.detail) {
+      $("runInfo").dataset.full=info.detail;
+      const metrics=info.detail.split(" · ");
+      $("runInfo").textContent=metrics.slice(1).join(" · ");
+      $("statsToggle").disabled=metrics.length<2;
+      $("statsToggle").lastElementChild.hidden=metrics.length<2;
+      $("nextStopInfo").textContent=metrics[0]||"暂无运行数据";
+      $("statsToggle").title=info.detail;
+    }
   }
   const position = coordinateAtJourneyTime(seconds);
   if (position && state.playbackMarker) {
@@ -1126,7 +1138,7 @@ function startPlayback() {
   };
   state.playbackTimer = requestAnimationFrame(frame);
   revealJourneyMapOnPhone();
-  showToast(`${state.route.train} 已出发，可暂停或拖动进度。`);
+  if(!state.route.referenceSimulation)showToast(`${state.route.train} 已出发，可暂停或拖动进度。`);
 }
 
 function renderStationList() {
@@ -1455,9 +1467,12 @@ function renderDirectory() {
   }
   if (city && !state.metroDetails.has(city.id)) directoryStatus.push(`${city.name}详细资料尚未加载`);
   else if (loadedNames.length) directoryStatus.push(`已加载${loadedNames.join("、")}`);
-  else directoryStatus.push("可从上方选择城市加载轨道线路和车站");
+
   if(items.length||(!loading&&!failed.length))directoryStatus.push(`显示 ${visibleResults.length} / ${items.length} 个匹配结果`);
   $("directoryStatus").textContent = directoryStatus.join(" · ");
+  const page=$("stationSearch").closest(".workspace-page");
+  page.classList.toggle("has-station-query",!!query);
+  page.classList.toggle("city-filtered",!!selectedCityID);
   const empty=loading?"正在查找车站…":failed.length?"当前只显示已载入的资料。":"没有匹配的车站。可更换搜索词或选择其他城市。";
   const focusID=document.activeElement?.dataset?.worldNode;
   $("directoryList").innerHTML=visibleResults.join("")||'<p class="panel-note">'+empty+'</p>';
@@ -2304,6 +2319,7 @@ function setupPanels() {
     MapWindows.forget($("workspacePanel"));
     setWorkspaceOpen(true);
     setWorkspaceView("stations");
+    $("intlRoutes").open=false;
     $("stationSearch").focus({preventScroll:true});
     $("stationSearch").select();
     requestAnimationFrame(()=>{
@@ -2315,6 +2331,25 @@ function setupPanels() {
     document.querySelector(".workspace-content").scrollTop=0;
   };
   quick.addEventListener("click",searchStations);
+  $("quickRide").onclick=()=>{
+    if(document.querySelector("dialog[open]"))return;
+    MapWindows.forget($("workspacePanel"));
+    setWorkspaceOpen(true);setWorkspaceView("stations");
+    $("intlRoutes").open=true;
+    const search=$("intlChoices").querySelector("input");
+    if(search&&search.value){search.value="";search.dispatchEvent(new Event("input"))}
+    requestAnimationFrame(()=>{
+      const panel=document.querySelector(".workspace-content");
+      panel.scrollTop+=$("intlRoutes").getBoundingClientRect().top-panel.getBoundingClientRect().top-8;
+      $("intlRoutes").querySelector("summary").focus({preventScroll:true});
+    });
+  };
+  $("statsToggle").onclick=()=>{
+    const show=$("runInfo").hidden;
+    $("runInfo").hidden=!show;
+    $("statsToggle").setAttribute("aria-expanded",String(show));
+    $("statsToggle").lastElementChild.textContent=show?"收起":"详情";
+  };
   document.addEventListener("keydown",event=>{
     if(event.isComposing || event.defaultPrevented || event.altKey || event.shiftKey ||
        document.querySelector("dialog[open]") || document.body.classList.contains("assistant-window"))return;
@@ -2539,7 +2574,9 @@ let journeyRequest = 0;
 function displayTimetableJourney(route, interval) {
   if (!journeyOpen()) state.journeyCamera={center:state.map.getCenter(),zoom:state.map.getZoom()};
   state.routes=[...state.routes.filter(item=>item.id!==route.id),route];
-  populateRoutePicker(); setWorkspaceView("route"); setWorkspaceOpen(true); setPlaybackVisible(true); selectRoute(route.id, interval);
+  populateRoutePicker(); setWorkspaceView("route"); setWorkspaceOpen(!route.referenceSimulation);
+  if(route.referenceSimulation)$("infoPanel").hidden=true;
+  setPlaybackVisible(true);selectRoute(route.id, interval);
   revealJourneyMapOnPhone();
 }
 async function openTimetableJourney(timetable, trip, interval) {

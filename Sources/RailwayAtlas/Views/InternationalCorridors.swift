@@ -234,6 +234,60 @@ actor CorridorPlayer {
     }
 }
 
+// Keep route identity and operational controls separate. The background is
+// drawn at the container's width, independent of platform asset catalogs.
+private struct CorridorBanner: View {
+    let title: String
+    let caption: String
+    var expanded: Bool? = nil
+
+    var body: some View {
+        HStack(alignment:.top,spacing:10) {
+            VStack(alignment:.leading,spacing:6) {
+                Label(title,systemImage:"tram.fill").atlasFont(.headline)
+                Text(caption).atlasFont(.caption).foregroundStyle(Color.white.opacity(0.87))
+                    .fixedSize(horizontal:false,vertical:true)
+            }
+            Spacer(minLength:0)
+            if let expanded {
+                Image(systemName:expanded ? "chevron.up" : "chevron.down")
+                    .font(.caption.weight(.bold)).padding(7).background(.white.opacity(0.14),in:Circle())
+            }
+        }
+        .foregroundStyle(.white).padding(.horizontal,15).padding(.top,15).padding(.bottom,37)
+        .background {
+            ZStack {
+                LinearGradient(colors:[Color(red:0.04,green:0.19,blue:0.24),Color(red:0.09,green:0.35,blue:0.37)],
+                               startPoint:.topLeading,endPoint:.bottomTrailing)
+                Canvas { c,size in
+                    let w=size.width, h=size.height
+                    func fill(_ points:[CGPoint],_ color:Color) {
+                        var path=Path()
+                        path.addLines(points);path.closeSubpath()
+                        c.fill(path,with:.color(color))
+                    }
+                    c.fill(Path(ellipseIn:CGRect(x:w-64,y:h-49,width:32,height:32)),with:.color(Color(red:1,green:0.71,blue:0.42)))
+                    fill([.init(x:0,y:h),.init(x:w*0.45,y:h-11),.init(x:w*0.65,y:h-34),
+                          .init(x:w*0.77,y:h-22),.init(x:w-21,y:h-41),.init(x:w,y:h-28),
+                          .init(x:w,y:h)],Color(red:0.34,green:0.57,blue:0.56))
+                    let navy=Color(red:0.04,green:0.16,blue:0.21)
+                    fill([.init(x:0,y:h-21),.init(x:w*0.40,y:h-11),.init(x:w*0.62,y:h-5),
+                          .init(x:w,y:h-35),.init(x:w,y:h),.init(x:0,y:h)],navy)
+                    c.fill(Path(CGRect(x:0,y:h-15,width:w,height:2)),with:.color(navy))
+                    for i in 0..<4 {
+                        let x=w*0.52+CGFloat(i-2)*30
+                        c.fill(Path(roundedRect:CGRect(x:x,y:h-21,width:29,height:5),cornerRadius:1.5),
+                               with:.color(Color(red:1,green:0.86,blue:0.66)))
+                        for j in 0..<5 {
+                            c.fill(Path(CGRect(x:x+3+CGFloat(j)*5,y:h-20,width:3,height:2)),with:.color(navy))
+                        }
+                    }
+                }.accessibilityHidden(true)
+            }
+        }.clipShape(RoundedRectangle(cornerRadius:16,style:.continuous))
+    }
+}
+
 @MainActor
 struct CorridorPicker: View {
     @EnvironmentObject private var map: RailwayMapStore
@@ -241,10 +295,12 @@ struct CorridorPicker: View {
     @State private var query = ""
     @State private var expanded = false
     var body: some View {
-        DisclosureGroup("国际列车 · 选线旅行", isExpanded: $expanded) {
+        VStack(alignment:.leading,spacing:10) {
+            Button { expanded.toggle() } label: {
+                CorridorBanner(title:"国际列车 · 选线旅行",caption:"6 个国家   ·   10 条线路   ·   31 个车次",expanded:expanded)
+            }.buttonStyle(.plain).accessibilityValue(expanded ? "已展开" : "已收起")
             if expanded {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("计划时刻 · 选车后可改上车站、日期和下车站").font(.caption).foregroundStyle(.secondary)
                     Picker("沿线国家", selection:$country) {
                         Text("全部国家").tag("")
                         ForEach(CorridorIndex.countries.keys.sorted(), id:\.self) { key in
@@ -261,12 +317,17 @@ struct CorridorPicker: View {
                             guard let p = CorridorIndex.pins.first(where: { $0.code == row.fromKey }) else { return }
                             map.select(p.selection(train:row.train,date:row.day))
                         } label: {
-                            VStack(alignment:.leading,spacing:4) {
-                                Text(row.train + " · " + row.head + " → " + row.to).font(.subheadline.weight(.semibold))
-                                Text(row.detail)
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }.frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
-                        }.buttonStyle(.bordered)
+                            HStack(alignment:.firstTextBaseline,spacing:10) {
+                                Text(row.train).atlasFont(.headline).foregroundStyle(Color.railwayAccent)
+                                    .fixedSize().monospacedDigit()
+                                VStack(alignment:.leading,spacing:5) {
+                                    Text(row.head+" → "+row.to).atlasFont(.subheadline.weight(.semibold))
+                                    Text(row.detail).atlasFont(.caption).foregroundStyle(.secondary)
+                                }.frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
+                                Image(systemName:"chevron.right").font(.caption2).foregroundStyle(.secondary)
+                            }.padding(.vertical,6).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Divider()
                     }
                 }.padding(.top,6)
             }
@@ -295,18 +356,12 @@ struct CorridorStationView: View {
     var body: some View {
         VStack(alignment:.leading,spacing:0) {
             if let b=board {
-                VStack(alignment:.leading,spacing:8) {
-                    HStack {
-                        Label("国际列车",systemImage:"tram").font(.headline)
-                        Spacer()
-                        Text(b.country+" · "+b.zone).font(.caption)
-                    }
-                    Text(b.english+" · 计划时刻").font(.caption).foregroundStyle(.secondary)
+                VStack(alignment:.leading,spacing:12) {
+                    CorridorBanner(title:"国际列车",caption:b.english+"  ·  "+b.country+"  ·  "+b.zone)
                     Picker("上车日期",selection:$day) {
                         ForEach(b.dates,id:\.self){ Text($0).tag($0) }
                     }.pickerStyle(.menu)
                     TextField("车次或目的地",text:$query).textFieldStyle(.roundedBorder)
-                    dateLookup(b)
                     if !status.isEmpty {Text(status).font(.caption).fixedSize(horizontal:false,vertical:true)}
                     let rows=b.rows.filter { $0.date==day && CorridorIndex.match($0.id,query) }
                     if rows.isEmpty { Text("此快照没有匹配车次，可换日期或清除筛选。").font(.caption) }
@@ -320,9 +375,11 @@ struct CorridorStationView: View {
                             map.select(pin.selection(train:row.train,date:String(stamp.prefix(10))))
                         }
                     }
-                    Text("哈铁公开站牌 · 各站使用铁路时钟。地图沿 OSM 参考轨道模拟，无实时位置。")
+                    Divider()
+                    dateLookup(b)
+                    Text("按上车站时钟模拟 · 哈铁计划与 OSM 参考轨道，非实时定位")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                }.padding(10).background(.secondary.opacity(0.06),in:RoundedRectangle(cornerRadius:11))
+                }.padding(12).background(.secondary.opacity(0.055),in:RoundedRectangle(cornerRadius:19))
             }
         }
         .onChange(of:day) { _,_ in if actionTag != day+query {cancel();prepare()} }
@@ -429,17 +486,18 @@ private struct CorridorDeparture:View {
     let jump:(CorridorCall)->Void
     @State private var endpoint:Int?
     var body:some View {
-        VStack(alignment:.leading,spacing:6) {
-            HStack {
-                Text(row.when).font(.headline.monospacedDigit())
-                Text(row.train).font(.headline)
+        VStack(alignment:.leading,spacing:10) {
+            HStack(spacing:10) {
+                Text(row.when).atlasFont(.title2.weight(.semibold)).monospacedDigit()
+                Text(row.train).atlasFont(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.railwayAccent).padding(.horizontal,8).padding(.vertical,4)
+                    .background(Color.railwayAccent.opacity(0.11),in:Capsule())
                 Spacer(minLength:0)
                 Text(row.terminal ? (row.beyond.isEmpty ? "到达" : "区间止点") : (row.beyond.isEmpty ? "计划" : "区间示例"))
                     .font(.caption).foregroundStyle(.secondary)
             }
             Text(row.terminal ? "从"+row.head+"到达" : (row.beyond.isEmpty ? "往"+row.to : "本段至"+row.to+" · 原车往"+row.beyond))
-                .font(.subheadline.weight(.medium))
-            if !row.carrier.isEmpty {Text(row.carrier).font(.caption).foregroundStyle(.secondary)}
+                .atlasFont(.headline).fixedSize(horizontal:false,vertical:true)
             DisclosureGroup("\(row.calls.count) 站 · 经停时刻与来源") {
                 ForEach(row.calls.indices,id:\.self) { i in
                     let c=row.calls[i]
@@ -453,6 +511,7 @@ private struct CorridorDeparture:View {
                         }.frame(maxWidth:.infinity,alignment:.leading)
                     }.buttonStyle(.plain)
                 }
+                if !row.carrier.isEmpty {Text(row.carrier).font(.caption).foregroundStyle(.secondary)}
                 Text(row.day+" 始发 · "+row.checked+" 核对").font(.caption).foregroundStyle(.secondary)
                 if let url=URL(string:row.url){ Link("查哈铁始发站原表",destination:url).font(.caption) }
             }.font(.caption)
@@ -464,10 +523,13 @@ private struct CorridorDeparture:View {
                         Text(c.name+" · "+c.label(c.arrival,on:row.date)).tag(i)
                     }
                 }.pickerStyle(.menu).disabled(working)
-                Text("按上车站时钟模拟 · "+row.clock).font(.caption).foregroundStyle(.secondary)
-                Button(working ? "正在校验轨道…" : "从本站开始沿线旅行",systemImage:"play.fill") {
-                    play(last)
-                }.buttonStyle(.borderedProminent).disabled(working).accessibilityIdentifier("corridor-start-"+row.train)
+                Button { play(last) } label: {
+                    Label(working ? "正在校验轨道…" : "从本站开始沿线旅行",systemImage:"play.fill")
+                        .atlasFont(.headline).foregroundStyle(.white)
+                        .frame(maxWidth:.infinity,minHeight:42)
+                        .background(Color(red:0.02,green:0.40,blue:0.38),in:RoundedRectangle(cornerRadius:12,style:.continuous))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(working).accessibilityIdentifier("corridor-start-"+row.train)
                 if row.train=="317Щ" {
                     Text("站牌在土西铁路站改为 UTC+5，奥伦堡起为 UTC+3。播放统一用上车站时钟。")
                         .font(.caption).foregroundStyle(.secondary)

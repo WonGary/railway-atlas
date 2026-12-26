@@ -4,11 +4,14 @@
 
 ## 用户入口
 
-- 网页可打开“车站 → 国际列车 · 选线旅行”，按国家、站名或车次筛选。Mac 在“探索 → 国际列车 · 选线旅行”。也可直接搜索站名，或在地图上点车站。车站开关、铁路图层和缩放级别仍控制标记显示，单独加载区域地图时不混入这些坐标。
+- 网页可点顶部列车图标，或打开“车站 → 国际列车 · 选线旅行”，按国家、站名或车次筛选。Mac 在“探索 → 国际列车 · 选线旅行”。也可直接搜索站名，或在地图上点车站。车站开关、铁路图层和缩放级别仍控制标记显示，单独加载区域地图时不混入这些坐标。
 - 选车后，站牌列出该站有资料的上车日期、发车和终到记录。展开经停表可改从另一站上车。终到站和区间截断处只可查看，不提供虚构的后续车次。
 - 这批时刻使用来源所示的铁路时钟。播放器固定使用上车站的铁路时间。317Щ 从比什凯克 2 站至梅尔克按 UTC+6、从土西铁路站至伊列茨克 1 站按 UTC+5、从奥伦堡至莫斯科按 UTC+3。部分车站的铁路时钟和市区民用时间不同。换钟依据为相邻站牌到同一终点的剩余时长。
 - 329Щ 采用杜尚别 1 站至阿特劳的 12 个有时刻车站。阿特劳 10:00 到、10:25 继续开车，应用在 10:00 结束模拟。后续区间未纳入。另外 95 组计划保留从始发到终到的有时刻停站。
 - 参考轨道用于模拟。实际列车可能经过不同股道或改线。无时刻的边境记录保留在资料索引内，不推测旅客到发或停留，不把模拟自动写成真实护照。
+
+- 网页开始模拟时会收起选线和站牌面板。播放栏默认显示下一站，点“详情”查看里程、速度和已用时间。关系编号查询仍在“车站 → 按 OSM 线路编号查找”。
+- 独立试乘页的深色标牌代表起点和终点。橙色标出列车和已走过的区间，青色代表前方线路。缩小时优先显示当前站、下一站和主要经停站，点站点或放大可查看其余车站。
 
 ## 按需加载与补查
 
@@ -34,6 +37,7 @@ python3 -B Scripts/rail-corridors/build_catalog.py --check
 node Scripts/rail-corridors/check.cjs
 node Scripts/rail-corridors/check-dates.cjs
 node Scripts/rail-corridors/browser.cjs
+node Scripts/rail-corridors/check-interface.cjs
 node Scripts/rail-corridors/load-browser.cjs
 node Scripts/rail-corridors/load-benchmark.cjs
 go test Portable/main.go Portable/update.go Portable/corridor_test.go Portable/update_test.go

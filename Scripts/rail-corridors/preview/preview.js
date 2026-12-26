@@ -64,7 +64,7 @@ function choices(){
   for(const entry of list){
     const button=tag("button","","option");button.dataset.train=entry.train;
     button.append(tag('strong',entry.train),tag('span',entry.head+" → "+entry.to),tag('span',entry.start.slice(11),'leave'),
-      tag('small',(entry.beyond?"区间 · ":"")+entry.countries+" · "+entry.days.map(v=>v.slice(5).replace("-","/")).join("、")));
+      tag('small',(entry.beyond?"区间 · ":"")+entry.countries+" · "+(entry.days.length>3?entry.days.length+" 天":entry.days.map(v=>v.slice(5).replace("-","/")).join("、"))));
     button.onclick=()=>{$("finder").close();loadTrip(entry);window.scrollTo(0,0)};
     box.append(button);
   }
@@ -98,10 +98,10 @@ function build(){
   $("number").textContent=trip.train;
   $("scope").textContent=partial?"区间模拟":areas.length>1?"跨境":"国内";
   $("endpoint").replaceChildren(tag("span",start.name)," → ",tag("span",finish.name));
-  $("area").textContent=areas.join(" → ")+" · "+run.length+" 站";
+  $("area").textContent=areas.join("  →  ");
   $("duration").textContent="用时 "+span(last-first);
   $("count").textContent=run.length+" 站";
-  $("mapTitle").textContent=trip.train+" · "+(areas.length>1?"跨境区间":areas[0]);
+  $("mapTitle").textContent=trip.train;
   $("infoId").textContent=trip.train+" · "+trip.head+" → "+(trip.beyond||trip.to);
   $("infoSource").textContent=(trip.operator?"承运信息 "+trip.operator+"。":"该记录没有单独核实承运公司。")+route.source.note+
     (trip.untimed.length?" 另有 "+trip.untimed.length+" 个无时刻的边境标记，不列入停站。":"");
@@ -194,6 +194,7 @@ function update(t){
     const remain=Math.max(1,Math.ceil(n.arrival-now));
     $("phase").textContent="距下一站约 "+span(remain)+" · "+fmt.format(Math.max(0,legs[i].begin+legs[i].length-data.distance))+" km";
   }
+  $("percent").textContent=Math.floor(perc)+"%";
   $("distance").textContent=small(w)?fmt.format(data.distance)+" km":fmt.format(data.distance)+" / "+fmt.format(length)+" km";
   $("seek").value=String(elapsed);$("seek").style.setProperty("--played",perc+"%");
   $("seek").setAttribute("aria-valuetext",day+" "+$("movement").textContent);
@@ -329,14 +330,16 @@ function draw(){
   const [mx,my]=toScreen(mark.xy);
   const places=callXY.map((pos,i)=>({pos:toScreen(pos),i,name:route.stops[i].name}));
   const last=places.length-1;
-  const seen=[[w-58,1,w,small(w)?161:196],[0,0,Math.min(210,w-66),small(w)?47:59],[w-221,h-21,w,h],[0,h-42,100,h]];
+  const seen=[[w-65,1,w,small(w)?161:196],[0,0,Math.min(210,w-66),small(w)?47:59],[w-221,h-21,w,h],[0,h-42,100,h]];
   const targets=[];
   for(const {i,pos:[x,y]} of places){
     const edge=i===0||i===last;
-    const r=edge?6:small(w)?3:4;
+    const crowded=places.length>17&&zoom<2.5;
+    const featured=edge||i===mark.index||i===mark.index+1;
+    const r=edge?6:crowded&&!featured?2:small(w)?3:4;
     if(x<0||x>w||y<0||y>h)continue;
-    dot(x,y,r+1,"#ffffff","#ffffff",2);
-    dot(x,y,r,edge?"#123f39":"#ffffff",i<mark.index?"#b74b29":"#086756",1.9);
+    if(!crowded||featured)dot(x,y,r+1,"#ffffff","#ffffff",2);
+    dot(x,y,r,edge?"#123f39":"#ffffff",i<mark.index?"#b74b29":"#086756",crowded&&!featured?1.25:1.9);
     seen.push([x-r-2,y-r-2,x+r+2,y+r+2]);targets.push([x-9,y-9,x+9,y+9,i]);
   }
   seen.push([mx-14,my-14,mx+14,my+14]);
@@ -345,7 +348,8 @@ function draw(){
   for(const s of [...places].sort((a,b)=>importance(a)-importance(b))){
     const [x,y]=s.pos;if(x<0||x>w||y<0||y>h)continue;
     const edge=s.i===0||s.i===last;
-    const fs=small(w)?(edge?13:11):(edge?16:13);
+    if(zoom<1.45&&importance(s)===3&&(small(w)||places.length>16))continue;
+    const fs=small(w)?(edge?13:11):(edge?15:13);
     ctx.font=(edge?700:570)+" "+fs+"px "+font;
     const tw=ctx.measureText(s.name).width,th=fs+4;
     const options=[[0,-27],[0,27],[tw/2+20,0],[-tw/2-20,0],[tw/2+3,-27],[-tw/2-3,-27],[tw/2+3,27],[-tw/2-3,27]];
@@ -353,11 +357,16 @@ function draw(){
     if(s.i===last||x>w-80)options.unshift([-tw/2+8,28],[-tw/2+8,-28]);
     if(x<65)options.unshift([tw/2-12,28],[tw/2-12,-28]);
     for(const [dx,dy]of options){
-      const tx=clip(x+dx,tw/2+7,w-tw/2-7),ty=y+dy;
-      const box=[tx-tw/2-4,ty-th/2-2,tx+tw/2+4,ty+th/2+2];
+      const tx=clip(x+dx,tw/2+12,w-tw/2-12),ty=y+dy;
+      const box=[tx-tw/2-8,ty-th/2-5,tx+tw/2+8,ty+th/2+5];
       if(ty<th/2+5||ty>h-th/2-4||seen.some(p=>!(box[0]>p[2]||box[2]<p[0]||box[1]>p[3]||box[3]<p[1])))continue;
-      ctx.textAlign="center";ctx.textBaseline="middle";ctx.lineWidth=4;ctx.strokeStyle="#faf9f1";ctx.strokeText(s.name,tx,ty);
-      ctx.fillStyle=edge?"#113e39":"#263d3a";ctx.fillText(s.name,tx,ty);
+      if(edge){
+        ctx.save();ctx.fillStyle="#0d3944";ctx.shadowBlur=9;ctx.shadowColor="#13363c38";ctx.shadowOffsetY=2;
+        ctx.beginPath();ctx.roundRect(tx-tw/2-7,ty-th/2-4,tw+14,th+8,7);ctx.fill();ctx.restore();
+      }
+      ctx.textAlign="center";ctx.textBaseline="middle";
+      if(!edge){ctx.lineWidth=4;ctx.strokeStyle="#faf9f1";ctx.strokeText(s.name,tx,ty)}
+      ctx.fillStyle=edge?"#fffef9":"#243f43";ctx.fillText(s.name,tx,ty);
       seen.push(box);targets.push([...box,s.i]);break;
     }
   }

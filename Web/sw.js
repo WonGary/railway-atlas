@@ -1,6 +1,6 @@
 const VERSION = "1.1.4";
 if(typeof importScripts==="function")importScripts("station-directory/rail-offline/version.js");
-const SHELL = `railway-atlas-web-${VERSION}-2-${self.railOfflineEdition}-stable-catalog2-frontiers3-profile3-ops9-corridors2`;
+const SHELL = `railway-atlas-web-${VERSION}-2-${self.railOfflineEdition}-stable-catalog2-frontiers3-profile3-ops9-corridors2-vista1`;
 // Retain immutable track, station and timetable chunks. City projections are versioned below.
 const DETAILS = "railway-atlas-detail-0.7.0";
 const base = self.registration.scope;
@@ -94,7 +94,7 @@ self.addEventListener("activate", event => {
     const active=await caches.open(SHELL);
     for(const key of available){
       if(key===SHELL||!key.startsWith("railway-atlas-web-"))continue;
-      const sameBuild=key.startsWith("railway-atlas-web-1.1.4-1-")&&key.endsWith("-ops9");
+      const sameBuild=(key.startsWith("railway-atlas-web-1.1.4-1-")&&key.endsWith("-ops9"))||key.startsWith("railway-atlas-web-1.1.4-2-");
       if(!sameBuild&&!key.startsWith("railway-atlas-web-1.1.3-1-"))continue;
       const old=await caches.open(key);
       for(const path of serviceTables){

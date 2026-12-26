@@ -25,27 +25,53 @@
 <header>
   <div class="brand"><span class="mark"><svg><use href="#rail"/></svg></span>铁道漫游</div>
   <span class="divider"></span><h1>跨国列车旅行</h1>
-  <span class="local">离线试用</span>
+  <span class="local">离线地图</span>
   <button id="guide">资料与说明</button>
 </header>
 <main>
   <aside>
     <div class="trip">
-      <div class="top"><span id="number"></span><span id="scope"></span><button id="choose"><svg><use href="#search"/></svg>换车次</button></div>
+      <section class="pass"><svg class="journey-art" aria-hidden="true" viewBox="0 0 400 150" preserveAspectRatio="xMaxYMax slice" xmlns="http://www.w3.org/2000/svg">
+<defs>
+ <linearGradient id="evening" x2="0" y2="1"><stop stop-color="#0b333e"/><stop offset=".57" stop-color="#215a61"/><stop offset="1" stop-color="#daa26f"/></linearGradient>
+ <linearGradient id="veil"><stop stop-color="#0a323c"/><stop offset=".62" stop-color="#0a323c" stop-opacity=".52"/><stop offset="1" stop-color="#0a323c" stop-opacity="0"/></linearGradient>
+ <pattern id="windows" width="7" height="6" patternUnits="userSpaceOnUse"><rect width="4.7" height="2.9" rx=".5" y=".4" fill="#153b45"/></pattern>
+ <g id="car"><rect width="45" height="7" rx="1.4" fill="#ffe8bc"/><rect width="40" x="2" height="4" fill="url(#windows)"/><path d="M0 5.6H45" stroke="#ec704a" stroke-width="1.6"/></g>
+ <g id="fir"><path d="M0 0L-5 12H-3L-8 20H-4L-10 29H-2V33H2V29H10L4 20H8L3 12H5Z"/></g>
+</defs>
+<path fill="url(#evening)" d="M0 0H400V150H0z"/>
+<circle cx="345" cy="65" r="35" fill="#ffd48e" opacity=".1"/><circle cx="345" cy="65" r="26" fill="#ffb572"/>
+<path d="M300 56h40m-32 4h20m32 5h34m-92-35h25m-16 3h8" stroke="#ffe1ac" stroke-opacity=".45" stroke-linecap="round"/>
+<path d="M104 109L207 69 225 77 245 61 261 77 272 73 299 93 333 68 350 76 385 42 409 68V145H104" fill="#77a59e"/>
+<path d="M208 70L226 77 245 61 262 78 249 72 245 76 241 68 233 76 225 80ZM354 72L385 42 400 58 386 50 382 56 377 55 371 66 369 63" fill="#d2e0c8"/>
+<path d="M0 96L120 62 203 94 243 86 258 90 282 69 317 95 343 80 366 86 400 66V150H0Z" fill="#31666a"/>
+<path d="M0 87L69 76 142 106 165 100 206 112 243 108 266 95 309 111 330 103 400 75V150H0Z" fill="#194b55"/>
+<path d="M0 117Q140 126 221 123T400 111V150H0" fill="#59847d"/>
+<path d="M0 0H400V120H0Z" fill="url(#veil)"/>
+<g transform="rotate(-3 222 120)">
+ <path d="M0 122H400M112 124v25m44-25v25m44-25v25m44-25v25m44-25v25m44-25v25" fill="none" stroke="#092e36" stroke-width="4"/>
+ <path d="M80 125l20 13 12-13 22 14 22-14 22 14 22-14 22 14 22-14 22 14 22-14 22 14 22-14" stroke="#103b40" stroke-width="2" fill="none"/>
+ <path d="M107 121v-21h10m55 21v-21h10m55 21v-21h10m55 21v-21h10M64 100q18 5 43 0q33 7 65 0q33 7 65 0q33 7 65 0q30 5 87-1" stroke="#112f32" fill="none" stroke-width="1.05"/>
+ <g transform="translate(79 112)"><use href="#car"/><use href="#car" x="46"/><use href="#car" x="92"/><use href="#car" x="138"/><path d="M184 0H211Q217 0 227 6V7H184Z" fill="#ffe8bc"/><path d="M184 5H225L227 7H184Z" fill="#ec704a"/><path d="M210 1H216L221 4H212Z" fill="#10343d"/><path d="M186 0h20v4h-20z" fill="url(#windows)"/></g>
+</g>
+<path fill="#0a2c36" d="M0 115Q70 109 108 126Q177 160 256 144Q334 117 400 115V150H0Z"/>
+<g fill="#0a2c36"><use href="#fir" x="12" y="88"/><use href="#fir" x="34" y="94"/><use href="#fir" x="46" y="99"/><use href="#fir" x="61" y="89"/><use href="#fir" x="78" y="101"/><use href="#fir" x="88" y="105"/><use href="#fir" x="328" y="100"/><use href="#fir" x="359" y="89"/><use href="#fir" x="374" y="95"/><use href="#fir" x="389" y="79"/></g>
+</svg>
+<div class="top"><span id="number"></span><span id="scope"></span><button id="choose"><svg><use href="#search"/></svg>换车次</button></div>
       <div class="heading"><h2 id="endpoint"></h2><button id="reverse" class="tool" title="找返程列车" aria-label="找返程列车"><svg><use href="#swap"/></svg></button></div>
-      <p id="area"></p>
+      <p id="area"></p></section>
       <div class="two"><label>上车站<select id="origin"></select></label><label>下车站<select id="destination"></select></label></div>
       <div class="when"><label>上车日期<select id="date" aria-label="上车日期"></select></label><span id="duration"></span></div>
       <p id="caution"></p>
     </div>
     <div class="listhead"><strong>经停时刻</strong><span id="count"></span><span>各站铁路时间</span></div>
     <div id="stops" aria-label="逐站时刻"></div>
-    <div id="credits">点地图车站查车次 · OSM 参考走向</div>
+    <div id="credits">点地图上的车站查看本站列车</div>
   </aside>
   <section id="stage" aria-label="地图和列车播放">
     <div id="viewport">
       <canvas id="map" aria-label="列车参考线路图，可拖动或缩放"></canvas>
-      <div id="floatTitle"><strong id="mapTitle"></strong><span>计划模拟</span></div>
+      <div id="floatTitle"><i></i><span>计划模拟</span><strong id="mapTitle"></strong></div>
       <div class="maptools">
         <button id="zoomIn" aria-label="放大" title="放大">+</button>
         <button id="zoomOut" aria-label="缩小" title="缩小">−</button>
@@ -58,7 +84,7 @@
       <div class="status">
         <div class="time"><strong id="clock"></strong><small id="zone"></small></div>
         <div class="phase"><strong id="movement"></strong><small id="phase"></small></div>
-        <div id="distance"></div>
+        <div class="mileage"><b id="percent"></b><div id="distance"></div></div>
       </div>
       <input type="range" id="seek" min="0" max="65580" value="0" step="1" aria-label="旅行进度">
       <div class="range"><span id="dep"></span><span id="arr"></span></div>

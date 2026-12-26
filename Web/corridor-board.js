@@ -31,6 +31,7 @@ const CorridorBoard=(()=>{
     if(!pin)return;
     const ll=L.latLng(pin.lat,pin.lon);
     cancel();
+    if($("intlRoutes").open||state.workspaceView==="stations")setWorkspaceOpen(false);
     state.map.setView(ll,14,{animate:false});
     RailMapLayers.inspect(pin.name,{railway:"station","atlas:providerID":pin.id,
       "atlas:source":pin.provider,"atlas:osm":pin.osm,
@@ -60,15 +61,17 @@ const CorridorBoard=(()=>{
           if(!rows.length)list.append(make("small","未收录这条线路，试试其他国家或站名。"));
           for(const row of rows){
             const el=button("",()=>open(row.fromKey,row),"intl-choice");
-            el.append(make("strong",row.train),make("span",row.head+" → "+row.to),
-              make("small",(row.beyond?"区间示例 · ":"")+row.countries+" · "+(row.days.length>3?row.days.length+" 个日期":row.days.map(d=>d.slice(5).replace("-","/")).join("、"))));
+            const routeName=make("span");
+            routeName.append(make("span",row.head),document.createTextNode(" → "),make("span",row.to));
+            el.append(make("strong",row.train),routeName,
+              make("small",(row.beyond?"区间示例 · ":"")+row.countries+" · "+row.calls.length+" 站"));
             list.append(el);
           }
         }
         const inputs=make("div","","intl-filter");inputs.append(countries,query);
         countries.onchange=query.oninput=draw;
         redrawPicker=draw;
-        host.replaceChildren(make("small","计划时刻 · 选车后可改上车站、日期和下车站"),inputs,list);
+        host.replaceChildren(inputs,list);
         if("serviceWorker" in navigator&&!loader.direct){
           const initial="离线保存全部 "+loader.lineCount+" 条线路 · "+Math.ceil(loader.size/1024)+" KiB";
           const save=button(initial,async()=>{
@@ -153,6 +156,13 @@ const CorridorBoard=(()=>{
       let a=await load();if(!active())return;
       const code=a.identify(p);if(!code)return;
       const picked=p.sample;
+      const body=container.parentElement;
+      if(body?.classList.contains("operations-body")&&!body.querySelector(".more-network")){
+        const more=make("details","","more-network");
+        more.append(make("summary","其他线路与数据来源"));
+        while(container.nextElementSibling)more.append(container.nextElementSibling);
+        body.append(more);
+      }
       let board=a.board(code);const dates=make("select"), search=make("input"), tools=make("div","","departure-tools intl-tools");
       const header=make("h4","国际列车","departure-heading"),caption=make("div","","departure-meta");
       header.append(make("span",board.country+" · "+board.zone));
@@ -162,7 +172,7 @@ const CorridorBoard=(()=>{
       dates.value=board.dates.includes(picked?.date)?picked.date:datesWithDepartures[0]||board.dates[0];
       dates.setAttribute("aria-label","快照日期");search.type="search";search.placeholder="车次或目的地";search.setAttribute("aria-label","国际列车筛选");
       search.value=picked?.train||"";
-      const output=make("div","","departure-list"), footer=make("small","时刻来自哈铁公开站牌，按当地铁路时钟显示。地图沿 OSM 参考轨道模拟，无实时位置。","intl-note");
+      const output=make("div","","departure-list"), footer=make("small","哈铁计划时刻 · OSM 参考轨道，非实时定位","intl-note");
       tools.append(dates,search);container.classList.add("intl-board");
       const check=make("details","","intl-lookup"), form=make("div","","intl-query");
       const train=make("select"),day=make("input"),notice=make("small","","intl-result");
@@ -231,9 +241,11 @@ const CorridorBoard=(()=>{
         }
       }
       container.replaceChildren(header,caption,tools);
-      if(options.size)container.append(check,notice);
+      if(options.size)check.append(notice);
       if(!loader.extended)container.append(make("small","补充日期未加载，仍可使用基础计划。"));
-      container.append(output,footer);
+      container.append(output);
+      if(options.size)container.append(check);
+      container.append(footer);
       function draw(){
         cancel();output.replaceChildren();setDefault();
         const rows=board.rows.filter(r=>r.date===dates.value&&a.match(r.id,search.value));
@@ -241,7 +253,7 @@ const CorridorBoard=(()=>{
         for(const r of rows){
           const last=r.calls.at(-1), item=card({when:r.date+" "+r.when,service:r.train,
             to:r.terminal?"":r.to,badge:r.terminal?(r.beyond?"区间止点":"到达"):(r.beyond?"区间示例":"计划"),
-            operator:r.operator,detail:"计划",note:r.terminal?"始发于"+r.head:
+            operator:"",detail:"计划",note:r.terminal?"始发于"+r.head:
             when(last.arrival,r.date)+" 到 · "+duration(r.remaining)});
           item.dataset.sampleId=r.id;
           item.dataset.kind=r.terminal?"arrival":"departure";
@@ -255,6 +267,7 @@ const CorridorBoard=(()=>{
             if(i===r.index)el.setAttribute("aria-current","true");
             details.append(el);
           }
+          if(r.operator)details.append(make("small","承运方 · "+r.operator));
           details.append(make("small",r.day+" 始发 · "+r.checked+" 核对 · 仅显示有时刻的站点。"+(r.untimed.length?"未填时刻的边境记录不作上车站。":"")));
           const source=make("a","查哈铁始发站原表 ↗");source.href=r.url;source.target="_blank";source.rel="noreferrer noopener";
           details.append(source);item.append(details);
@@ -275,7 +288,7 @@ const CorridorBoard=(()=>{
                 const route=a.journey(shape,r.id,code,selected,r.index,end);
                 if(!current())return;
                 displayTimetableJourney(route);startPlayback();
-                showToast(r.train+" · 计划模拟 · "+route.clockLabel+" 上车站时钟");
+                $("playbackTrain").title=r.train+" · 计划模拟 · "+route.clockLabel+" 上车站时钟";
               }catch(e){if(current())showToast(e.name==="Error"?e.message:"这条轨道还未保存，请联网加载一次。")}
               finally{go.disabled=false;go.textContent="从本站开始沿线旅行"}
             },"intl-play");
@@ -288,7 +301,7 @@ const CorridorBoard=(()=>{
               const parse=c=>Date.parse(c.replace(" ","T")+":00Z")/60000;
               const mins=parse(end.arrival)-parse(r.calls[r.index].departure) +
                 60*(Number(r.clock.slice(3))-Number(end.zone.slice(3)));
-              if(note)note.textContent=[r.operator,when(end.arrival,r.date)+" 到 · "+duration(mins)].filter(Boolean).join(" · ");
+              if(note)note.textContent=[when(end.arrival,r.date)+" 到 · "+duration(mins)].filter(Boolean).join(" · ");
             };item.append(to,go);
             if(r.line==="bishkek")item.append(make("small","站牌时钟在土西铁路站改为 UTC+5，奥伦堡起改为 UTC+3。播放统一用上车站时钟。","intl-warning"));
           }else if(r.index>0){

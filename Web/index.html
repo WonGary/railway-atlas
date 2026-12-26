@@ -32,13 +32,14 @@
     </div>
     <button type="button" id="quickStation" aria-label="搜索车站" aria-keyshortcuts="Control+K Meta+K" aria-controls="workspacePanel">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></svg>
-      <span>搜索车站</span><kbd>Ctrl K</kbd>
+      <span>搜索车站或站码</span><kbd>Ctrl K</kbd>
     </button>
     <div class="top-actions">
-      <button id="toggleWorkspace" class="text-button" aria-controls="workspacePanel" title="打开面板">面板</button>
-      <button id="homeMap" class="text-button" title="返回全国视野">全国</button>
-      <button id="toggleInfo" class="text-button" aria-controls="infoPanel">要素</button>
-      <button id="toggleAssistant" class="text-button" aria-controls="assistantPanel">问答</button>
+      <button type="button" id="quickRide" class="text-button" aria-label="国际列车选线旅行" title="国际列车选线旅行"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17a2 2 0 0 1-2-2V6q0-4 8-4t8 4v9a2 2 0 0 1-2 2ZM4 11h16M12 5v6M8 14h.1m7.9 0h.1M8 17l-4 5m12-5 4 5M7 20h10"/></svg><span>选线旅行</span></button>
+      <button id="toggleWorkspace" class="text-button" aria-controls="workspacePanel" title="打开面板"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v14H3zM10 5v14M6 9h1m-1 3h1"/></svg><span>面板</span></button>
+      <button id="homeMap" class="text-button" title="返回全国视野"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3ZM9 3v15m6-12v15"/></svg><span>全国</span></button>
+      <button id="toggleInfo" class="text-button" aria-controls="infoPanel"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m2 8 10-5 10 5-10 5ZM3 12l9 5 9-5M3 16l9 5 9-5"/></svg><span>要素</span></button>
+      <button id="toggleAssistant" class="text-button" aria-controls="assistantPanel"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 19H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-5l-6 3ZM8 10h8m-8 4h5"/></svg><span>问答</span></button>
       <button class="collapse-button" data-fold type="button" aria-label="收起顶部栏">−</button>
     </div>
   </header>
@@ -107,15 +108,44 @@
             <input id="stationSearch" type="search" placeholder="站名或站码，如 柏林、KGX、NYP">
           </label>
           <details id="intlRoutes" class="field-group">
-            <summary>国际列车 · 选线旅行</summary>
+            <summary><svg class="journey-art" aria-hidden="true" viewBox="0 0 400 150" preserveAspectRatio="xMaxYMax slice" xmlns="http://www.w3.org/2000/svg">
+<defs>
+ <linearGradient id="evening" x2="0" y2="1"><stop stop-color="#0b333e"/><stop offset=".57" stop-color="#215a61"/><stop offset="1" stop-color="#daa26f"/></linearGradient>
+ <linearGradient id="veil"><stop stop-color="#0a323c"/><stop offset=".62" stop-color="#0a323c" stop-opacity=".52"/><stop offset="1" stop-color="#0a323c" stop-opacity="0"/></linearGradient>
+ <pattern id="windows" width="7" height="6" patternUnits="userSpaceOnUse"><rect width="4.7" height="2.9" rx=".5" y=".4" fill="#153b45"/></pattern>
+ <g id="car"><rect width="45" height="7" rx="1.4" fill="#ffe8bc"/><rect width="40" x="2" height="4" fill="url(#windows)"/><path d="M0 5.6H45" stroke="#ec704a" stroke-width="1.6"/></g>
+ <g id="fir"><path d="M0 0L-5 12H-3L-8 20H-4L-10 29H-2V33H2V29H10L4 20H8L3 12H5Z"/></g>
+</defs>
+<path fill="url(#evening)" d="M0 0H400V150H0z"/>
+<circle cx="345" cy="65" r="35" fill="#ffd48e" opacity=".1"/><circle cx="345" cy="65" r="26" fill="#ffb572"/>
+<path d="M300 56h40m-32 4h20m32 5h34m-92-35h25m-16 3h8" stroke="#ffe1ac" stroke-opacity=".45" stroke-linecap="round"/>
+<path d="M104 109L207 69 225 77 245 61 261 77 272 73 299 93 333 68 350 76 385 42 409 68V145H104" fill="#77a59e"/>
+<path d="M208 70L226 77 245 61 262 78 249 72 245 76 241 68 233 76 225 80ZM354 72L385 42 400 58 386 50 382 56 377 55 371 66 369 63" fill="#d2e0c8"/>
+<path d="M0 96L120 62 203 94 243 86 258 90 282 69 317 95 343 80 366 86 400 66V150H0Z" fill="#31666a"/>
+<path d="M0 87L69 76 142 106 165 100 206 112 243 108 266 95 309 111 330 103 400 75V150H0Z" fill="#194b55"/>
+<path d="M0 117Q140 126 221 123T400 111V150H0" fill="#59847d"/>
+<path d="M0 0H400V120H0Z" fill="url(#veil)"/>
+<g transform="rotate(-3 222 120)">
+ <path d="M0 122H400M112 124v25m44-25v25m44-25v25m44-25v25m44-25v25m44-25v25" fill="none" stroke="#092e36" stroke-width="4"/>
+ <path d="M80 125l20 13 12-13 22 14 22-14 22 14 22-14 22 14 22-14 22 14 22-14 22 14 22-14" stroke="#103b40" stroke-width="2" fill="none"/>
+ <path d="M107 121v-21h10m55 21v-21h10m55 21v-21h10m55 21v-21h10M64 100q18 5 43 0q33 7 65 0q33 7 65 0q33 7 65 0q30 5 87-1" stroke="#112f32" fill="none" stroke-width="1.05"/>
+ <g transform="translate(79 112)"><use href="#car"/><use href="#car" x="46"/><use href="#car" x="92"/><use href="#car" x="138"/><path d="M184 0H211Q217 0 227 6V7H184Z" fill="#ffe8bc"/><path d="M184 5H225L227 7H184Z" fill="#ec704a"/><path d="M210 1H216L221 4H212Z" fill="#10343d"/><path d="M186 0h20v4h-20z" fill="url(#windows)"/></g>
+</g>
+<path fill="#0a2c36" d="M0 115Q70 109 108 126Q177 160 256 144Q334 117 400 115V150H0Z"/>
+<g fill="#0a2c36"><use href="#fir" x="12" y="88"/><use href="#fir" x="34" y="94"/><use href="#fir" x="46" y="99"/><use href="#fir" x="61" y="89"/><use href="#fir" x="78" y="101"/><use href="#fir" x="88" y="105"/><use href="#fir" x="328" y="100"/><use href="#fir" x="359" y="89"/><use href="#fir" x="374" y="95"/><use href="#fir" x="389" y="79"/></g>
+</svg>
+<span class="scenic-title">国际列车<span class="scenic-sep"> · </span><span class="scenic-sub">选线旅行</span></span><small>6 个国家　10 条线路</small></summary>
             <div id="intlChoices"></div>
           </details>
-          <button id="stationBoard" class="text-button">按站名查线路与本站车次</button>
-          <div class="directory-tools">
+          <button id="stationBoard" class="text-button">查询本站线路与车次</button>
+          <details class="line-lookup field-group">
+            <summary>按 OSM 线路编号查找</summary>
             <form id="globalRouteLookup">
-              <label>全球线路 · OSM 关系编号<input id="globalRouteID" inputmode="numeric" pattern="[1-9][0-9]{0,15}" required placeholder="例如 64050"></label>
+              <label>关系编号<input id="globalRouteID" inputmode="numeric" pattern="[1-9][0-9]{0,15}" required placeholder="例如 64050"></label>
               <button type="submit" class="text-button">查看线路</button>
             </form>
+          </details>
+          <div class="directory-tools">
             <label>城市轨道资料
               <select id="metroCitySelect"></select>
             </label>
@@ -123,8 +153,8 @@
               <button id="loadMetroCity" class="text-button">加载所选城市</button>
               <button id="focusMetroCity" class="text-button">定位所选城市</button>
             </div>
-            <p id="directoryStatus" class="panel-note"></p>
           </div>
+          <p id="directoryStatus" class="panel-note" aria-live="polite"></p>
           <div id="directoryList" class="directory-list"></div>
           <details id="discovery"><summary>发现城市与车站</summary>
             <label>目的地<input type="search" id="discoverySearch" placeholder="站名、城市或国家"></label>
@@ -686,7 +716,9 @@
             <button id="minimizePlayback" class="collapse-button" data-fold type="button" aria-label="收起播放栏">−</button>
           </div>
           <input id="journeyProgress" type="range" min="0" max="1" step="1" value="0" aria-label="沿线旅行进度">
-          <small id="runInfo" class="run-info" aria-label="模拟运行信息"></small>
+          <div id="travelStats"><button id="statsToggle" aria-expanded="false" aria-controls="runInfo" type="button"><span id="nextStopInfo"></span><span class="stats-arrow">详情</span></button>
+            <small id="runInfo" class="run-info" aria-label="模拟运行信息" hidden></small>
+          </div>
         </div>
         <label class="follow-control"><input id="followJourney" type="checkbox" checked>跟随列车</label>
         <select id="playbackSpeed" class="speed-select" aria-label="播放速度">

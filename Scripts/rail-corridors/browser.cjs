@@ -94,6 +94,8 @@ withBrowser(async({browser,url})=>{
    if(k==='DUS')assert.match(await card.innerText(),/区间示例/);
    await run(desktop,card,no,day,...rest);
    if(k==='BIS'){
+    await desktop.locator("#workspacePanel").waitFor({state:"hidden"});
+    await desktop.locator("#toggleWorkspace").click();
     await desktop.locator('#routeFrom').selectOption('25');
     assert.deepEqual(await desktop.evaluate(()=>[state.route.serviceDate,state.route.stops[0].departure,state.route.clockLabel,
       state.route.source.note.includes('上车站 UTC+3。'),state.route.stops.at(-1).arrival]),['2026-12-28',1084,'UTC+3',true,2768]);
