@@ -460,7 +460,7 @@ function revealJourneyMapOnPhone() {
   if (!state.playbackVisible || !state.route?.geometryAvailable || !matchMedia("(max-width: 900px)").matches) return;
   $("infoPanel").hidden = true;
   $("assistantPanel").hidden = true;
-  setWorkspaceOpen(false);
+  if($("toggleWorkspace").getAttribute("aria-expanded")==="true")setWorkspaceOpen(false);
 }
 
 function setJourneyOpen(open) {
