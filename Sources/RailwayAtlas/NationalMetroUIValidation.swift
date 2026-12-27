@@ -32,6 +32,38 @@ enum NationalMetroUIValidation {
         store.rebuildIndex()
         store.applyingConfiguration = false
         window.setContentSize(CGSize(width: 1100, height: 820))
+        if CommandLine.arguments.contains("--zero-tile-overview") {
+            store.viewportWork?.cancel()
+            store.assemblyTask?.cancel();store.assemblyTask=nil;store.assemblyID=UUID()
+            store.viewportWidth=402;store.viewportHeight=874
+            store.viewportGeneration=UUID()
+            store.acceptNationalMetro(snapshot)
+            let end=Date().addingTimeInterval(20)
+            while store.assemblyNeedsUpdate && Date()<end {try await Task.sleep(for:.milliseconds(1))}
+            try check(store.assemblyTask != nil,"expected initial assembly in flight")
+            let generation=store.viewportGeneration
+            store.refreshViewport(force:true)
+            try check(generation != store.viewportGeneration,"expected replacement viewport")
+            await store.viewportWork?.value
+            try await settle(store)
+            let first=store.visibleLines.count
+            try check(store.tilesReady==0 && first>1000,"zero-tile viewport lost urban network")
+            notes.append("PASS first interrupted assembly: \(first) visible lines with 0 tiles")
+            store.onlineLines=[];store.onlineStations=[];store.rebuildIndex();store.rebuildVisible()
+            store.changeMode(.cached)
+            await store.viewportWork?.value
+            try await settle(store)
+            try check(store.tilesReady==0 && store.visibleLines.count==first,"mode change dropped bundled rail")
+            notes.append("PASS existing snapshot after mode change: \(store.visibleLines.count) visible lines")
+            store.showsNationalMetroOverview=false
+            store.refreshViewport(force:true)
+            await store.viewportWork?.value
+            try await settle(store)
+            try check(store.visibleLines.allSatisfy{$0.tags["atlas:nationalOverview"] != "yes"},"disabled overlay appeared")
+            notes.append("PASS hidden overview stays hidden")
+            try Data(notes.joined(separator:"\n").utf8).write(to:directory.appendingPathComponent("overlap.txt"))
+            return
+        }
         store.acceptNationalMetro(snapshot)
         try await settle(store)
         store.rebuildVisible()

@@ -57,6 +57,13 @@ extension RailwayMapStore {
         wikiColourLoading = false
         let generation = UUID()
         viewportGeneration = generation
+        // A new viewport invalidates an in-flight first assembly. With no
+        // track tiles (offline cache or upstream outage), there may be no
+        // later response to merge the already loaded urban network.
+        if showsNationalMetroOverview, nationalMetroSnapshot != nil,
+           tileFeatures.isEmpty, onlineLines.isEmpty, onlineStations.isEmpty {
+            publishTiles()
+        }
         requestFirstFrame(plan,generation:generation)
         let repository = tileRepository, source = tileSource
         let online = mapMode == .apple
