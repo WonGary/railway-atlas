@@ -1,132 +1,143 @@
-name: Check iPhone station sheet with manual expansion on build 3
+name: Check and stage immutable 1.1.4 build 3 packages
 on:
   workflow_dispatch:
     inputs:
       mobile_run:
-        description: Earlier run with the completed mobile archives for this release
+        description: Exact production archive run
         type: string
         required: true
 permissions:
-  contents: read
   actions: read
-
+  contents: read
+env:
+  SHA: '8aee663c194d7771629d4b7f4fe73a4d00f94429'
+  TAG: web-v1.1.4-build3
+  RID: '499457241'
+  MOBILE: '52099026173'
+  DESKTOP: '52099026173'
+  DSHA: '8aee663c194d7771629d4b7f4fe73a4d00f94429'
 jobs:
-  source:
+  stage:
     runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.resolve.outputs.tag }}
-      sha: ${{ steps.resolve.outputs.sha }}
+    permissions:
+      contents: write
+      actions: read
+    timeout-minutes: 25
     steps:
-      - id: resolve
+      - name: Match tag, draft and immutable artifacts
         env:
           GH_TOKEN: ${{ github.token }}
-          MOBILE_RUN: ${{ inputs.mobile_run }}
+          ENTERED: ${{ inputs.mobile_run }}
         run: |
           set -euo pipefail
-          test "$GITHUB_REPOSITORY" = WonGary/railway-atlas
           test "$GITHUB_REF" = refs/heads/codex/qa-114b3-intel
-          test "$MOBILE_RUN" = 52099026173
-          tag=web-v1.1.4-build3
-          sha=8aee663c194d7771629d4b7f4fe73a4d00f94429
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$sha"
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MOBILE_RUN" | jq -e --arg sha "$sha" --arg tag "$tag" '.head_sha==$sha and .head_branch==$tag and .path==".github/workflows/stage-platform-packages.yml" and .event=="workflow_dispatch" and .id==52099026173'
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-  isolated-phone:
-    needs: source
-    runs-on: macos-26-intel
-    timeout-minutes: 100
-    steps:
+          test "$GITHUB_REPOSITORY" = WonGary/railway-atlas
+          test "$MOBILE" = "$ENTERED"
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/git/ref/tags/$TAG" --jq .object.sha)" = "$SHA"
+          gh api "$repo/releases/$RID" | jq -e --arg tag "$TAG" '.draft and .tag_name==$tag and (.prerelease|not)'
+          gh api "$repo/actions/runs/$MOBILE" | jq -e --arg sha "$SHA" --arg tag "$TAG" '.head_sha==$sha and .head_branch==$tag and .path==".github/workflows/stage-platform-packages.yml"'
+          gh api "$repo/actions/runs/$DESKTOP" | jq -e --arg sha "$DSHA" '.head_sha==$sha and .head_branch=="web-v1.1.4-build3" and .path==".github/workflows/stage-platform-packages.yml"'
+          gh api "$repo/actions/runs/$MOBILE/jobs" | jq -e '(["source","ios / archive","android / apk","android / offline-map"] - [.jobs[]|select(.conclusion=="success")|.name])==[]'
+          gh api "$repo/actions/runs/$DESKTOP/jobs" | jq -e '(["source","desktop"] - [.jobs[]|select(.conclusion=="success")|.name])==[]'
+          gh api "$repo/actions/artifacts/17973172268" | jq -e '.workflow_run.id==52099026173 and .name=="ios-device-archive" and .digest=="sha256:24c8ddcdb0644204971aa5933f315026b8b684c7bf0057c0e7936a37cea38d7d" and (.expired|not)'
+          gh api "$repo/actions/artifacts/17972314354" | jq -e '.workflow_run.id==52099026173 and .name=="ios-sideload-ipa" and .digest=="sha256:b43e6d480e36e1b95e6828ede99b7704a953e6900db82a8a8eee6decc8040543" and (.expired|not)'
+          gh api "$repo/actions/artifacts/17972589943" | jq -e '.workflow_run.id==52099026173 and .name=="ios-payload-receipt" and .digest=="sha256:1eeedc92271eebb41a320a5263079d2c3dbf5ac2aea8ef39b2e7030bb04cffca" and (.expired|not)'
+          gh api "$repo/actions/artifacts/17972449660" | jq -e '.workflow_run.id==52099026173 and .name=="desktop-and-web" and .digest=="sha256:54b7bf0f34f7172d7cdd75bb23b8f4a16cd246de9dc46b691e7c00ee01debdf6" and (.expired|not)'
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.source.outputs.sha }}
+          ref: ${{ env.SHA }}
           persist-credentials: false
-      - name: Build production app and station UI test with explicit sheet expansion
-        shell: bash
+          fetch-depth: 1
+      - name: Obtain base for incremental update
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "${{ needs.source.outputs.sha }}"
-          test "$(shasum -a 256 Checks/iOSStationBoardUITests.swift | cut -d' ' -f1)" = 3c8f0e0a8560784a032fc8d0cbba4aba44daa3e8923842101daff45ad84e9960
-          python3 - <<'PYTEST'
-          from pathlib import Path
-          p=Path("Checks/iOSStationBoardUITests.swift")
-          s=p.read_text()
-          key="            tap(entry, in: app, scrolling: inspector)"
-          assert s.count(key)==1
-          gesture="""            if !entry.isHittable {
-                          let header=app.buttons["sidebar-close"]
-                          XCTAssertTrue(header.waitForExistence(timeout:10))
-                          let x=app.frame.midX
-                          let top=header.frame.minY-15
-                          print("PANEL before expansion",train,inspector.frame,entry.frame,header.frame)
-                          let start=app.coordinate(withNormalizedOffset:CGVector(dx:0,dy:0)).withOffset(CGVector(dx:x,dy:top))
-                          let end=app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.08))
-                          start.press(forDuration:0.16,thenDragTo:end,withVelocity:.slow,thenHoldForDuration:0.25)
-                          let settling=Date().addingTimeInterval(6)
-                          while !entry.isHittable && Date()<settling {
-                              RunLoop.current.run(until:Date().addingTimeInterval(0.20))
-                          }
-                          print("PANEL after expansion",train,inspector.frame,entry.frame,entry.isHittable)
-                          let shot=XCTAttachment(screenshot:app.screenshot())
-                          shot.name="Station directory after expanding sheet"
-                          shot.lifetime = .keepAlways
-                          add(shot)
-                      }
-          """
-          p.write_text(s.replace(key,gesture+key))
-          PYTEST
-          test "$(git diff --name-only)" = Checks/iOSStationBoardUITests.swift
-          git diff --check
-          git diff --exit-code -- Sources Config Web Mobile RailwayAtlas.xcodeproj
-          device=$(xcrun simctl list devices available --json | python3 -c '
-          import json,sys
-          d=json.load(sys.stdin)["devices"]
-          dev=next(i for k in sorted(d,reverse=True) if ".iOS-" in k for i in d[k] if i["name"]=="iPhone 17 Pro")
-          print(dev["udid"])')
-          echo "PHONE_ID=$device" >> "$GITHUB_ENV"
-          xcrun simctl list devices available | grep "$device"
-          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
-            -destination "id=$device" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/device" \
-            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests build-for-testing
-      - name: Boot clean simulator and install the application
-        shell: bash
+          test "$(git rev-parse HEAD)" = "$SHA"
+          git fetch --depth=1 --no-tags https://github.com/WonGary/railway-atlas.git refs/tags/web-v1.1.4-build1:refs/tags/web-v1.1.4-build1
+          test "$(git rev-parse web-v1.1.4-build1)" = e3b1b17ad861d158a79a343433f26c7b155fa8f0
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-and-web
+          run-id: ${{ env.DESKTOP }}
+          github-token: ${{ github.token }}
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{ios-device-archive,ios-sideload-ipa,ios-payload-receipt}'
+          run-id: ${{ env.MOBILE }}
+          github-token: ${{ github.token }}
+          path: out
+          merge-multiple: true
+      - name: Verify source content and compare IPA to archive
+        shell: python
+        run: |
+          import hashlib, zipfile, json, glob, pathlib, subprocess, os, plistlib
+          out=pathlib.Path("out")
+          assets=sorted(p for p in out.iterdir() if p.suffix in ('.zip','.ipa'))
+          expected={"Railway-Atlas-1.1.4-"+suffix for suffix in ("macOS-Native.zip","macOS-universal.zip","Web-PWA.zip","Windows-x64.zip","Windows-arm64.zip","build3-iOS.ipa","iOS-xcarchive.zip")}
+          expected.add("railway-passport-points-1.4.1.zip")
+          assert len(assets)==8 and {p.name for p in assets}==expected
+          with zipfile.ZipFile(out/"railway-passport-points-1.4.1.zip")as z:
+              fields={"manifest.json","background.js","ledger.js","panel.js","README.md","LICENSE"}
+              assert set(z.namelist())=={"12306-points/"+n for n in fields}
+              for n in fields:
+                  src=pathlib.Path(n) if n=="LICENSE" else pathlib.Path("BrowserExtensions/12306-points")/n
+                  assert z.read("12306-points/"+n)==src.read_bytes()
+          sha=os.environ["SHA"]
+          for p in assets:
+              with zipfile.ZipFile(p)as z:
+                  assert z.testzip() is None
+                  assert len(z.namelist())==len(set(z.namelist()))
+              if p.name in ('Railway-Atlas-1.1.4-iOS-xcarchive.zip','railway-passport-points-1.4.1.zip'):continue
+              k='ios' if p.suffix=='.ipa' else 'mac' if 'macOS-Native' in p.name else 'web'
+              receipt=json.loads((out/((p.stem if k=='web' else k)+'-payload.json')).read_bytes())
+              assert receipt['version']=='1.1.4' and receipt['build']==3 and receipt['sourceCommit']==sha
+              assert receipt["runId"]==(os.environ["MOBILE"] if k=="ios" else os.environ["DESKTOP"])
+              assert receipt['status']=='passed' and receipt['filename']==p.name
+              assert hashlib.sha256(p.read_bytes()).hexdigest()==receipt['sha256']
+              subprocess.run(['python3','Mobile/verify-release-payload.py','--kind',k,'--commit',sha,'--archive',p,'--out',out/(p.stem+'-matched.json')],check=True)
+          ipa,=out.glob("*.ipa")
+          archive,=out.glob("*xcarchive.zip")
+          assert hashlib.sha256(ipa.read_bytes()).hexdigest()=="2dd5676226110e856d2bad65174435be093ed0c4039ee2af836b35f9616c2ceb"
+          def files(p,prefix):
+              with zipfile.ZipFile(p)as z:
+                  return {n[len(prefix):]:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist() if n.startswith(prefix) and not n.endswith("/")}
+          a=files(ipa,"Payload/RailwayAtlas-iOS.app/")
+          b=files(archive,"Railway-Atlas.xcarchive/Products/Applications/RailwayAtlas-iOS.app/")
+          assert len(a)>2100 and a==b
+          (out/'archive-test.json').write_text(json.dumps({'matchingFiles':len(a),'binary':a['RailwayAtlas-iOS'],'sha':sha}))
+          subprocess.run(['python3','Portable/build-update.py','web-v1.1.4-build1','delta','--receipts','out'],check=True)
+      - name: Attach verified files to draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          xcrun simctl shutdown "$PHONE_ID" || true
-          xcrun simctl boot "$PHONE_ID"
-          xcrun simctl bootstatus "$PHONE_ID" -b
-          xcrun simctl install "$PHONE_ID" "$RUNNER_TEMP/device/Build/Products/Release-iphonesimulator/RailwayAtlas-iOS.app"
-      - name: Exercise the same D174 to Z316 station flow with fresh app data
-        if: "${{ !cancelled() }}"
-        shell: bash
-        run: |
-          set -euo pipefail
-          xcrun simctl uninstall "$PHONE_ID" app.railwayatlas.ios || true
-          xcrun simctl install "$PHONE_ID" "$RUNNER_TEMP/device/Build/Products/Release-iphonesimulator/RailwayAtlas-iOS.app"
-          data=$(xcrun simctl get_app_container "$PHONE_ID" app.railwayatlas.ios data)
-          mkdir -p "$data/tmp/test-station"
-          export TEST_RUNNER_ATLAS_STATION_TEST_DIR="$data/tmp/test-station"
-          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
-            -destination "id=$PHONE_ID" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/device" \
-            -resultBundlePath "$RUNNER_TEMP/station.xcresult" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
-            -only-testing:StationBoardUITests/StationBoardUITests/testStartD174AndKeepItWhenAnotherTrainHasMissingTrack test-without-building
-      - name: Verify result and export screenshots
-        if: always()
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/checked"
-          for job in station;do
-            if [[ -d "$RUNNER_TEMP/$job.xcresult" ]];then
-              xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/$job.xcresult" > "$RUNNER_TEMP/checked/$job.json"
-              xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$job.xcresult" --output-path "$RUNNER_TEMP/checked/$job"
+          cd out
+          files=(*.zip *.ipa)
+          test "${#files[@]}" -eq 8
+          sha256sum "${files[@]}" > platform-sums.txt
+          while read -r hash name;do
+            draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RID")
+            jq -e --arg tag "$TAG" '.draft and .tag_name==$tag' <<< "$draft"
+            test "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json apiUrl --jq .apiUrl)" = "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/$RID"
+            count=$(jq -r --arg n "$name" '[.assets[]|select(.name==$n)]|length' <<< "$draft")
+            if [[ "$count" = 0 ]];then
+              gh release upload "$TAG" "$name" --repo "$GITHUB_REPOSITORY"
+            else
+              test "$count" = 1
             fi
-          done
-          for job in station;do
-            jq -e '.passedTests==1 and .failedTests==0 and .skippedTests==0' "$RUNNER_TEMP/checked/$job.json"
-          done
+            size=$(stat -c %s "$name")
+            gh api "repos/$GITHUB_REPOSITORY/releases/$RID" | jq -e --arg tag "$TAG" --arg name "$name" --arg hash "sha256:$hash" --argjson size "$size" '.draft and .tag_name==$tag and ([.assets[]|select(.name==$name and .digest==$hash and .size==$size and .state=="uploaded")]|length==1)'
+          done < platform-sums.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: phone-gesture
-          path: ${{ runner.temp }}/checked
+          name: checked-build3
+          path: |
+            out/*-payload.json
+            out/*-matched.json
+            out/archive-test.json
+            out/platform-sums.txt
+            delta/payload.json
+            delta/*-Update.zip
           if-no-files-found: error
