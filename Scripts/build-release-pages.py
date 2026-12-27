@@ -120,9 +120,9 @@ def render():
 <p>卫星陆界 · 天地图 / <a href="https://dcxjegi.cn/portal/metadata/899cdd10-14f1-4cfa-8a97-c652f59e7b4e">干旱区生态与资源科学数据中心</a>（CC BY 4.0）。其他陆界参考 <a href="https://www.arcgis.com/home/item.html?id=ad0c649755114b3cb3be0091696129df">UN Map</a>，国名参考 <a href="https://unstats.un.org/unsd/methodology/m49/overview/?lang=zh">联合国 M49</a>。境外沿界行政区名参考 <a href="https://www.naturalearthdata.com/">Natural Earth</a>。藏南地名取自民政部六批公告。完整链接见来源说明。</p>
 <p>底图与地名 · <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://versatiles.org/">VersaTiles</a></p>
 <p><a href="https://www.openrailwaymap.org/">OpenRailwayMap</a> · <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a> · <a href="../licenses/NOTICE.txt">完整来源说明</a></p></section>'''
-    if candidate["version"]=="1.1.4" and candidate["build"]=="2":
-        release=release.replace('<section id="versions">',f"""<section id="changes"><h2>1.1.4（2）更新内容</h2>
-<ul><li>在车站页选「国际列车 · 选线旅行」。新增阿拉木图至塔什干等 10 条线路，覆盖六国 107 个车站。</li>
+    if candidate["version"]=="1.1.4" and candidate["build"]=="3":
+        release=release.replace('<section id="versions">',f"""<section id="changes"><h2>1.1.4（3）更新内容</h2>
+<ul><li>点顶部列车图标或从车站页选线。重新设计站牌和跟车栏，修复取消跟车后的视角偏移。新增阿拉木图至塔什干等 10 条线路，覆盖六国 107 个车站。</li>
 <li>按上车站、日期和下车站选择区间。只读取所选线路，网页还可提前离线保存。</li>
 <li>支持查其他日期的计划，分别核对跨日和换钟。模拟位置不代表实际列车位置。</li></ul>
 <p>{link("../guide/index.html#international","查看上车步骤和日期范围")} · {link(repo+"/blob/main/Web/station-directory/major/NOTICE.md","运营资料来源")}</p></section>
@@ -155,7 +155,12 @@ def render():
 <li>新增的每日自动更新默认关闭。启用后在线检查，保留原有离线资料。</li></ul>
 <p>{link(permalink,"完整更新日志")} · {link("../guide/index.html#download","安装与更新说明")}</p></section>
 <section id="versions">""")
-    if tag=="web-v1.1.4-build1" and not bundled:
+    if tag=="web-v1.1.4-build3" and not bundled:
+        hint=f"""<section id="updates"><h2>从 1.1.4（1）升级</h2>
+<p>先导出铁路护照备份。Mac 原生版可在应用菜单检查更新。便携版可在设置里更新网页资源，如需向哈铁补查其他日期，请下载完整新版。Android 可覆盖安装。iPhone 和 iPad 共用 IPA，请自行重签。</p>
+<p>{link(download+"Railway-Atlas-1.1.4-Web-Update.zip","便携版增量包")} · {link(download+"desktop-update.json","桌面更新签名清单")} · {link(repo+"/releases/tag/web-v1.1.4-build1","上一正式版")}</p></section>"""
+        release=release.replace('<section id="tools">',hint+'<section id="tools">')
+    elif tag=="web-v1.1.4-build1" and not bundled:
         hint=f"""<section id="updates"><h2>从 1.1.3（1）升级</h2>
 <p>请先备份铁路护照。Windows 和 Mac 便携版从设置检查更新，Mac 原生版可用应用菜单。Android 下载正式 APK 覆盖安装。iPhone 与 iPad 共用 IPA，需自行重签。</p>
 <p>{link(download+"Railway-Atlas-1.1.4-Web-Update.zip","便携版增量包")} · {link(download+"desktop-update.json","桌面更新签名清单")} · {link(repo+"/releases/tag/web-v1.1.3-build1","保留的上一版")}</p></section>"""

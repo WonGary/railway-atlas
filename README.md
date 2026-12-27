@@ -1,6 +1,6 @@
 # 铁道漫游 Railway Atlas
 
-**1.1.4 · build 2**　[使用手册](Web/guide/index.html) · [平台区别](Web/guide/features.html) · [稳定版下载](https://github.com/WonGary/railway-atlas/releases/latest)
+**1.1.4 stable · build 3**　[使用手册](Web/guide/index.html) · [平台区别](Web/guide/features.html) · [稳定版下载](https://github.com/WonGary/railway-atlas/releases/latest)
 
 在「国际列车 · 选线旅行」查阿拉木图、塔什干、比什凯克等 107 个车站。先选上车日期和区间，再加载所选线路。可从车站补查另一天的计划，离线时仍可查看已保存的计划。详见[六国线路、日期和核验方法](Scripts/rail-corridors/README.md)。
 

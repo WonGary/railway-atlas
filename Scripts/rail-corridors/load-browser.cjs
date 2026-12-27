@@ -34,7 +34,7 @@ withBrowser(async({browser,url})=>{
   await p.goto(url,{waitUntil:"domcontentloaded"});await ready();
   if(!live&&!legacy)await p.waitForFunction(()=>navigator.serviceWorker.controller?.state==="activated",null,{timeout:60000});
   assert.equal(track.length,0);assert.equal(requests.length,0);assert.equal(bridge.length,0);
-  assert.match(await p.locator("#versionBadge").getAttribute("title"),/1\.1\.4.*构建 2/);
+  assert.match(await p.locator("#versionBadge").getAttribute("title"),/1\.1\.4.*构建 3/);
   async function shot(name){if(screen)await p.screenshot({path:path.join(screen,name+".png")})}
   async function search(query,key){
     await p.locator("#quickStation").click();
