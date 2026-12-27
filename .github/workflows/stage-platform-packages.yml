@@ -1,269 +1,144 @@
-name: Validate 1.1.4 (3) on available Mac runners
+name: Check and stage immutable 1.1.4 build 3 packages
 on:
   workflow_dispatch:
     inputs:
       mobile_run:
-        description: Earlier run with the completed mobile archives for this release
+        description: Exact production archive run
         type: string
         required: true
 permissions:
-  contents: read
   actions: read
-
+  contents: read
+env:
+  SHA: '3e3b22bc0db195e827ca1edebc8904083a2f560c'
+  TAG: web-v1.1.4-build3
+  RID: '499348882'
+  MOBILE: '52083780897'
+  DESKTOP: '52085409991'
+  DSHA: 'a2f3aafc17999d71b80f1bd770d52c21f0f7fc2c'
 jobs:
-  source:
+  stage:
     runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.resolve.outputs.tag }}
-      sha: ${{ steps.resolve.outputs.sha }}
+    permissions:
+      contents: write
+      actions: read
+    timeout-minutes: 25
     steps:
-      - id: resolve
+      - name: Match tag, draft and immutable artifacts
         env:
           GH_TOKEN: ${{ github.token }}
-          MOBILE_RUN: ${{ inputs.mobile_run }}
+          ENTERED: ${{ inputs.mobile_run }}
         run: |
           set -euo pipefail
-          test "$GITHUB_REPOSITORY" = WonGary/railway-atlas
           test "$GITHUB_REF" = refs/heads/codex/qa-114b3-intel
-          test "$MOBILE_RUN" = 52083780897
-          tag=web-v1.1.4-build3
-          sha=3e3b22bc0db195e827ca1edebc8904083a2f560c
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$sha"
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MOBILE_RUN" | jq -e --arg sha "$sha" --arg tag "$tag" '.head_sha==$sha and .head_branch==$tag and .path==".github/workflows/stage-platform-packages.yml" and .event=="workflow_dispatch" and .id==52083780897'
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-  simulator:
-    needs: source
-    runs-on: macos-26-intel
-    timeout-minutes: 90
-    steps:
+          test "$GITHUB_REPOSITORY" = WonGary/railway-atlas
+          test "$MOBILE" = "$ENTERED"
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/git/ref/tags/$TAG" --jq .object.sha)" = "$SHA"
+          gh api "$repo/releases/$RID" | jq -e --arg tag "$TAG" '.draft and .tag_name==$tag and (.prerelease|not)'
+          gh api "$repo/actions/runs/$MOBILE" | jq -e --arg sha "$SHA" --arg tag "$TAG" '.head_sha==$sha and .head_branch==$tag and .path==".github/workflows/stage-platform-packages.yml"'
+          gh api "$repo/actions/runs/$DESKTOP" | jq -e --arg sha "$DSHA" '.head_sha==$sha and .head_branch=="codex/qa-114b3-intel" and .path==".github/workflows/stage-platform-packages.yml"'
+          gh api "$repo/actions/runs/$MOBILE/jobs" | jq -e '(["source","ios / archive","android / apk","android / offline-map"] - [.jobs[]|select(.conclusion=="success")|.name])==[]'
+          gh api "$repo/actions/runs/$DESKTOP/jobs" | jq -e '(["source","desktop"] - [.jobs[]|select(.conclusion=="success")|.name])==[]'
+          gh api "$repo/actions/artifacts/17966530316" --jq .name | grep -Fx android-cnrail-ui
+          gh api "$repo/actions/artifacts/17966720278" | jq -e '.workflow_run.id==52083780897 and .name=="ios-device-archive" and .digest=="sha256:e5e4b82af81c46293a91734ea0a094b4c922bf5c94831e207a78cb61cfbb7c0c" and (.expired|not)'
+          gh api "$repo/actions/artifacts/17965354322" | jq -e '.workflow_run.id==52083780897 and .name=="ios-sideload-ipa" and .digest=="sha256:8a93020ed783dad281b75904736b5af19300cc15c5d5774db19f56d342f904bb" and (.expired|not)'
+          gh api "$repo/actions/artifacts/17966221743" | jq -e '.workflow_run.id==52083780897 and .name=="ios-payload-receipt" and .digest=="sha256:ffb68f73b6f548a9c88264b5914d9d9ab84d865179c2fbebd599b30c30b605db" and (.expired|not)'
+          gh api "$repo/actions/artifacts/17967809490" | jq -e '.workflow_run.id==52085409991 and .name=="desktop-and-web" and .digest=="sha256:9262bce716e37f5c417db6a2d5aee93501cbd10e23c809a9ddde93fcc98e9501" and (.expired|not)'
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.source.outputs.sha }}
+          ref: ${{ env.SHA }}
           persist-credentials: false
-      - name: Verify production checkout
-        run: test "$(git rev-parse HEAD)" = "${{ needs.source.outputs.sha }}"
-      - name: Exercise the installed iPhone app
-        shell: bash
+          fetch-depth: 1
+      - name: Obtain base for incremental update
         run: |
           set -euo pipefail
-          device=$(xcrun simctl list devices available --json | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]
-          print(next(d["udid"] for runtime in sorted(devices, reverse=True) if ".iOS-" in runtime
-                     for d in devices[runtime] if d["name"].startswith("iPhone")))')
-          xcrun simctl bootstatus "$device" -b &
-          boot=$!
-          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS \
-            -configuration Release -destination "id=$device" \
-            -derivedDataPath "$RUNNER_TEMP/atlas-sim-build" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
-          wait "$boot"
-          app="$RUNNER_TEMP/atlas-sim-build/Build/Products/Release-iphonesimulator/RailwayAtlas-iOS.app"
-          xcrun simctl install "$device" "$app"
-          data=$(xcrun simctl get_app_container "$device" app.railwayatlas.ios data)
-          mkdir -p "$data/tmp/station-ui"
-          export TEST_RUNNER_ATLAS_STATION_TEST_DIR="$data/tmp/station-ui"
-          failed=0
-          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS \
-            -configuration Release -destination "id=$device" -parallel-testing-enabled NO \
-            -derivedDataPath "$RUNNER_TEMP/atlas-sim-build" -resultBundlePath "$RUNNER_TEMP/station-board.xcresult" \
-            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests test || failed=1
-          export ATLAS_SIM_EVIDENCE="$RUNNER_TEMP/atlas-sim-receipts"
-          mkdir -p "$ATLAS_SIM_EVIDENCE/display"
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/station-board.xcresult" \
-            --output-path "$ATLAS_SIM_EVIDENCE/display"
-          for suite in games passport inspector ticket; do
-            node Checks/check-rail-games-installed.cjs ios "$device" "$suite" || failed=1
-          done
-          exit "$failed"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ios-station-board-ui
-          path: ${{ runner.temp }}/station-board.xcresult
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ios-simulator-receipts
-          path: ${{ runner.temp }}/atlas-sim-receipts
-          if-no-files-found: ignore
-
-  tablet:
-    needs: source
-    runs-on: macos-26-intel
-    timeout-minutes: 105
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.source.outputs.sha }}
-          persist-credentials: false
-      - name: Verify the unmodified production commit
-        run: test "$(git rev-parse HEAD)" = "${{ needs.source.outputs.sha }}"
-      - name: Build the iPad UI test bundle before booting the simulator
-        shell: bash
-        run: |
-          set -euo pipefail
-          device=$(xcrun simctl list devices available --json | python3 -c '
-          import sys,json
-          d=json.load(sys.stdin)["devices"]
-          print(next(t["udid"] for k in sorted(d,reverse=True) if ".iOS-" in k for t in d[k] if t["name"].startswith("iPad") and "mini" not in t["name"]))')
-          echo "ATLAS_IPAD_UDID=$device" >> "$GITHUB_ENV"
-          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
-            -destination "id=$device" -parallel-testing-enabled NO \
-            -derivedDataPath "$RUNNER_TEMP/tablet" \
-            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests/StationBoardUITests/testCompactRideAndTabletInspector build-for-testing
-      - name: Restart the iPad simulator and exercise the compact ride and panels
-        shell: bash
-        run: |
-          set -euo pipefail
-          device="$ATLAS_IPAD_UDID"
-          xcrun simctl shutdown "$device" || true
-          xcrun simctl boot "$device"
-          xcrun simctl bootstatus "$device" -b
-          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
-            -destination "id=$device" -parallel-testing-enabled NO \
-            -derivedDataPath "$RUNNER_TEMP/tablet" -resultBundlePath "$RUNNER_TEMP/tablet.xcresult" \
-            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests/StationBoardUITests/testCompactRideAndTabletInspector test-without-building
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tablet.xcresult" > "$RUNNER_TEMP/tablet-summary.json"
-          python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print("iPad acceptance",v["passedTests"],v["failedTests"],v["skippedTests"]); assert v["passedTests"]==1 and v["failedTests"]==0 and v["skippedTests"]==0' "$RUNNER_TEMP/tablet-summary.json"
-      - name: Export panel screenshots
-        if: always()
-        run: |
-          if [[ -d "$RUNNER_TEMP/tablet.xcresult" ]]; then
-            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/tablet.xcresult" --output-path "$RUNNER_TEMP/tablet-shots"
-          fi
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ipad-panel-screenshots
-          path: ${{ runner.temp }}/tablet-shots
-          if-no-files-found: error
-
-  desktop:
-    needs: source
-    runs-on: macos-26-intel
-    timeout-minutes: 55
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.source.outputs.sha }}
-          persist-credentials: false
-      - name: Verify the unmodified production commit
-        run: test "$(git rev-parse HEAD)" = "${{ needs.source.outputs.sha }}"
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.26.3'
-          cache: false
-      - name: Package the portable apps and the ticket page
-        run: |
-          set -euo pipefail
-          node Scripts/build-ticket-page.mjs --check
-          python3 -B Scripts/build-release-pages.py --check
-          node Portable/verify.mjs
-          node QA/dispatch.cjs
-          node Scripts/check-route-profile.cjs
-          node Scripts/rail-corridors/check.cjs
-          node Scripts/rail-corridors/check-dates.cjs
-          node Scripts/check-major-rail.cjs
-          node Portable/check-international-journeys.cjs
-          python3 Portable/package.py out
-          python3 Portable/package-points-extension.py out
-      - name: Build and verify the universal native Mac app
-        shell: bash
-        run: |
-          set -euo pipefail
-          export ATLAS_INSTALL_DIR="$RUNNER_TEMP/public-mac"
-          bash Scripts/build-macos.sh release
-          app="$ATLAS_INSTALL_DIR/Railway Atlas.app"
-          binary="$app/Contents/MacOS/RailwayAtlas"
-          if [[ "$(uname -m)" == arm64 ]]; then other=x86_64; else other=arm64; fi
-          export ATLAS_STANDALONE_MAC_RESOURCES=1
-          args=(--arch "$other" -c release --scratch-path "$RUNNER_TEMP/mac-cross" --manifest-cache none -debug-info-format none)
-          swift build "${args[@]}" --product RailwayAtlas
-          cross="$(swift build "${args[@]}" --show-bin-path)/RailwayAtlas"
-          lipo -create "$binary" "$cross" -output "$RUNNER_TEMP/universal"
-          install -m 755 "$RUNNER_TEMP/universal" "$binary"
-          lipo "$binary" -verify_arch arm64 x86_64
-          codesign --force --sign - "$app"
-          codesign --verify --deep --strict --all-architectures "$app"
-          version=$(cat VERSION)
-          test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = "$(plutil -extract CFBundleVersion raw Config/Info.plist)"
-          cmp "$app/Contents/Resources/Resources/RailSpecimenBody-Regular.ttf" Web/fonts/RailSpecimenBody-Regular.ttf
-          ditto -c -k --norsrc --noextattr --keepParent "$app" "out/Railway-Atlas-$version-macOS-Native.zip"
-          python3 -B Mobile/verify-release-payload.py --kind mac --commit "$(git rev-parse HEAD)" --archive "out/Railway-Atlas-$version-macOS-Native.zip" --out out/mac-payload.json
-          for package in out/Railway-Atlas-*-{macOS-universal,Windows-x64,Windows-arm64,Web-PWA}.zip; do
-            python3 -B Mobile/verify-release-payload.py --kind web --commit "$(git rev-parse HEAD)" --archive "$package" --out "out/$(basename "$package" .zip)-payload.json"
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: desktop-and-web
-          path: |
-            out/*.zip
-            out/*-payload.json
-          compression-level: 0
-          if-no-files-found: error
-  launch-portable:
-    needs: [source, desktop]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            package: Windows-x64
-            command: Railway-Atlas.exe
-          - os: windows-11-arm
-            package: Windows-arm64
-            command: Railway-Atlas.exe
-          - os: macos-latest
-            package: macOS-universal
-            command: Railway-Atlas
-          - os: macos-15-intel
-            package: macOS-universal
-            command: Railway-Atlas
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
-    steps:
+          test "$(git rev-parse HEAD)" = "$SHA"
+          git fetch --depth=1 --no-tags https://github.com/WonGary/railway-atlas.git refs/tags/web-v1.1.4-build1:refs/tags/web-v1.1.4-build1
+          test "$(git rev-parse web-v1.1.4-build1)" = e3b1b17ad861d158a79a343433f26c7b155fa8f0
       - uses: actions/download-artifact@v4
         with:
           name: desktop-and-web
+          run-id: ${{ env.DESKTOP }}
+          github-token: ${{ github.token }}
           path: out
-      - name: Extract and run the exact portable package
-        env:
-          PRODUCTION_SHA: ${{ needs.source.outputs.sha }}
-          ARCHIVE_PATTERN: ${{ matrix.package }}
-          LAUNCHER: ${{ matrix.command }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{ios-device-archive,ios-sideload-ipa,ios-payload-receipt}'
+          run-id: ${{ env.MOBILE }}
+          github-token: ${{ github.token }}
+          path: out
+          merge-multiple: true
+      - name: Verify source content and compare IPA to archive
         shell: python
         run: |
-          import hashlib, json, os, pathlib, subprocess, tempfile, time, urllib.request, zipfile
-
-          root = pathlib.Path("out").resolve()
-          archive, = root.glob("*-" + os.environ["ARCHIVE_PATTERN"] + ".zip")
-          receipt = json.loads((root / (archive.stem + "-payload.json")).read_bytes())
-          with archive.open("rb") as stream:
-              assert hashlib.file_digest(stream, "sha256").hexdigest() == receipt["sha256"]
-          assert receipt["status"] == "passed" and receipt["sourceCommit"] == os.environ["PRODUCTION_SHA"]
-          with tempfile.TemporaryDirectory() as scratch:
-              with zipfile.ZipFile(archive) as src:
-                  src.extractall(scratch)
-              launcher = pathlib.Path(scratch) / os.environ["LAUNCHER"]
-              launcher.chmod(0o755)
-              process = subprocess.Popen([str(launcher), "-no-open"], cwd=scratch)
-              try:
-                  base = "http://127.0.0.1:18763/"
-                  for attempt in range(60):
-                      try:
-                          with urllib.request.urlopen(base, timeout=2) as page:
-                              assert f'id="versionBadge">{receipt["version"]}<'.encode() in page.read()
-                          break
-                      except OSError:
-                          if process.poll() is not None or attempt == 59:
-                              raise
-                          time.sleep(0.25)
-                  for file in ["app.js","route-profile.js","sw.js","guide/index.html","games/transfer-coverage.js"]:
-                      with urllib.request.urlopen(base + file, timeout=5) as response:
-                          assert response.read() == (pathlib.Path(scratch) / "Web" / file).read_bytes()
-                  print(archive.name, receipt["sha256"], "launch and content passed")
-              finally:
-                  process.terminate()
-                  process.wait(timeout=10)
+          import hashlib, zipfile, json, glob, pathlib, subprocess, os, plistlib
+          out=pathlib.Path("out")
+          assets=sorted(p for p in out.iterdir() if p.suffix in ('.zip','.ipa'))
+          expected={"Railway-Atlas-1.1.4-"+suffix for suffix in ("macOS-Native.zip","macOS-universal.zip","Web-PWA.zip","Windows-x64.zip","Windows-arm64.zip","build3-iOS.ipa","iOS-xcarchive.zip")}
+          expected.add("railway-passport-points-1.4.1.zip")
+          assert len(assets)==8 and {p.name for p in assets}==expected
+          with zipfile.ZipFile(out/"railway-passport-points-1.4.1.zip")as z:
+              fields={"manifest.json","background.js","ledger.js","panel.js","README.md","LICENSE"}
+              assert set(z.namelist())=={"12306-points/"+n for n in fields}
+              for n in fields:
+                  src=pathlib.Path(n) if n=="LICENSE" else pathlib.Path("BrowserExtensions/12306-points")/n
+                  assert z.read("12306-points/"+n)==src.read_bytes()
+          sha=os.environ["SHA"]
+          for p in assets:
+              with zipfile.ZipFile(p)as z:
+                  assert z.testzip() is None
+                  assert len(z.namelist())==len(set(z.namelist()))
+              if p.name in ('Railway-Atlas-1.1.4-iOS-xcarchive.zip','railway-passport-points-1.4.1.zip'):continue
+              k='ios' if p.suffix=='.ipa' else 'mac' if 'macOS-Native' in p.name else 'web'
+              receipt=json.loads((out/((p.stem if k=='web' else k)+'-payload.json')).read_bytes())
+              assert receipt['version']=='1.1.4' and receipt['build']==3 and receipt['sourceCommit']==sha
+              assert receipt["runId"]==(os.environ["MOBILE"] if k=="ios" else os.environ["DESKTOP"])
+              assert receipt['status']=='passed' and receipt['filename']==p.name
+              assert hashlib.sha256(p.read_bytes()).hexdigest()==receipt['sha256']
+              subprocess.run(['python3','Mobile/verify-release-payload.py','--kind',k,'--commit',sha,'--archive',p,'--out',out/(p.stem+'-matched.json')],check=True)
+          ipa,=out.glob("*.ipa")
+          archive,=out.glob("*xcarchive.zip")
+          assert hashlib.sha256(ipa.read_bytes()).hexdigest()=="4903e2fd57dad75d5010cf65922a5758efcf913a4afcf00799636da4d615cff7"
+          def files(p,prefix):
+              with zipfile.ZipFile(p)as z:
+                  return {n[len(prefix):]:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist() if n.startswith(prefix) and not n.endswith("/")}
+          a=files(ipa,"Payload/RailwayAtlas-iOS.app/")
+          b=files(archive,"Railway-Atlas.xcarchive/Products/Applications/RailwayAtlas-iOS.app/")
+          assert len(a)>2100 and a==b
+          (out/'archive-test.json').write_text(json.dumps({'matchingFiles':len(a),'binary':a['RailwayAtlas-iOS'],'sha':sha}))
+          subprocess.run(['python3','Portable/build-update.py','web-v1.1.4-build1','delta','--receipts','out'],check=True)
+      - name: Attach verified files to draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd out
+          files=(*.zip *.ipa)
+          test "${#files[@]}" -eq 8
+          sha256sum "${files[@]}" > platform-sums.txt
+          while read -r hash name;do
+            draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RID")
+            jq -e --arg tag "$TAG" '.draft and .tag_name==$tag' <<< "$draft"
+            test "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json apiUrl --jq .apiUrl)" = "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/$RID"
+            count=$(jq -r --arg n "$name" '[.assets[]|select(.name==$n)]|length' <<< "$draft")
+            if [[ "$count" = 0 ]];then
+              gh release upload "$TAG" "$name" --repo "$GITHUB_REPOSITORY"
+            else
+              test "$count" = 1
+            fi
+            size=$(stat -c %s "$name")
+            gh api "repos/$GITHUB_REPOSITORY/releases/$RID" | jq -e --arg tag "$TAG" --arg name "$name" --arg hash "sha256:$hash" --argjson size "$size" '.draft and .tag_name==$tag and ([.assets[]|select(.name==$name and .digest==$hash and .size==$size and .state=="uploaded")]|length==1)'
+          done < platform-sums.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: checked-build3
+          path: |
+            out/*-payload.json
+            out/*-matched.json
+            out/archive-test.json
+            out/platform-sums.txt
+            delta/payload.json
+            delta/*-Update.zip
+          if-no-files-found: error
