@@ -1,4 +1,4 @@
-name: Verify build 3 iPhone viewport and station handoff
+name: Compare unchanged iPhone tests on build 1 and build 3
 on:
   workflow_dispatch:
     inputs:
@@ -33,30 +33,39 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
   isolated-phone:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - build: 1
+            commit: e3b1b17ad861d158a79a343433f26c7b155fa8f0
+          - build: 3
+            commit: 3e3b22bc0db195e827ca1edebc8904083a2f560c
     needs: source
     runs-on: macos-26-intel
     timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.source.outputs.sha }}
+          ref: ${{ matrix.commit }}
           persist-credentials: false
       - name: Build exact production source and the unmodified tests
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "${{ needs.source.outputs.sha }}"
+          git hash-object Checks/iOSStationBoardUITests.swift
+          test "$(git rev-parse HEAD)" = "${{ matrix.commit }}"
           device=$(xcrun simctl list devices available --json | python3 -c '
           import json,sys
           d=json.load(sys.stdin)["devices"]
-          dev=next(i for k in sorted(d,reverse=True) if ".iOS-" in k for i in d[k] if i["name"].startswith("iPhone") and "Pro Max" in i["name"])
+          dev=next(i for k in sorted(d,reverse=True) if ".iOS-" in k for i in d[k] if i["name"]=="iPhone 17 Pro")
           print(dev["udid"])')
           echo "PHONE_ID=$device" >> "$GITHUB_ENV"
           xcrun simctl list devices available | grep "$device"
           xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
             -destination "id=$device" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/device" \
             ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests build-for-testing
-      - name: Fresh device, verify bundled overview and actual viewport
+      - name: Fresh start on iPhone 17 Pro with unchanged production settings
         shell: bash
         run: |
           set -euo pipefail
@@ -64,9 +73,6 @@ jobs:
           xcrun simctl boot "$PHONE_ID"
           xcrun simctl bootstatus "$PHONE_ID" -b
           xcrun simctl install "$PHONE_ID" "$RUNNER_TEMP/device/Build/Products/Release-iphonesimulator/RailwayAtlas-iOS.app"
-          xcrun simctl launch "$PHONE_ID" app.railwayatlas.ios --viewport-gesture-check -AppleLanguages '(zh-Hans)'
-          sleep 35
-          xcrun simctl terminate "$PHONE_ID" app.railwayatlas.ios
           xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
             -destination "id=$PHONE_ID" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/device" \
             -resultBundlePath "$RUNNER_TEMP/overview.xcresult" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
@@ -102,6 +108,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: phone-supplement
+          name: comparison-${{ matrix.build }}
           path: ${{ runner.temp }}/checked
           if-no-files-found: error
