@@ -1,11 +1,11 @@
-name: Stage full-platform packages
+name: Validate 1.1.4 (3) on available Mac runners
 on:
   workflow_dispatch:
     inputs:
       mobile_run:
         description: Earlier run with the completed mobile archives for this release
         type: string
-        required: false
+        required: true
 permissions:
   contents: read
   actions: read
@@ -23,197 +23,119 @@ jobs:
           MOBILE_RUN: ${{ inputs.mobile_run }}
         run: |
           set -euo pipefail
-          tag=$GITHUB_REF_NAME
-          sha=$GITHUB_SHA
-          if [[ -n "$MOBILE_RUN" ]]; then
-            [[ "$MOBILE_RUN" =~ ^[0-9]+$ ]]
-            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MOBILE_RUN")
-            [[ "$(jq -r .path <<< "$run")" == .github/workflows/stage-platform-packages.yml ]]
-            tag=$(jq -r .head_branch <<< "$run")
-            sha=$(jq -r .head_sha <<< "$run")
-          else
-            [[ "$GITHUB_REF_TYPE" == tag ]]
-          fi
-          [[ "$tag" =~ ^web-v[0-9][0-9A-Za-z.-]*$ ]]
+          test "$GITHUB_REPOSITORY" = WonGary/railway-atlas
+          test "$GITHUB_REF" = refs/heads/codex/qa-114b3-intel
+          test "$MOBILE_RUN" = 52099026173
+          tag=web-v1.1.4-build3
+          sha=8aee663c194d7771629d4b7f4fe73a4d00f94429
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$sha"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MOBILE_RUN" | jq -e --arg sha "$sha" --arg tag "$tag" '.head_sha==$sha and .head_branch==$tag and .path==".github/workflows/stage-platform-packages.yml" and .event=="workflow_dispatch" and .id==52099026173'
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-  ios:
+  simulator:
     needs: source
-    if: ${{ !inputs.mobile_run }}
-    uses: ./.github/workflows/ios-device.yml
-    with:
-      archive_only: false
-  android:
-    needs: source
-    if: ${{ !inputs.mobile_run }}
-    uses: ./.github/workflows/android-package.yml
-  desktop:
-    needs: source
-    runs-on: macos-26
-    timeout-minutes: 40
+    runs-on: macos-26-intel
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.source.outputs.sha }}
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.26.3'
-          cache: false
-      - name: Package the portable apps and the ticket page
-        run: |
-          set -euo pipefail
-          node Scripts/build-ticket-page.mjs --check
-          python3 -B Scripts/build-release-pages.py --check
-          node Portable/verify.mjs
-          node QA/dispatch.cjs
-          node Scripts/check-route-profile.cjs
-          node Scripts/check-major-rail.cjs
-          node Portable/check-international-journeys.cjs
-          python3 Portable/package.py out
-          python3 Portable/package-points-extension.py out
-      - name: Build and verify the universal native Mac app
+          persist-credentials: false
+      - name: Verify production checkout
+        run: test "$(git rev-parse HEAD)" = "${{ needs.source.outputs.sha }}"
+      - name: Exercise the installed iPhone app
         shell: bash
         run: |
           set -euo pipefail
-          export ATLAS_INSTALL_DIR="$RUNNER_TEMP/public-mac"
-          bash Scripts/build-macos.sh release
-          app="$ATLAS_INSTALL_DIR/Railway Atlas.app"
-          binary="$app/Contents/MacOS/RailwayAtlas"
-          if [[ "$(uname -m)" == arm64 ]]; then other=x86_64; else other=arm64; fi
-          export ATLAS_STANDALONE_MAC_RESOURCES=1
-          args=(--arch "$other" -c release --scratch-path "$RUNNER_TEMP/mac-cross" --manifest-cache none -debug-info-format none)
-          swift build "${args[@]}" --product RailwayAtlas
-          cross="$(swift build "${args[@]}" --show-bin-path)/RailwayAtlas"
-          lipo -create "$binary" "$cross" -output "$RUNNER_TEMP/universal"
-          install -m 755 "$RUNNER_TEMP/universal" "$binary"
-          lipo "$binary" -verify_arch arm64 x86_64
-          codesign --force --sign - "$app"
-          codesign --verify --deep --strict --all-architectures "$app"
-          version=$(cat VERSION)
-          test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = "$(plutil -extract CFBundleVersion raw Config/Info.plist)"
-          cmp "$app/Contents/Resources/Resources/RailSpecimenBody-Regular.ttf" Web/fonts/RailSpecimenBody-Regular.ttf
-          ditto -c -k --norsrc --noextattr --keepParent "$app" "out/Railway-Atlas-$version-macOS-Native.zip"
-          python3 -B Mobile/verify-release-payload.py --kind mac --commit "$GITHUB_SHA" --archive "out/Railway-Atlas-$version-macOS-Native.zip" --out out/mac-payload.json
-          for package in out/Railway-Atlas-*-{macOS-universal,Windows-x64,Windows-arm64,Web-PWA}.zip; do
-            python3 -B Mobile/verify-release-payload.py --kind web --commit "$GITHUB_SHA" --archive "$package" --out "out/$(basename "$package" .zip)-payload.json"
+          device=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime in sorted(devices, reverse=True) if ".iOS-" in runtime
+                     for d in devices[runtime] if d["name"]=="iPhone 17 Pro"))')
+          xcrun simctl bootstatus "$device" -b &
+          boot=$!
+          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS \
+            -configuration Release -destination "id=$device" \
+            -derivedDataPath "$RUNNER_TEMP/atlas-sim-build" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
+          wait "$boot"
+          app="$RUNNER_TEMP/atlas-sim-build/Build/Products/Release-iphonesimulator/RailwayAtlas-iOS.app"
+          xcrun simctl install "$device" "$app"
+          data=$(xcrun simctl get_app_container "$device" app.railwayatlas.ios data)
+          mkdir -p "$data/tmp/station-ui"
+          export TEST_RUNNER_ATLAS_STATION_TEST_DIR="$data/tmp/station-ui"
+          failed=0
+          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS \
+            -configuration Release -destination "id=$device" -parallel-testing-enabled NO \
+            -derivedDataPath "$RUNNER_TEMP/atlas-sim-build" -resultBundlePath "$RUNNER_TEMP/station-board.xcresult" \
+            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests test || failed=1
+          export ATLAS_SIM_EVIDENCE="$RUNNER_TEMP/atlas-sim-receipts"
+          mkdir -p "$ATLAS_SIM_EVIDENCE/display"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/station-board.xcresult" \
+            --output-path "$ATLAS_SIM_EVIDENCE/display"
+          for suite in games passport inspector ticket; do
+            node Checks/check-rail-games-installed.cjs ios "$device" "$suite" || failed=1
           done
+          exit "$failed"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: desktop-and-web
-          path: |
-            out/*.zip
-            out/*-payload.json
-          compression-level: 0
-          if-no-files-found: error
-  launch-portable:
-    needs: [source, desktop]
-    if: ${{ !inputs.mobile_run }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            package: Windows-x64
-            command: Railway-Atlas.exe
-          - os: windows-11-arm
-            package: Windows-arm64
-            command: Railway-Atlas.exe
-          - os: macos-latest
-            package: macOS-universal
-            command: Railway-Atlas
-          - os: macos-15-intel
-            package: macOS-universal
-            command: Railway-Atlas
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
-    steps:
-      - uses: actions/download-artifact@v4
+          name: ios-station-board-ui
+          path: ${{ runner.temp }}/station-board.xcresult
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: desktop-and-web
-          path: out
-      - name: Extract and run the exact portable package
-        env:
-          ARCHIVE_PATTERN: ${{ matrix.package }}
-          LAUNCHER: ${{ matrix.command }}
-        shell: python
-        run: |
-          import hashlib, json, os, pathlib, subprocess, tempfile, time, urllib.request, zipfile
+          name: ios-simulator-receipts
+          path: ${{ runner.temp }}/atlas-sim-receipts
+          if-no-files-found: ignore
 
-          root = pathlib.Path("out").resolve()
-          archive, = root.glob("*-" + os.environ["ARCHIVE_PATTERN"] + ".zip")
-          receipt = json.loads((root / (archive.stem + "-payload.json")).read_bytes())
-          with archive.open("rb") as stream:
-              assert hashlib.file_digest(stream, "sha256").hexdigest() == receipt["sha256"]
-          assert receipt["status"] == "passed" and receipt["sourceCommit"] == os.environ["GITHUB_SHA"]
-          with tempfile.TemporaryDirectory() as scratch:
-              with zipfile.ZipFile(archive) as src:
-                  src.extractall(scratch)
-              launcher = pathlib.Path(scratch) / os.environ["LAUNCHER"]
-              launcher.chmod(0o755)
-              process = subprocess.Popen([str(launcher), "-no-open"], cwd=scratch)
-              try:
-                  base = "http://127.0.0.1:18763/"
-                  for attempt in range(60):
-                      try:
-                          with urllib.request.urlopen(base, timeout=2) as page:
-                              assert f'id="versionBadge">{receipt["version"]}<'.encode() in page.read()
-                          break
-                      except OSError:
-                          if process.poll() is not None or attempt == 59:
-                              raise
-                          time.sleep(0.25)
-                  for file in ["app.js","route-profile.js","sw.js","guide/index.html","games/transfer-coverage.js"]:
-                      with urllib.request.urlopen(base + file, timeout=5) as response:
-                          assert response.read() == (pathlib.Path(scratch) / "Web" / file).read_bytes()
-                  print(archive.name, receipt["sha256"], "launch and content passed")
-              finally:
-                  process.terminate()
-                  process.wait(timeout=10)
-  stage:
-    needs: [source, desktop, ios, android, launch-portable]
-    if: ${{ !cancelled() && needs.desktop.result == 'success' && (inputs.mobile_run || (needs.launch-portable.result == 'success' && needs.ios.result == 'success' && needs.android.result == 'success')) }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
+  tablet:
+    needs: source
+    runs-on: macos-26-intel
+    timeout-minutes: 105
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          name: desktop-and-web
-          path: out
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: '{ios-device-archive,ios-sideload-ipa}'
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.mobile_run || github.run_id }}
-          path: out
-          merge-multiple: true
-      - name: Upload checked archives to the existing draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.source.outputs.tag }}
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - name: Verify the unmodified production commit
+        run: test "$(git rev-parse HEAD)" = "${{ needs.source.outputs.sha }}"
+      - name: Build the iPad UI test bundle before booting the simulator
         shell: bash
         run: |
           set -euo pipefail
-          cd out
-          test "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
-          files=(*.zip *.ipa)
-          test "${#files[@]}" -eq 8
-          for file in "${files[@]}"; do
-            unzip -tqq "$file"
-          done
-          sha256sum "${files[@]}" > "$RUNNER_TEMP/platform-sums.txt"
-          while read -r hash name; do
-            existing=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets | jq -r --arg name "$name" '.assets[] | select(.name==$name) | .digest')
-            if [[ -n "$existing" ]]; then
-              test "$existing" = "sha256:$hash"
-            else
-              gh release upload "$TAG" "$name" --repo "$GITHUB_REPOSITORY"
-            fi
-          done < "$RUNNER_TEMP/platform-sums.txt"
+          device=$(xcrun simctl list devices available --json | python3 -c '
+          import sys,json
+          d=json.load(sys.stdin)["devices"]
+          print(next(t["udid"] for k in sorted(d,reverse=True) if ".iOS-" in k for t in d[k] if t["name"].startswith("iPad") and "mini" not in t["name"]))')
+          echo "ATLAS_IPAD_UDID=$device" >> "$GITHUB_ENV"
+          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
+            -destination "id=$device" -parallel-testing-enabled NO \
+            -derivedDataPath "$RUNNER_TEMP/tablet" \
+            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests/StationBoardUITests/testCompactRideAndTabletInspector build-for-testing
+      - name: Restart the iPad simulator and exercise the compact ride and panels
+        shell: bash
+        run: |
+          set -euo pipefail
+          device="$ATLAS_IPAD_UDID"
+          xcrun simctl shutdown "$device" || true
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
+            -destination "id=$device" -parallel-testing-enabled NO \
+            -derivedDataPath "$RUNNER_TEMP/tablet" -resultBundlePath "$RUNNER_TEMP/tablet.xcresult" \
+            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests/StationBoardUITests/testCompactRideAndTabletInspector test-without-building
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tablet.xcresult" > "$RUNNER_TEMP/tablet-summary.json"
+          python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print("iPad acceptance",v["passedTests"],v["failedTests"],v["skippedTests"]); assert v["passedTests"]==1 and v["failedTests"]==0 and v["skippedTests"]==0' "$RUNNER_TEMP/tablet-summary.json"
+      - name: Export panel screenshots
+        if: always()
+        run: |
+          if [[ -d "$RUNNER_TEMP/tablet.xcresult" ]]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/tablet.xcresult" --output-path "$RUNNER_TEMP/tablet-shots"
+          fi
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: platform-checksums
-          path: ${{ runner.temp }}/platform-sums.txt
+          name: ipad-panel-screenshots
+          path: ${{ runner.temp }}/tablet-shots
           if-no-files-found: error
