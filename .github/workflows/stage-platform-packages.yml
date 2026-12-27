@@ -1,4 +1,4 @@
-name: Verify iPhone build 3 by independent test steps
+name: Verify 13 public download files of 1.1.4 build 3
 on:
   workflow_dispatch:
     inputs:
@@ -32,179 +32,40 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MOBILE_RUN" | jq -e --arg sha "$sha" --arg tag "$tag" '.head_sha==$sha and .head_branch==$tag and .path==".github/workflows/stage-platform-packages.yml" and .event=="workflow_dispatch" and .id==52099026173'
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-  isolated-phone:
+  checksums:
     needs: source
-    runs-on: macos-26-intel
-    timeout-minutes: 120
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.source.outputs.sha }}
-          persist-credentials: false
-      - name: Build exact production source and the unmodified tests
-        shell: bash
+      - name: Fetch all public URLs without credentials and verify each byte
+        shell: python
         run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "${{ needs.source.outputs.sha }}"
-          device=$(xcrun simctl list devices available --json | python3 -c '
-          import json,sys
-          d=json.load(sys.stdin)["devices"]
-          dev=next(i for k in sorted(d,reverse=True) if ".iOS-" in k for i in d[k] if i["name"]=="iPhone 17 Pro")
-          print(dev["udid"])')
-          echo "PHONE_ID=$device" >> "$GITHUB_ENV"
-          xcrun simctl list devices available | grep "$device"
-          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
-            -destination "id=$device" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/device" \
-            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests build-for-testing
-      - name: Start clean simulator and install exact application
-        shell: bash
-        run: |
-          set -euo pipefail
-          xcrun simctl shutdown "$PHONE_ID" || true
-          xcrun simctl boot "$PHONE_ID"
-          xcrun simctl bootstatus "$PHONE_ID" -b
-          xcrun simctl install "$PHONE_ID" "$RUNNER_TEMP/device/Build/Products/Release-iphonesimulator/RailwayAtlas-iOS.app"
-          mkdir -p "$RUNNER_TEMP/checked"
-          echo "ATLAS_SIM_EVIDENCE=$RUNNER_TEMP/checked" >> "$GITHUB_ENV"
-          echo "APP_PATH=$RUNNER_TEMP/device/Build/Products/Release-iphonesimulator/RailwayAtlas-iOS.app" >> "$GITHUB_ENV"
-      - name: Check testBeijingViewportWithBundledOverview on iPhone 17 Pro
-        if: "${{ !cancelled() && env.APP_PATH != '' }}"
-        timeout-minutes: 15
-        run: |
-          set -euo pipefail
-          mkdir -p "$ATLAS_SIM_EVIDENCE/country"
-          data=$(xcrun simctl get_app_container "$PHONE_ID" app.railwayatlas.ios data)
-          mkdir -p "$data/tmp/test-country"
-          export TEST_RUNNER_ATLAS_STATION_TEST_DIR="$data/tmp/test-country"
-          failed=0
-          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
-            -destination "id=$PHONE_ID" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/device" \
-            -resultBundlePath "$RUNNER_TEMP/country.xcresult" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
-            -only-testing:StationBoardUITests/StationBoardUITests/testBeijingViewportWithBundledOverview test-without-building || failed=1
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/country.xcresult" > "$ATLAS_SIM_EVIDENCE/country.json"
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/country.xcresult" --output-path "$ATLAS_SIM_EVIDENCE/country"
-          jq -e '.passedTests==1 and .failedTests==0 and .skippedTests==0' "$ATLAS_SIM_EVIDENCE/country.json"
-          exit "$failed"
-      - name: Check testBeijingViewportFollowsPinchAndPan on iPhone 17 Pro
-        if: "${{ !cancelled() && env.APP_PATH != '' }}"
-        timeout-minutes: 15
-        run: |
-          set -euo pipefail
-          mkdir -p "$ATLAS_SIM_EVIDENCE/viewport"
-          data=$(xcrun simctl get_app_container "$PHONE_ID" app.railwayatlas.ios data)
-          mkdir -p "$data/tmp/test-viewport"
-          export TEST_RUNNER_ATLAS_STATION_TEST_DIR="$data/tmp/test-viewport"
-          failed=0
-          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
-            -destination "id=$PHONE_ID" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/device" \
-            -resultBundlePath "$RUNNER_TEMP/viewport.xcresult" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
-            -only-testing:StationBoardUITests/StationBoardUITests/testBeijingViewportFollowsPinchAndPan test-without-building || failed=1
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/viewport.xcresult" > "$ATLAS_SIM_EVIDENCE/viewport.json"
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/viewport.xcresult" --output-path "$ATLAS_SIM_EVIDENCE/viewport"
-          jq -e '.passedTests==1 and .failedTests==0 and .skippedTests==0' "$ATLAS_SIM_EVIDENCE/viewport.json"
-          exit "$failed"
-      - name: Check testCompactRideAndTabletInspector on iPhone 17 Pro
-        if: "${{ !cancelled() && env.APP_PATH != '' }}"
-        timeout-minutes: 15
-        run: |
-          set -euo pipefail
-          mkdir -p "$ATLAS_SIM_EVIDENCE/compact"
-          data=$(xcrun simctl get_app_container "$PHONE_ID" app.railwayatlas.ios data)
-          mkdir -p "$data/tmp/test-compact"
-          export TEST_RUNNER_ATLAS_STATION_TEST_DIR="$data/tmp/test-compact"
-          failed=0
-          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
-            -destination "id=$PHONE_ID" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/device" \
-            -resultBundlePath "$RUNNER_TEMP/compact.xcresult" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
-            -only-testing:StationBoardUITests/StationBoardUITests/testCompactRideAndTabletInspector test-without-building || failed=1
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/compact.xcresult" > "$ATLAS_SIM_EVIDENCE/compact.json"
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/compact.xcresult" --output-path "$ATLAS_SIM_EVIDENCE/compact"
-          jq -e '.passedTests==1 and .failedTests==0 and .skippedTests==0' "$ATLAS_SIM_EVIDENCE/compact.json"
-          exit "$failed"
-      - name: Check testHybridCreditsInManualOnly on iPhone 17 Pro
-        if: "${{ !cancelled() && env.APP_PATH != '' }}"
-        timeout-minutes: 15
-        run: |
-          set -euo pipefail
-          mkdir -p "$ATLAS_SIM_EVIDENCE/credits"
-          data=$(xcrun simctl get_app_container "$PHONE_ID" app.railwayatlas.ios data)
-          mkdir -p "$data/tmp/test-credits"
-          export TEST_RUNNER_ATLAS_STATION_TEST_DIR="$data/tmp/test-credits"
-          failed=0
-          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
-            -destination "id=$PHONE_ID" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/device" \
-            -resultBundlePath "$RUNNER_TEMP/credits.xcresult" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
-            -only-testing:StationBoardUITests/StationBoardUITests/testHybridCreditsInManualOnly test-without-building || failed=1
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/credits.xcresult" > "$ATLAS_SIM_EVIDENCE/credits.json"
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/credits.xcresult" --output-path "$ATLAS_SIM_EVIDENCE/credits"
-          jq -e '.passedTests==1 and .failedTests==0 and .skippedTests==0' "$ATLAS_SIM_EVIDENCE/credits.json"
-          exit "$failed"
-      - name: Check testMapFillsScreenAndGlassButtonsRemainUsable on iPhone 17 Pro
-        if: "${{ !cancelled() && env.APP_PATH != '' }}"
-        timeout-minutes: 15
-        run: |
-          set -euo pipefail
-          mkdir -p "$ATLAS_SIM_EVIDENCE/map"
-          data=$(xcrun simctl get_app_container "$PHONE_ID" app.railwayatlas.ios data)
-          mkdir -p "$data/tmp/test-map"
-          export TEST_RUNNER_ATLAS_STATION_TEST_DIR="$data/tmp/test-map"
-          failed=0
-          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
-            -destination "id=$PHONE_ID" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/device" \
-            -resultBundlePath "$RUNNER_TEMP/map.xcresult" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
-            -only-testing:StationBoardUITests/StationBoardUITests/testMapFillsScreenAndGlassButtonsRemainUsable test-without-building || failed=1
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/map.xcresult" > "$ATLAS_SIM_EVIDENCE/map.json"
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/map.xcresult" --output-path "$ATLAS_SIM_EVIDENCE/map"
-          jq -e '.passedTests==1 and .failedTests==0 and .skippedTests==0' "$ATLAS_SIM_EVIDENCE/map.json"
-          exit "$failed"
-      - name: Check testMapPanelsKeepSelectionAndAppearanceAfterRelaunch on iPhone 17 Pro
-        if: "${{ !cancelled() && env.APP_PATH != '' }}"
-        timeout-minutes: 15
-        run: |
-          set -euo pipefail
-          mkdir -p "$ATLAS_SIM_EVIDENCE/panels"
-          data=$(xcrun simctl get_app_container "$PHONE_ID" app.railwayatlas.ios data)
-          mkdir -p "$data/tmp/test-panels"
-          export TEST_RUNNER_ATLAS_STATION_TEST_DIR="$data/tmp/test-panels"
-          failed=0
-          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
-            -destination "id=$PHONE_ID" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/device" \
-            -resultBundlePath "$RUNNER_TEMP/panels.xcresult" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
-            -only-testing:StationBoardUITests/StationBoardUITests/testMapPanelsKeepSelectionAndAppearanceAfterRelaunch test-without-building || failed=1
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/panels.xcresult" > "$ATLAS_SIM_EVIDENCE/panels.json"
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/panels.xcresult" --output-path "$ATLAS_SIM_EVIDENCE/panels"
-          jq -e '.passedTests==1 and .failedTests==0 and .skippedTests==0' "$ATLAS_SIM_EVIDENCE/panels.json"
-          exit "$failed"
-      - name: Check testStartD174AndKeepItWhenAnotherTrainHasMissingTrack on iPhone 17 Pro
-        if: "${{ !cancelled() && env.APP_PATH != '' }}"
-        timeout-minutes: 15
-        run: |
-          set -euo pipefail
-          mkdir -p "$ATLAS_SIM_EVIDENCE/station"
-          data=$(xcrun simctl get_app_container "$PHONE_ID" app.railwayatlas.ios data)
-          mkdir -p "$data/tmp/test-station"
-          export TEST_RUNNER_ATLAS_STATION_TEST_DIR="$data/tmp/test-station"
-          failed=0
-          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
-            -destination "id=$PHONE_ID" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/device" \
-            -resultBundlePath "$RUNNER_TEMP/station.xcresult" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
-            -only-testing:StationBoardUITests/StationBoardUITests/testStartD174AndKeepItWhenAnotherTrainHasMissingTrack test-without-building || failed=1
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/station.xcresult" > "$ATLAS_SIM_EVIDENCE/station.json"
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/station.xcresult" --output-path "$ATLAS_SIM_EVIDENCE/station"
-          jq -e '.passedTests==1 and .failedTests==0 and .skippedTests==0' "$ATLAS_SIM_EVIDENCE/station.json"
-          exit "$failed"
-      - name: Check installed game, passport, inspector and ticket flows
-        if: "${{ !cancelled() && env.APP_PATH != '' }}"
-        run: |
-          set -euo pipefail
-          failed=0
-          for suite in games passport inspector ticket; do
-            node Checks/check-rail-games-installed.cjs ios "$PHONE_ID" "$suite" || failed=1
-          done
-          exit "$failed"
+          import hashlib, pathlib, json, subprocess, zipfile, urllib.request, time
+          expected={"android-release-receipt.json":[940,"feb63add1400dc47fbf5bf212616aaabbf2dcc5ac1ad85f4359251c564482b80",951908614],"desktop-update.json":[882,"e2e536a7671cb089817b59bdddf0122b2d1f85ba265a939f8fb227a1bf4ae496",951958098],"Railway-Atlas-1.1.4-build3-Android.apk":[153031055,"c75de80856149a14fedcbbf3e751c71f742c803e5cc27da85de3821e5673a4c9",951908618],"Railway-Atlas-1.1.4-build3-iOS.ipa":[86944225,"2dd5676226110e856d2bad65174435be093ed0c4039ee2af836b35f9616c2ceb",951917328],"Railway-Atlas-1.1.4-iOS-xcarchive.zip":[101939384,"20728570666f8a8fdccb7dcf630745fd3147897821b5e7760ac8c882509d0c23",951914868],"Railway-Atlas-1.1.4-macOS-Native.zip":[101091695,"78984961e30216a5f76fd34407c5fc30065e783200fb5b45507de4576086e80d",951915362],"Railway-Atlas-1.1.4-macOS-universal.zip":[114384639,"c5997a3365d0ecefd65a1584a6336f554d0c338275439fdd98673caacbc10104",951915859],"Railway-Atlas-1.1.4-Web-PWA.zip":[108523134,"fe71c20a7fa4e308b48fd11ce349122aa84fe4e3ba887fc4edee5a70844ecf7f",951909959],"Railway-Atlas-1.1.4-Web-Update.zip":[637004,"b4367e2a5d1f4f27ecb18479de04916dc65a7ad7a09cde25c3fbe663b6ecd113",951960281],"Railway-Atlas-1.1.4-Windows-arm64.zip":[111265513,"6c710b57ba0efd78082b97bd4c54f0c5c9278b9f9b73b6a9f18e53cabc8248ee",951911311],"Railway-Atlas-1.1.4-Windows-x64.zip":[111603507,"90061642e0fbad2db57d6227f1cbe6e5c8bb734d26d2268025dc0f823095bdb3",951912802],"railway-passport-points-1.4.1.zip":[16091,"c57907b91623220856dacc8eb035e73fd3a10eb5bf3643dca59210f0629ae1cf",951917121],"SHA256SUMS.txt":[1205,"7d7fc4ad826003d21123c5fd98b6dd4b2daea202eef47b5f060b449ea07a4f49",951963174]}
+          rel=json.load(urllib.request.urlopen("https://api.github.com/repos/WonGary/railway-atlas/releases/latest",timeout=30))
+          assert rel["id"]==499457241 and not rel["draft"] and not rel["prerelease"] and rel["tag_name"]=="web-v1.1.4-build3"
+          assets={a["name"]:a for a in rel["assets"]}
+          assert len(rel["assets"])==13 and set(assets)==set(expected)
+          results=[]
+          for n,(size,sha,aid) in sorted(expected.items()):
+              a=assets[n]
+              assert a["id"]==aid and a["digest"]=="sha256:"+sha and a["state"]=="uploaded"
+              url="https://github.com/WonGary/railway-atlas/releases/download/web-v1.1.4-build3/"+n
+              assert url==a["browser_download_url"]
+              subprocess.run(["curl","--fail","--silent","--show-error","--location","--proto","=https","--proto-redir","=https","--connect-timeout","15","--max-time","180","--retry","2","-o",n,url],check=True)
+              p=pathlib.Path(n)
+              assert p.stat().st_size==size
+              with p.open("rb")as f:assert hashlib.file_digest(f,"sha256").hexdigest()==sha
+              crc=n.endswith((".zip",".ipa",".apk"))
+              if crc:
+                  with zipfile.ZipFile(n)as z:assert z.testzip() is None
+              print("MATCH",n,size,sha,flush=True)
+              results.append(dict(name=n,id=aid,bytes=size,sha256=sha,crc=crc))
+          sums={line.split()[1]:line.split()[0]for line in pathlib.Path("SHA256SUMS.txt").read_text().splitlines()}
+          assert sums=={n:r[1]for n,r in expected.items() if n!="SHA256SUMS.txt"}
+          pathlib.Path("public-verification.json").write_text(json.dumps(results,indent=2))
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: iphone-split
-          path: ${{ runner.temp }}/checked
+          name: verified-public-files
+          path: public-verification.json
           if-no-files-found: error
