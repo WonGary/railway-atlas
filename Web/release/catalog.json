@@ -2,59 +2,59 @@
   "repo": "WonGary/railway-atlas",
   "preparing": null,
   "release": {
-    "title": "1.1.4 stable · build 1",
-    "tag": "web-v1.1.4-build1",
-    "id": 497036767,
-    "commit": "e3b1b17ad861d158a79a343433f26c7b155fa8f0",
-    "published": "2026-12-25T10:42:20Z",
+    "title": "1.1.4 stable · build 3",
+    "tag": "web-v1.1.4-build3",
+    "id": 499457241,
+    "commit": "8aee663c194d7771629d4b7f4fe73a4d00f94429",
+    "published": "2026-12-27T14:10:21Z",
     "assets": [
       {
         "role": "android",
-        "file": "Railway-Atlas-1.1.4-build1-Android.apk",
-        "bytes": 152687518,
-        "sha256": "b5f76e3464a841866da79c57c9f97decd50e0591e0bc4699a8ab2a4321322401"
+        "file": "Railway-Atlas-1.1.4-build3-Android.apk",
+        "bytes": 153031055,
+        "sha256": "c75de80856149a14fedcbbf3e751c71f742c803e5cc27da85de3821e5673a4c9"
       },
       {
         "role": "ios",
-        "file": "Railway-Atlas-1.1.4-build1-iOS.ipa",
-        "bytes": 86523685,
-        "sha256": "2802f65363f7aba9c8e88e034e988c59a2773c921a177c15a96ca68d7d90d155"
+        "file": "Railway-Atlas-1.1.4-build3-iOS.ipa",
+        "bytes": 86944225,
+        "sha256": "2dd5676226110e856d2bad65174435be093ed0c4039ee2af836b35f9616c2ceb"
       },
       {
         "role": "archive",
         "file": "Railway-Atlas-1.1.4-iOS-xcarchive.zip",
-        "bytes": 101319942,
-        "sha256": "d90050bac235e2d009871bbd5ef9cb1582efeaf0911b6f25cfc8147f0f59ec3e"
+        "bytes": 101939384,
+        "sha256": "20728570666f8a8fdccb7dcf630745fd3147897821b5e7760ac8c882509d0c23"
       },
       {
         "role": "mac",
         "file": "Railway-Atlas-1.1.4-macOS-Native.zip",
-        "bytes": 100430833,
-        "sha256": "85fda78af93b98c790a16a90ae70711cc705208074ae3cc39496fde06806f94d"
+        "bytes": 101091695,
+        "sha256": "78984961e30216a5f76fd34407c5fc30065e783200fb5b45507de4576086e80d"
       },
       {
         "role": "macweb",
         "file": "Railway-Atlas-1.1.4-macOS-universal.zip",
-        "bytes": 114032978,
-        "sha256": "a36c0c905147c659366acf4a5eeaaef13cf27e4bc7cb335061c07063e51a74bb"
+        "bytes": 114384639,
+        "sha256": "c5997a3365d0ecefd65a1584a6336f554d0c338275439fdd98673caacbc10104"
       },
       {
         "role": "pwa",
         "file": "Railway-Atlas-1.1.4-Web-PWA.zip",
-        "bytes": 108179698,
-        "sha256": "eb8bac93693bc0b35df917cb56685fbb0d314e4e1231dca54bf0aaad5e823b93"
+        "bytes": 108523134,
+        "sha256": "fe71c20a7fa4e308b48fd11ce349122aa84fe4e3ba887fc4edee5a70844ecf7f"
       },
       {
         "role": "win-arm",
         "file": "Railway-Atlas-1.1.4-Windows-arm64.zip",
-        "bytes": 110918239,
-        "sha256": "688d343a23066c4e0c7ea4e01abd81f0d55b97e8ea637829bf7d8f4bea08752f"
+        "bytes": 111265513,
+        "sha256": "6c710b57ba0efd78082b97bd4c54f0c5c9278b9f9b73b6a9f18e53cabc8248ee"
       },
       {
         "role": "win-x64",
         "file": "Railway-Atlas-1.1.4-Windows-x64.zip",
-        "bytes": 111257856,
-        "sha256": "e0913ecda23ed3986afd6c8c2a06540c7ee0ff2d9370087344bc182045b8820e"
+        "bytes": 111603507,
+        "sha256": "90061642e0fbad2db57d6227f1cbe6e5c8bb734d26d2268025dc0f823095bdb3"
       },
       {
         "role": "points",
@@ -66,7 +66,7 @@
         "role": "sums",
         "file": "SHA256SUMS.txt",
         "bytes": 1205,
-        "sha256": "2ca934cccbd27c1a4f70dd07dcd15b93d69042e8caf930b03bb384ab9ee14081"
+        "sha256": "7d7fc4ad826003d21123c5fd98b6dd4b2daea202eef47b5f060b449ea07a4f49"
       }
     ]
   }
