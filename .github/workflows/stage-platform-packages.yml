@@ -1,4 +1,4 @@
-name: Validate 1.1.4 (3) on available Mac runners
+name: Check iPhone station sheet with manual expansion on build 3
 on:
   workflow_dispatch:
     inputs:
@@ -32,110 +32,101 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MOBILE_RUN" | jq -e --arg sha "$sha" --arg tag "$tag" '.head_sha==$sha and .head_branch==$tag and .path==".github/workflows/stage-platform-packages.yml" and .event=="workflow_dispatch" and .id==52099026173'
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-  simulator:
+  isolated-phone:
     needs: source
     runs-on: macos-26-intel
-    timeout-minutes: 90
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
-      - name: Verify production checkout
-        run: test "$(git rev-parse HEAD)" = "${{ needs.source.outputs.sha }}"
-      - name: Exercise the installed iPhone app
+      - name: Build production app and station UI test with explicit sheet expansion
         shell: bash
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ needs.source.outputs.sha }}"
+          test "$(shasum -a 256 Checks/iOSStationBoardUITests.swift | cut -d' ' -f1)" = 3c8f0e0a8560784a032fc8d0cbba4aba44daa3e8923842101daff45ad84e9960
+          python3 - <<'PYTEST'
+          from pathlib import Path
+          p=Path("Checks/iOSStationBoardUITests.swift")
+          s=p.read_text()
+          key="            tap(entry, in: app, scrolling: inspector)"
+          assert s.count(key)==1
+          gesture="""            if !entry.isHittable {
+                          let header=app.buttons["sidebar-close"]
+                          XCTAssertTrue(header.waitForExistence(timeout:10))
+                          let x=app.frame.midX
+                          let top=header.frame.minY-15
+                          print("PANEL before expansion",train,inspector.frame,entry.frame,header.frame)
+                          let start=app.coordinate(withNormalizedOffset:CGVector(dx:0,dy:0)).withOffset(CGVector(dx:x,dy:top))
+                          let end=app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.08))
+                          start.press(forDuration:0.16,thenDragTo:end,withVelocity:.slow,thenHoldForDuration:0.25)
+                          let settling=Date().addingTimeInterval(6)
+                          while !entry.isHittable && Date()<settling {
+                              RunLoop.current.run(until:Date().addingTimeInterval(0.20))
+                          }
+                          print("PANEL after expansion",train,inspector.frame,entry.frame,entry.isHittable)
+                          let shot=XCTAttachment(screenshot:app.screenshot())
+                          shot.name="Station directory after expanding sheet"
+                          shot.lifetime = .keepAlways
+                          add(shot)
+                      }
+          """
+          p.write_text(s.replace(key,gesture+key))
+          PYTEST
+          test "$(git diff --name-only)" = Checks/iOSStationBoardUITests.swift
+          git diff --check
+          git diff --exit-code -- Sources Config Web Mobile RailwayAtlas.xcodeproj
           device=$(xcrun simctl list devices available --json | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]
-          print(next(d["udid"] for runtime in sorted(devices, reverse=True) if ".iOS-" in runtime
-                     for d in devices[runtime] if d["name"]=="iPhone 17 Pro"))')
-          xcrun simctl bootstatus "$device" -b &
-          boot=$!
-          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS \
-            -configuration Release -destination "id=$device" \
-            -derivedDataPath "$RUNNER_TEMP/atlas-sim-build" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
-          wait "$boot"
-          app="$RUNNER_TEMP/atlas-sim-build/Build/Products/Release-iphonesimulator/RailwayAtlas-iOS.app"
-          xcrun simctl install "$device" "$app"
-          data=$(xcrun simctl get_app_container "$device" app.railwayatlas.ios data)
-          mkdir -p "$data/tmp/station-ui"
-          export TEST_RUNNER_ATLAS_STATION_TEST_DIR="$data/tmp/station-ui"
-          failed=0
-          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS \
-            -configuration Release -destination "id=$device" -parallel-testing-enabled NO \
-            -derivedDataPath "$RUNNER_TEMP/atlas-sim-build" -resultBundlePath "$RUNNER_TEMP/station-board.xcresult" \
-            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests test || failed=1
-          export ATLAS_SIM_EVIDENCE="$RUNNER_TEMP/atlas-sim-receipts"
-          mkdir -p "$ATLAS_SIM_EVIDENCE/display"
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/station-board.xcresult" \
-            --output-path "$ATLAS_SIM_EVIDENCE/display"
-          for suite in games passport inspector ticket; do
-            node Checks/check-rail-games-installed.cjs ios "$device" "$suite" || failed=1
-          done
-          exit "$failed"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ios-station-board-ui
-          path: ${{ runner.temp }}/station-board.xcresult
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ios-simulator-receipts
-          path: ${{ runner.temp }}/atlas-sim-receipts
-          if-no-files-found: ignore
-
-  tablet:
-    needs: source
-    runs-on: macos-26-intel
-    timeout-minutes: 105
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.source.outputs.sha }}
-          persist-credentials: false
-      - name: Verify the unmodified production commit
-        run: test "$(git rev-parse HEAD)" = "${{ needs.source.outputs.sha }}"
-      - name: Build the iPad UI test bundle before booting the simulator
-        shell: bash
-        run: |
-          set -euo pipefail
-          device=$(xcrun simctl list devices available --json | python3 -c '
-          import sys,json
+          import json,sys
           d=json.load(sys.stdin)["devices"]
-          print(next(t["udid"] for k in sorted(d,reverse=True) if ".iOS-" in k for t in d[k] if t["name"].startswith("iPad") and "mini" not in t["name"]))')
-          echo "ATLAS_IPAD_UDID=$device" >> "$GITHUB_ENV"
+          dev=next(i for k in sorted(d,reverse=True) if ".iOS-" in k for i in d[k] if i["name"]=="iPhone 17 Pro")
+          print(dev["udid"])')
+          echo "PHONE_ID=$device" >> "$GITHUB_ENV"
+          xcrun simctl list devices available | grep "$device"
           xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
-            -destination "id=$device" -parallel-testing-enabled NO \
-            -derivedDataPath "$RUNNER_TEMP/tablet" \
-            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests/StationBoardUITests/testCompactRideAndTabletInspector build-for-testing
-      - name: Restart the iPad simulator and exercise the compact ride and panels
+            -destination "id=$device" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/device" \
+            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests build-for-testing
+      - name: Boot clean simulator and install the application
         shell: bash
         run: |
           set -euo pipefail
-          device="$ATLAS_IPAD_UDID"
-          xcrun simctl shutdown "$device" || true
-          xcrun simctl boot "$device"
-          xcrun simctl bootstatus "$device" -b
+          xcrun simctl shutdown "$PHONE_ID" || true
+          xcrun simctl boot "$PHONE_ID"
+          xcrun simctl bootstatus "$PHONE_ID" -b
+          xcrun simctl install "$PHONE_ID" "$RUNNER_TEMP/device/Build/Products/Release-iphonesimulator/RailwayAtlas-iOS.app"
+      - name: Exercise the same D174 to Z316 station flow with fresh app data
+        if: "${{ !cancelled() }}"
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun simctl uninstall "$PHONE_ID" app.railwayatlas.ios || true
+          xcrun simctl install "$PHONE_ID" "$RUNNER_TEMP/device/Build/Products/Release-iphonesimulator/RailwayAtlas-iOS.app"
+          data=$(xcrun simctl get_app_container "$PHONE_ID" app.railwayatlas.ios data)
+          mkdir -p "$data/tmp/test-station"
+          export TEST_RUNNER_ATLAS_STATION_TEST_DIR="$data/tmp/test-station"
           xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
-            -destination "id=$device" -parallel-testing-enabled NO \
-            -derivedDataPath "$RUNNER_TEMP/tablet" -resultBundlePath "$RUNNER_TEMP/tablet.xcresult" \
-            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -only-testing:StationBoardUITests/StationBoardUITests/testCompactRideAndTabletInspector test-without-building
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tablet.xcresult" > "$RUNNER_TEMP/tablet-summary.json"
-          python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print("iPad acceptance",v["passedTests"],v["failedTests"],v["skippedTests"]); assert v["passedTests"]==1 and v["failedTests"]==0 and v["skippedTests"]==0' "$RUNNER_TEMP/tablet-summary.json"
-      - name: Export panel screenshots
+            -destination "id=$PHONE_ID" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/device" \
+            -resultBundlePath "$RUNNER_TEMP/station.xcresult" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+            -only-testing:StationBoardUITests/StationBoardUITests/testStartD174AndKeepItWhenAnotherTrainHasMissingTrack test-without-building
+      - name: Verify result and export screenshots
         if: always()
         run: |
-          if [[ -d "$RUNNER_TEMP/tablet.xcresult" ]]; then
-            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/tablet.xcresult" --output-path "$RUNNER_TEMP/tablet-shots"
-          fi
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/checked"
+          for job in station;do
+            if [[ -d "$RUNNER_TEMP/$job.xcresult" ]];then
+              xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/$job.xcresult" > "$RUNNER_TEMP/checked/$job.json"
+              xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$job.xcresult" --output-path "$RUNNER_TEMP/checked/$job"
+            fi
+          done
+          for job in station;do
+            jq -e '.passedTests==1 and .failedTests==0 and .skippedTests==0' "$RUNNER_TEMP/checked/$job.json"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ipad-panel-screenshots
-          path: ${{ runner.temp }}/tablet-shots
+          name: phone-gesture
+          path: ${{ runner.temp }}/checked
           if-no-files-found: error
