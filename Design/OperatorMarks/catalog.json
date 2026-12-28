@@ -1,0 +1,4416 @@
+[
+  {
+    "id": "bj",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "北京地铁",
+      "北京地鐵",
+      "Beijing Subway",
+      "Beijing Metro",
+      "北京市地铁运营有限公司",
+      "北京地铁运营有限公司",
+      "北京地铁运营一分有限公司",
+      "北京市地铁运营一分有限公司",
+      "北京市地铁运营二分有限公司",
+      "北京地铁运营二分有限公司",
+      "北京市地铁运营有限公司运营四分公司",
+      "Beijing Mass Transit Railway Operation Corporation Limited",
+      "Beijing Mass Transit Railway Operation Corp. Ltd.",
+      "北京地铁运营公司",
+      "北京市地铁运营公司",
+      "北京市地铁运营有限公司运营一分公司",
+      "北京市地铁运营有限公司运营二分公司",
+      "北京市地铁运营有限公司运营三分公司"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Beijing_Subway",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/3/36/Beijing_Subway_simplified_logo.svg",
+    "sha256": "efb72227c17da01fcccc39a050436ca8c5675fa781c4124280c1693bc9492c9d",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Beijing_Subway_simplified_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "bjmtr",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "京港地铁",
+      "北京京港地铁有限公司",
+      "北京京港地铁",
+      "Beijing MTR",
+      "BJMTR",
+      "Beijing MTR Corporation Limited"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.mtr.bj.cn/",
+    "source": "https://cdnwww.mtr.bj.cn/bjmtr/default/r1kiNI3k83drNl5SRGQ_V.png",
+    "sha256": "a38e332735303a9e2c2d968aacad1fe1561d47fee105a78582f496b948c52f4f",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "sh",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "上海地铁",
+      "上海地鐵",
+      "Shanghai Metro",
+      "上海申通地铁集团有限公司",
+      "上海申通地铁集团",
+      "上海地铁第一运营有限公司",
+      "上海地铁第二运营有限公司",
+      "上海地铁第三运营有限公司",
+      "上海地铁第四运营有限公司",
+      "Shanghai Shentong Metro Group Co., Ltd.",
+      "上海申通地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Shanghai_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/en/3/31/Shanghai_Metro_logo.svg",
+    "sha256": "00d3781d322b09436fc5435bcebdea6953be1f42f2305552b0a278cef2b918d1",
+    "filePage": "https://en.wikipedia.org/wiki/File:Shanghai_Metro_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "nc",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "南昌地铁",
+      "南昌轨道交通",
+      "南昌轨道交通集团有限公司",
+      "南昌轨道交通集团有限公司运营分公司",
+      "南昌轨道交通地铁运营有限公司",
+      "南昌轨道交通集团",
+      "Nanchang Metro",
+      "Nanchang Rail Transit"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Nanchang_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/7/79/Nanchang_Metro_Logo_Horizontal.png",
+    "sha256": "32d139062ac4333b1b71a63d0383f9f5c63aab28590493da9cd8cbddbbd33194",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Nanchang_Metro_Logo_Horizontal.png",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "gz",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "广州地铁",
+      "广州地铁集团有限公司运营事业总部",
+      "廣州地鐵",
+      "广州地铁集团有限公司",
+      "广州地铁运营集团有限公司",
+      "广州地铁集团",
+      "Guangzhou Metro",
+      "Guangzhou Metro Group",
+      "广州地铁集团有限公司运营总部"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Guangzhou_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/f/f2/Guangzhou_Metro_logo.svg",
+    "sha256": "96ba3bd1aa47cbc6736cb894f6d71fb9412322b88f433eb702f2769c574d86ce",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Guangzhou_Metro_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "sz",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "深圳地铁",
+      "深圳地铁集团有限公司运营分公司",
+      "深圳地铁集团运营分公司",
+      "深圳市地铁集团有限公司",
+      "深圳地铁集团有限公司",
+      "深圳市地铁集团",
+      "深圳地铁集团",
+      "Shenzhen Metro",
+      "Shenzhen Metro Group Co., Ltd."
+    ],
+    "origin": "Simple Icons",
+    "reference": "https://en.wikipedia.org/wiki/File:Shenzhen_Metro_Corporation_logo_full.svg",
+    "source": "https://github.com/simple-icons/simple-icons/blob/bdb4f106a53f2468024038146b41b590200caa87/icons/shenzhenmetro.svg",
+    "sha256": "b213bfaf90e2c8d59d690871e320a9a0d1878345f623d36f3ee219c0e27273f4",
+    "sourceTerms": "Simple Icons · CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "cd",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "成都地铁",
+      "成都轨道交通",
+      "成都轨道交通集团有限公司",
+      "成都地铁运营有限公司",
+      "成都轨道交通集团",
+      "Chengdu Metro",
+      "Chengdu Rail Transit"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Chengdu_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/b/bc/Chengdu_Rail_Transit_icon.svg",
+    "sha256": "1cd61345f38f8f7c392205a08a8066589008bdd2ba4a9d0f54d944d2bf8fa445",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Chengdu_Rail_Transit_icon.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "mtr",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "港铁",
+      "港鐵",
+      "香港鐵路有限公司",
+      "香港铁路有限公司",
+      "香港鐵路有限公司 MTR Corporation Limited",
+      "香港鐵路有限公司 MTR Corporation",
+      "港鐵 MTR",
+      "MTR",
+      "MTR Corporation",
+      "MTR Corporation Limited",
+      "Hong Kong MTR",
+      "港鐵公司",
+      "香港铁路有限公司 MTR Corporation Limited"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Beijing_MTR",
+    "source": "https://upload.wikimedia.org/wikipedia/en/b/b9/HK_MTR_logo.svg",
+    "sha256": "a9f2f5e4041d9093dd1ac50abcde41b446aef6bc1d71d0aaac2c008fa0630336",
+    "filePage": "https://en.wikipedia.org/wiki/File:HK_MTR_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "cq",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "重庆轨道交通",
+      "重庆地铁",
+      "重庆市轨道交通（集团）有限公司",
+      "重庆轨道交通运营",
+      "重庆市轨道交通集团有限公司",
+      "Chongqing Rail Transit",
+      "Chongqing Metro"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Chongqing_Rail_Transit",
+    "source": "https://upload.wikimedia.org/wikipedia/en/e/eb/CRT_Logo_%28without_Trademark%29.svg",
+    "sha256": "995a9bad566cdb85ea78a43a1e5ad12ece924891301006daabf0508c9eaffd13",
+    "filePage": "https://en.wikipedia.org/wiki/File:CRT_Logo_%28without_Trademark%29.svg",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "hz",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "杭州地铁",
+      "杭州地铁集团运营分公司",
+      "杭州地铁集团有限责任公司",
+      "杭州地铁集团责任有限公司",
+      "杭州市地铁集团有限责任公司",
+      "杭州市地铁集团有限责任公司运营分公司",
+      "Hangzhou Metro"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Hangzhou_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/en/7/70/Hangzhou_Metro_logo.svg",
+    "sha256": "ba9da7d6ca888beb8596aa33cb8834abba57668be7958ef5b1ba21ea595276a2",
+    "filePage": "https://en.wikipedia.org/wiki/File:Hangzhou_Metro_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "nj",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "南京地铁",
+      "南京地铁集团有限公司",
+      "南京地铁运营有限责任公司",
+      "Nanjing Metro",
+      "Nanjing Metro Group",
+      "Nanjing Metro Group Co., Ltd."
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/cn/app/%E4%B8%8E%E5%AE%81%E5%90%8C%E8%A1%8C/id1600886078",
+    "source": "https://apps.apple.com/cn/app/%E4%B8%8E%E5%AE%81%E5%90%8C%E8%A1%8C/id1600886078",
+    "sha256": "cd39f5f23244198287f5866bffca16a0d4a4899e0875eeaa5e2a5b413933e5f2",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "wh",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "武汉地铁",
+      "武汉轨道交通",
+      "武汉地铁集团有限公司",
+      "武汉地铁运营有限公司",
+      "Wuhan Metro",
+      "Wuhan Metro Group Co., Ltd."
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/cn/app/metro%E6%96%B0%E6%97%B6%E4%BB%A3/id1121139634",
+    "source": "https://apps.apple.com/cn/app/metro%E6%96%B0%E6%97%B6%E4%BB%A3/id1121139634",
+    "sha256": "731ccee5a59ec85ea30d9b51933126a47394d21f14c31b218b9d4028784a557a",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "tj",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "天津地铁",
+      "天津轨道交通",
+      "天津轨道交通集团有限公司",
+      "天津轨道交通运营集团有限公司",
+      "Tianjin Metro"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/cn/app/%E5%A4%A9%E6%B4%A5%E5%9C%B0%E9%93%81-%E5%9C%B0%E9%93%81%E5%AE%98%E6%96%B9app/id1445111714",
+    "source": "https://apps.apple.com/cn/app/%E5%A4%A9%E6%B4%A5%E5%9C%B0%E9%93%81-%E5%9C%B0%E9%93%81%E5%AE%98%E6%96%B9app/id1445111714",
+    "sha256": "0d1de72f530fb527a7dc143a41f9d68931f7951fbe98821fb831f77e13162527",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "nb",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "宁波轨道交通",
+      "宁波市轨道交通",
+      "宁波地铁",
+      "宁波市轨道交通集团有限公司",
+      "Ningbo Rail Transit"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/cn/app/%E5%AE%81%E6%B3%A2%E5%9C%B0%E9%93%81/id1029370787",
+    "source": "https://apps.apple.com/cn/app/%E5%AE%81%E6%B3%A2%E5%9C%B0%E9%93%81/id1029370787",
+    "sha256": "9f0576e55c06187df7752f5aab2c008acddeea56971089b4fb1164d2beaa180d",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "xz",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "徐州地铁",
+      "徐州市城市轨道交通有限责任公司",
+      "徐州轨道交通",
+      "Xuzhou Metro"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/cn/app/%E5%BE%90%E5%B7%9E%E5%9C%B0%E9%93%81-%E6%89%AB%E7%A0%81%E4%B9%98%E8%BD%A6%E4%BE%BF%E6%8D%B7%E5%87%BA%E8%A1%8C/id1478076915",
+    "source": "https://apps.apple.com/cn/app/%E5%BE%90%E5%B7%9E%E5%9C%B0%E9%93%81-%E6%89%AB%E7%A0%81%E4%B9%98%E8%BD%A6%E4%BE%BF%E6%8D%B7%E5%87%BA%E8%A1%8C/id1478076915",
+    "sha256": "6c293aecdbb14b8245df84fcd403f0010e0a23b70ad4e8e4117b7c5580ce4b76",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "su",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "苏州轨道交通",
+      "蘇州軌道交通",
+      "苏州地铁",
+      "苏州轨道交通公司",
+      "苏州市轨道交通集团有限公司",
+      "苏州市轨道交通集团有限公司运营二分公司",
+      "Suzhou Rail Transit Company",
+      "Suzhou Rail Transit"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/cn/app/%E8%8B%8Fe%E8%A1%8C-%E8%8B%8F%E5%B7%9E%E5%9C%B0%E9%93%81%E5%AE%98%E6%96%B9app/id1444380764",
+    "source": "https://apps.apple.com/cn/app/%E8%8B%8Fe%E8%A1%8C-%E8%8B%8F%E5%B7%9E%E5%9C%B0%E9%93%81%E5%AE%98%E6%96%B9app/id1444380764",
+    "sha256": "996f4496bd2f71dc845343a64e3f3f7e64a695de6ca54757323c86feed0edad6",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "xa",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "西安地铁",
+      "西安市轨道交通集团有限公司",
+      "西安轨道交通",
+      "Xi'an Metro",
+      "Xian Metro"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/cn/app/%E8%A5%BF%E5%AE%89%E5%9C%B0%E9%93%81-%E5%AE%98%E6%96%B9app/id1325483350",
+    "source": "https://apps.apple.com/cn/app/%E8%A5%BF%E5%AE%89%E5%9C%B0%E9%93%81-%E5%AE%98%E6%96%B9app/id1325483350",
+    "sha256": "1951cc9caa2088b7e8147584f891d75f7f428a77f061d0a01f9c62bbf63a8e70",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "jn",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "济南地铁",
+      "济南轨道交通",
+      "济南轨道交通集团有限公司",
+      "Jinan Metro",
+      "Jinan Rail Transit"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/cn/app/%E6%B5%8E%E5%8D%97%E5%9C%B0%E9%93%81app/id1450891769",
+    "source": "https://apps.apple.com/cn/app/%E6%B5%8E%E5%8D%97%E5%9C%B0%E9%93%81app/id1450891769",
+    "sha256": "19e3f301071e640a7609c7db626d3cf39a56fe59f7c966dd3790728f5956047f",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "lz",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "兰州地铁",
+      "兰州轨道交通",
+      "兰州市轨道交通有限公司",
+      "Lanzhou Rail Transit"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/cn/app/%E5%85%B0%E5%B7%9E%E8%BD%A8%E9%81%93app/id1464853298",
+    "source": "https://apps.apple.com/cn/app/%E5%85%B0%E5%B7%9E%E8%BD%A8%E9%81%93app/id1464853298",
+    "sha256": "80e762f200b0867747b0782d81636bc47ded041aa26273850206ea4e862755d1",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "cc",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "长春轨道交通",
+      "长春地铁",
+      "长春市轨道交通集团",
+      "长春市轨道交通集团有限公司",
+      "Changchun Rail Transit Corporation",
+      "Changchun Rail Transit"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://zh.wikipedia.org/wiki/%E9%95%BF%E6%98%A5%E8%BD%A8%E9%81%93%E4%BA%A4%E9%80%9A",
+    "source": "https://upload.wikimedia.org/wikipedia/zh/4/48/Changchun_Railway_Traffic_logo.svg",
+    "sha256": "b5c74669cc7b0a30079b04032442ccde2e16f6d1ec8569dc70a9a9c6cb066fd4",
+    "filePage": "https://zh.wikipedia.org/wiki/File:Changchun_Railway_Traffic_logo.svg",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "cs",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "长沙地铁",
+      "长沙轨道交通",
+      "长沙轨道交通集团有限公司",
+      "Changsha Metro"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/cn/app/%E9%95%BF%E6%B2%99%E5%9C%B0%E9%93%81-%E5%AE%98%E6%96%B9app/id1437869733",
+    "source": "https://apps.apple.com/cn/app/%E9%95%BF%E6%B2%99%E5%9C%B0%E9%93%81-%E5%AE%98%E6%96%B9app/id1437869733",
+    "sha256": "c1ce4b43690f4818501fb39eb5fd6340557f3daf75b237c84f02f02207bc90a5",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "nn",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "南宁地铁",
+      "南宁轨道交通",
+      "南宁轨道交通集团有限责任公司",
+      "Nanning Metro",
+      "Nanning Rail Transit"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/cn/app/%E5%8D%97%E5%AE%81%E8%BD%A8%E9%81%93%E4%BA%A4%E9%80%9A/id1317494555",
+    "source": "https://apps.apple.com/cn/app/%E5%8D%97%E5%AE%81%E8%BD%A8%E9%81%93%E4%BA%A4%E9%80%9A/id1317494555",
+    "sha256": "2918e7e366499f13e2aefd8afcf7988a08e4b8b3a9fe6e537145a46aef995d32",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "taipei",
+    "region": "TW",
+    "category": "地铁与城轨",
+    "aliases": [
+      "臺北捷運",
+      "台北捷運",
+      "台北捷运",
+      "臺北大眾捷運股份有限公司",
+      "Taipei Metro",
+      "Metro Taipei",
+      "Taipei Rapid Transit Corporation"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Taipei_Mass_Rapid_Transit",
+    "source": "https://upload.wikimedia.org/wikipedia/en/e/ee/Taipei_Metro_Logo%28Logo_Only%29.svg",
+    "sha256": "4d2acae4bc92a7246d0d4359561c4f82a65b16dea5788d01d284f271c2c1d0c1",
+    "filePage": "https://en.wikipedia.org/wiki/File:Taipei_Metro_Logo%28Logo_Only%29.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "gbrt",
+    "region": "CN",
+    "category": "快速公交",
+    "aliases": [
+      "广州BRT",
+      "广州快速公交",
+      "广州市快速公交",
+      "广州快速公交系统",
+      "Guangzhou BRT",
+      "Guangzhou Bus Rapid Transit",
+      "GBRT"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Guangzhou_Bus_Rapid_Transit",
+    "source": "https://upload.wikimedia.org/wikipedia/en/8/88/GuangzhouBRT.svg",
+    "sha256": "beaba52abb6631217a261b397ef3d94ab247901f9f51a60195cbc875d31a1399",
+    "filePage": "https://en.wikipedia.org/wiki/File:GuangzhouBRT.svg",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "xmbrt",
+    "region": "CN",
+    "category": "快速公交",
+    "aliases": [
+      "厦门BRT",
+      "厦门快速公交",
+      "厦门快速公交系统",
+      "Xiamen BRT",
+      "Xiamen Bus Rapid Transit"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://commons.wikimedia.org/wiki/File:AMTR_BRT_LOGO_3.png",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/0/0f/AMTR_BRT_LOGO_3.png",
+    "sha256": "ce712b104f7dcad3911e8eb5c00931e93533e11d235dfcf6ea97d2ec648b1fa0",
+    "filePage": "https://commons.wikimedia.org/wiki/File:AMTR_BRT_LOGO_3.png",
+    "sourceTerms": "CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "bjbus",
+    "region": "CN",
+    "category": "公交与综合交通",
+    "aliases": [
+      "北京公交",
+      "北京公交集团",
+      "北京公共交通控股（集团）有限公司",
+      "北京公共交通控股集团有限公司",
+      "Beijing Public Transport",
+      "Beijing Public Transport Holdings"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.bjbus.com/",
+    "source": "https://www.bjbus.com/images/logo.jpg?20170713102916",
+    "sha256": "c4dfed6d352bdc65c04b7c69ca53aad04a628aeada062236e112116028da29c0",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "lzbus",
+    "region": "CN",
+    "category": "公交与综合交通",
+    "aliases": [
+      "兰州公交",
+      "兰州公交集团",
+      "兰州公交集团有限公司",
+      "Lanzhou Public Traffic Group Co., Ltd."
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/cn/app/%E7%95%85%E8%BE%BE%E9%87%91%E5%9F%8E/id6737119247",
+    "source": "https://apps.apple.com/cn/app/%E7%95%85%E8%BE%BE%E9%87%91%E5%9F%8E/id6737119247",
+    "sha256": "1aedb4c402cbfb25469b6f158250ba6de30f6315f916d0ce008f93b02f9f0c17",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "tjk",
+    "region": "ID",
+    "category": "快速公交",
+    "aliases": [
+      "TransJakarta",
+      "PT Transportasi Jakarta",
+      "PT Transportasi Jakarta (Transjakarta)",
+      "Transjakarta BRT"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/TransJakarta",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/d/da/TransJakarta_Logo.svg",
+    "sha256": "abebbdb7631ee7085b9718e5b8b3345f1068bfdd97c5b9e063923b148393233a",
+    "filePage": "https://commons.wikimedia.org/wiki/File:TransJakarta_Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "bog",
+    "region": "CO",
+    "category": "快速公交",
+    "aliases": [
+      "TransMilenio",
+      "TransMilenio S.A.",
+      "Empresa de Transporte del Tercer Milenio S.A.",
+      "Transmilenio Bogotá"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/TransMilenio",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/4/44/TransMilenio_S._A._Bogot%C3%A1_logo.svg",
+    "sha256": "c0b63c4e950813445c60e5327e1ed9dc4e7a5460674c320eb400a7e2e286e754",
+    "filePage": "https://commons.wikimedia.org/wiki/File:TransMilenio_S._A._Bogot%C3%A1_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "cr",
+    "region": "CN",
+    "category": "铁路",
+    "aliases": [
+      "中国铁路",
+      "CR",
+      "中国国家铁路集团有限公司",
+      "中国国家铁路集团",
+      "中国铁路总公司",
+      "国铁集团",
+      "China Railway",
+      "China Railways",
+      "China State Railway Group",
+      "China State Railway Group Co., Ltd.",
+      "China Railway Corporation",
+      "中国国家铁路集团有限公司（CR）",
+      "中国铁路（CR）",
+      "中國鐵路",
+      "中国国家铁路集团（国铁集团）",
+      "中国铁路哈尔滨局集团有限公司",
+      "中国铁路哈尔滨局集团",
+      "中国铁路哈尔滨局",
+      "中国铁路沈阳局集团有限公司",
+      "中国铁路沈阳局集团",
+      "中国铁路沈阳局",
+      "中国铁路北京局集团有限公司",
+      "中国铁路北京局集团",
+      "中国铁路北京局",
+      "中国铁路太原局集团有限公司",
+      "中国铁路太原局集团",
+      "中国铁路太原局",
+      "中国铁路呼和浩特局集团有限公司",
+      "中国铁路呼和浩特局集团",
+      "中国铁路呼和浩特局",
+      "中国铁路郑州局集团有限公司",
+      "中国铁路郑州局集团",
+      "中国铁路郑州局",
+      "中国铁路武汉局集团有限公司",
+      "中国铁路武汉局集团",
+      "中国铁路武汉局",
+      "中国铁路西安局集团有限公司",
+      "中国铁路西安局集团",
+      "中国铁路西安局",
+      "中国铁路济南局集团有限公司",
+      "中国铁路济南局集团",
+      "中国铁路济南局",
+      "中国铁路上海局集团有限公司",
+      "中国铁路上海局集团",
+      "中国铁路上海局",
+      "中国铁路南昌局集团有限公司",
+      "中国铁路南昌局集团",
+      "中国铁路南昌局",
+      "中国铁路广州局集团有限公司",
+      "中国铁路广州局集团",
+      "中国铁路广州局",
+      "中国铁路南宁局集团有限公司",
+      "中国铁路南宁局集团",
+      "中国铁路南宁局",
+      "中国铁路成都局集团有限公司",
+      "中国铁路成都局集团",
+      "中国铁路成都局",
+      "中国铁路昆明局集团有限公司",
+      "中国铁路昆明局集团",
+      "中国铁路昆明局",
+      "中国铁路兰州局集团有限公司",
+      "中国铁路兰州局集团",
+      "中国铁路兰州局",
+      "中国铁路乌鲁木齐局集团有限公司",
+      "中国铁路乌鲁木齐局集团",
+      "中国铁路乌鲁木齐局",
+      "中国铁路青藏集团有限公司",
+      "中国铁路青藏集团"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/China_Railway",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/6/64/China_Railways.svg",
+    "sha256": "9d68fbe64affcf355a1623d2f4c4dd853b41a573b6ebea09373247b66d988b31",
+    "filePage": "https://commons.wikimedia.org/wiki/File:China_Railways.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "lcr",
+    "region": "LA",
+    "category": "铁路",
+    "aliases": [
+      "中老铁路",
+      "老中铁路",
+      "老中铁路有限公司",
+      "老中铁路有限责任公司",
+      "中老铁路有限公司",
+      "LCR",
+      "Laos-China Railway",
+      "Laos-China Railway Company Limited",
+      "Laos-China Railway Co., Ltd.",
+      "Lao-China Railway",
+      "China-Laos Railway",
+      "China–Laos Railway",
+      "ບໍລິສັດ ລົດໄຟ ລາວ-ຈີນ ຈຳກັດ",
+      "中老铁路（LCR）",
+      "老中铁路公司",
+      "老中鐵路",
+      "Lao China Railway",
+      "Lao-China Railway Co., Ltd.",
+      "Laos China Railway Company Limited",
+      "Lao-China Railway Company Limited",
+      "Laos-China Railway Co.,Ltd."
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/la/app/lcr-ticket/id6444795307",
+    "source": "https://apps.apple.com/la/app/lcr-ticket/id6444795307",
+    "sha256": "9a864124307dd46a0687a6709736f11c09d97be40ae85391d853961a982e085a",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "jr",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "JR",
+      "日本铁路集团",
+      "JR集团",
+      "JRグループ",
+      "Japan Railways Group",
+      "JR Group",
+      "Japan Railways",
+      "日本铁路（JR）",
+      "日本鐵路集團",
+      "日本铁路JR"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Japan_Railways_Group",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/b/b7/JR_logo_JRgroup.svg",
+    "sha256": "8c53a2c9c840fead25148f997317a60d4e9b25f8fa805c0a6520fcf24c56bb41",
+    "filePage": "https://commons.wikimedia.org/wiki/File:JR_logo_JRgroup.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "jre",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "JR東日本",
+      "JR 東日本",
+      "JR 东日本",
+      "JR东日本",
+      "东日本旅客铁道",
+      "東日本旅客鉄道",
+      "東日本旅客鉄道株式会社",
+      "JR East",
+      "East Japan Railway Company",
+      "東日本旅客鉄道（JR東日本）",
+      "JR 东日本（本站区段）"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/East_Japan_Railway_Company",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/d/da/Logo_JR_East.svg",
+    "sha256": "434ec0bc8d01641c74129f18e9cc0bd5a1db85cf4d9ca69b3cb2de9e901d6784",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Logo_JR_East.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "jrc",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "JR東海",
+      "JR 东海（本站区段）",
+      "JR 东海",
+      "JR东海",
+      "東海旅客鉄道",
+      "東海旅客鉄道株式会社",
+      "东海旅客铁道",
+      "JR Central",
+      "Central Japan Railway Company",
+      "JR 東海",
+      "JR Central (Tokai)"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Central_Japan_Railway_Company",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/6/6c/JR_Central_logo.svg",
+    "sha256": "cf5cb986fa481bec026f82da379385797106be47cc4e4c5a723500e86139ea68",
+    "filePage": "https://commons.wikimedia.org/wiki/File:JR_Central_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "jrw",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "JR西日本",
+      "JR 西日本",
+      "西日本旅客鉄道",
+      "西日本旅客鉄道株式会社",
+      "西日本旅客铁道",
+      "JR West",
+      "West Japan Railway Company"
+    ],
+    "origin": "JR 图形配色",
+    "reference": "https://www.westjr.co.jp/",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/b/b7/JR_logo_JRgroup.svg",
+    "sha256": "e8077fa17df38e8793b131521b5be4bf513139f70a3bbec9716d9333d84f8f19",
+    "sourceTerms": "标注为公有领域",
+    "colorReference": "https://www.westjr.co.jp/assets/images/common/logo.svg",
+    "filePage": "https://commons.wikimedia.org/wiki/File:JR_logo_JRgroup.svg",
+    "included": true
+  },
+  {
+    "id": "jrh",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "JR北海道",
+      "北海道旅客鉄道",
+      "北海道旅客鉄道株式会社",
+      "北海道旅客铁道",
+      "JR Hokkaido",
+      "Hokkaido Railway Company",
+      "JR 北海道"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Hokkaido_Railway_Company",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/e/e9/JR_Hokkaido_Logo.svg",
+    "sha256": "eb7b90455036c1d296d3d50c4fb1b69368b6cd94de1af7066623d386895ad319",
+    "filePage": "https://commons.wikimedia.org/wiki/File:JR_Hokkaido_Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "jrs",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "JR四国",
+      "四国旅客鉄道",
+      "四国旅客鉄道株式会社",
+      "四国旅客铁道",
+      "JR Shikoku",
+      "Shikoku Railway Company",
+      "JR 四国"
+    ],
+    "origin": "JR 图形配色",
+    "reference": "https://www.jr-shikoku.co.jp/",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/b/b7/JR_logo_JRgroup.svg",
+    "sha256": "eac969f822810007fb5400e2e2ee84a843deb98c3cb3f14b7a8ffa80a81d4af7",
+    "sourceTerms": "标注为公有领域",
+    "colorReference": "https://www.jr-shikoku.co.jp/share/images/common/header/logo.gif",
+    "filePage": "https://commons.wikimedia.org/wiki/File:JR_logo_JRgroup.svg",
+    "included": true
+  },
+  {
+    "id": "jrq",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "JR九州",
+      "九州旅客鉄道",
+      "九州旅客鉄道株式会社",
+      "九州旅客铁道",
+      "JR Kyushu",
+      "Kyushu Railway Company",
+      "JR 九州"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Kyushu_Railway_Company",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/c/c9/Logo_JR_Kyushu.svg",
+    "sha256": "48fac73da06eb381d7254b499652b0949f6722a7035f5244d290a46086b7943a",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Logo_JR_Kyushu.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "jrf",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "JR货物",
+      "JR貨物",
+      "JR Freight",
+      "日本貨物鉄道",
+      "日本貨物鉄道株式会社",
+      "日本货物铁道",
+      "Japan Freight Railway Company",
+      "JR 货物",
+      "JR 貨物"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Japan_Freight_Railway_Company",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/d/d7/JR_logo_%28freight%29.svg",
+    "sha256": "7234e5f4e13e7fe24226b23e8127d2e722116c870a9716e0edeb44745059d00b",
+    "filePage": "https://commons.wikimedia.org/wiki/File:JR_logo_%28freight%29.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "tm",
+    "region": "JP",
+    "category": "地铁与城轨",
+    "aliases": [
+      "東京メトロ",
+      "東京地下鉄",
+      "東京地下鉄株式会社",
+      "Tokyo Metro",
+      "Tokyo Metro Co., Ltd.",
+      "东京地下铁",
+      "东京Metro"
+    ],
+    "origin": "Simple Icons",
+    "reference": "https://commons.wikimedia.org/wiki/File:Tokyo_Metro_combined_logo.svg",
+    "source": "https://github.com/simple-icons/simple-icons/blob/bdb4f106a53f2468024038146b41b590200caa87/icons/tokyometro.svg",
+    "sha256": "c184f7517f4da7bc7683b492adcf8e6284ed1d44e9a7eb05a567cc2b46b33c9b",
+    "sourceTerms": "Simple Icons · CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "db",
+    "region": "DE",
+    "category": "铁路",
+    "aliases": [
+      "德国铁路",
+      "德国联邦铁路集团",
+      "德国铁路股份公司",
+      "德铁",
+      "DB",
+      "Deutsche Bahn",
+      "Deutsche Bahn AG",
+      "DB Fernverkehr",
+      "DB Fernverkehr AG",
+      "DB Regio",
+      "DB Regio AG",
+      "DB InfraGO AG",
+      "DB Netz AG",
+      "DB InfraGO",
+      "Deutsche Bahn (DB)"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Deutsche_Bahn",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/d/d5/Deutsche_Bahn_AG-Logo.svg",
+    "sha256": "c8cf5a4f437ce1b9a24d693bac01cf87b90add6d8609f7b161c9a0424012a1e2",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Deutsche_Bahn_AG-Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "ns",
+    "region": "NL",
+    "category": "铁路",
+    "aliases": [
+      "荷兰铁路",
+      "NS",
+      "Nederlandse Spoorwegen",
+      "NS Reizigers",
+      "NS Reizigers B.V.",
+      "NS Reizigers B.V",
+      "NS International"
+    ],
+    "origin": "Simple Icons",
+    "reference": "https://www.ns.nl/platform/fundamentals/icons.html",
+    "source": "https://github.com/simple-icons/simple-icons/blob/bdb4f106a53f2468024038146b41b590200caa87/icons/nederlandsespoorwegen.svg",
+    "sha256": "c031a6795af0b634871a150b3bafae568601fbe50f05c0c76c2cb1c3d83aada4",
+    "sourceTerms": "Simple Icons · CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "nr",
+    "region": "GB",
+    "category": "铁路",
+    "aliases": [
+      "National Rail",
+      "National Rail UK",
+      "英国国家铁路"
+    ],
+    "origin": "Simple Icons",
+    "reference": "https://www.nationalrailguidelines.co.uk",
+    "source": "https://github.com/simple-icons/simple-icons/blob/bdb4f106a53f2468024038146b41b590200caa87/icons/nationalrail.svg",
+    "sha256": "a99f2aed54e7da3805a9c492abf6e032f8b134547a52ae59d3614fb3a6556e1e",
+    "sourceTerms": "Simple Icons · CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "amtrak",
+    "region": "US",
+    "category": "铁路",
+    "aliases": [
+      "Amtrak",
+      "美国国铁",
+      "美国国家铁路客运公司",
+      "美铁",
+      "National Railroad Passenger Corporation"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Amtrak",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/e/eb/Amtrak_logo.svg",
+    "sha256": "c64e65a27ea6e507210855acbdcd51f841572276955bdb88928524dc0280b2a0",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Amtrak_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "renfe",
+    "region": "ES",
+    "category": "铁路",
+    "aliases": [
+      "西班牙国铁",
+      "Renfe",
+      "Renfe Operadora",
+      "Renfe Viajeros",
+      "Renfe Viajeros S.A."
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/es/app/renfe/id1544224672",
+    "source": "https://apps.apple.com/es/app/renfe/id1544224672",
+    "sha256": "4be56483beb254f54c4d2fe1ee3fbdf68593175398e82ee5ea2a0bf12cacb7c2",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "sbb",
+    "region": "CH",
+    "category": "铁路",
+    "aliases": [
+      "SBB",
+      "CFF",
+      "瑞士联邦铁路",
+      "瑞士联邦铁道",
+      "SBB CFF FFS",
+      "Schweizerische Bundesbahnen",
+      "Schweizerische Bundesbahnen SBB",
+      "Swiss Federal Railways"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/ch/app/sbb-mobile/id294855237",
+    "source": "https://apps.apple.com/ch/app/sbb-mobile/id294855237",
+    "sha256": "9b4e0fc29068a0187856814bd0a5d3659bb5e8be2dc28243b62053ee6b461ac2",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "smrt",
+    "region": "SG",
+    "category": "公交与综合交通",
+    "aliases": [
+      "SMRT",
+      "SMRT Trains",
+      "SMRT Trains Ltd",
+      "SMRT Corporation",
+      "新加坡地铁有限公司"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/sg/app/smrtconnect/id481605674",
+    "source": "https://apps.apple.com/sg/app/smrtconnect/id481605674",
+    "sha256": "3c0f3ccb315a810d015e3aefa1d892628834f268204d2fabe63f72abea5d5755",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "trenitalia",
+    "region": "IT",
+    "category": "铁路",
+    "aliases": [
+      "意大利列车",
+      "Trenitalia",
+      "Trenitalia S.p.A."
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/it/app/trenitalia/id331050847",
+    "source": "https://apps.apple.com/it/app/trenitalia/id331050847",
+    "sha256": "ce9a2e384421a7349211f378a0b8bc0b64c2ba3f34b7f14071f4370ef8ed78e0",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "via",
+    "region": "CA",
+    "category": "铁路",
+    "aliases": [
+      "加拿大维亚铁路",
+      "VIA Rail",
+      "VIA Rail Canada",
+      "VIA Rail Canada Inc."
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/ca/app/via-rail-canada/id1023455499",
+    "source": "https://apps.apple.com/ca/app/via-rail-canada/id1023455499",
+    "sha256": "c69385058981bd5baf63a3cf06ace358dbb7c9eae5dacb90b699bf6d84147722",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "obb",
+    "region": "AT",
+    "category": "铁路",
+    "aliases": [
+      "奥地利联邦铁路",
+      "ÖBB",
+      "ÖBB-Personenverkehr AG",
+      "Österreichische Bundesbahnen",
+      "Austrian Federal Railways"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/at/app/%C3%B6bb-tickets/id1041401604",
+    "source": "https://apps.apple.com/at/app/%C3%B6bb-tickets/id1041401604",
+    "sha256": "1cf0d5ea03f846cd92dce0689f9b9896711a76b725c938c55411d8b9447e742a",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "korail",
+    "region": "KR",
+    "category": "铁路",
+    "aliases": [
+      "KORAIL",
+      "韩国铁道公社",
+      "韓國鐵道公社",
+      "한국철도공사",
+      "Korea Railroad Corporation",
+      "한국철도"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/kr/app/%EC%BD%94%EB%A0%88%EC%9D%BC/id1000558562",
+    "source": "https://apps.apple.com/kr/app/%EC%BD%94%EB%A0%88%EC%9D%BC/id1000558562",
+    "sha256": "acb764132c50978d6b7223b245d99c9b1ebe7e44d1fe3ed1d3735abfc6e37730",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "sncf",
+    "region": "FR",
+    "category": "铁路",
+    "aliases": [
+      "SNCF",
+      "SNCF Voyageurs SA",
+      "SNCF Voyageurs BO",
+      "SNCF Voyageurs EA",
+      "SNCF Voyageurs LO",
+      "法国国铁",
+      "法国国家铁路",
+      "法国国家铁路公司",
+      "SNCF Voyageurs",
+      "SNCF Réseau",
+      "SNCF Gares & Connexions",
+      "Société nationale des chemins de fer français"
+    ],
+    "origin": "Simple Icons",
+    "reference": "https://www.sncf.com",
+    "source": "https://github.com/simple-icons/simple-icons/blob/bdb4f106a53f2468024038146b41b590200caa87/icons/sncf.svg",
+    "sha256": "e0e82679a65e9967652b26183bd7748f6ecde4c7658de2e15393e03a0b40eb6c",
+    "sourceTerms": "Simple Icons · CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "blauwnet",
+    "region": "NL",
+    "category": "铁路",
+    "aliases": [
+      "Blauwnet"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.blauwnet.nl/",
+    "source": "https://blauwnet.nl/wp-content/uploads-blauwnet/2017/11/blauwnet-logo.png",
+    "sha256": "cae03a42846613e182c52fb650d63dba33a2a6b380600611d21b1c833af60f4a",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "bls",
+    "region": "CH",
+    "category": "铁路",
+    "aliases": [
+      "BLS AG",
+      "BLS",
+      "Bern–Lötschberg–Simplon"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.bls.ch/",
+    "source": "https://www.bls.ch/assets/media/website-icons/apple-touch-icon-180x180.png?v=af1c1a44fd6e5cebdd7368e766e7ac71",
+    "sha256": "e2fa09d89a69ec66d62bcb1b63f88401cb1335739d5d091126afbbad13516e2e",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "brightline",
+    "region": "US",
+    "category": "铁路",
+    "aliases": [
+      "Brightline",
+      "Brightline Trains Florida"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.gobrightline.com/",
+    "source": "https://www.gobrightline.com/content/dam/brightline/images/logos/newblack.svg",
+    "sha256": "84e8cc6b46506adb3e831942d7c68a02a8b114e5e9b98101638ccaff566a0969",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "c2c",
+    "region": "GB",
+    "category": "铁路",
+    "aliases": [
+      "c2c",
+      "Trenitalia c2c Limited"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.c2c-online.co.uk/",
+    "source": "https://www.c2c-online.co.uk/app/uploads/2018/09/cropped-c2c-180x180.png",
+    "sha256": "9ed1dc71dbb9eb946c70eadfbaccd7b7b063b2598994507ae287a7f7aa4f3499",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "caltrain",
+    "region": "US",
+    "category": "铁路",
+    "aliases": [
+      "Caltrain",
+      "Peninsula Corridor Joint Powers Board"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.caltrain.com/",
+    "source": "https://www.caltrain.com/apple-touch-icon-Caltrain-180x180.png",
+    "sha256": "e5630c3e42ffe9a4d374b0970135dff6ccd74cd4fe4d10405f6a53f3cd9dad5c",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "czech",
+    "region": "CZ",
+    "category": "铁路",
+    "aliases": [
+      "České dráhy",
+      "České dráhy, a.s.",
+      "ČD",
+      "捷克铁路"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.cd.cz/",
+    "source": "https://www.cd.cz/images/rrcd/logo-desktop.3b00ceed.svg",
+    "sha256": "6866e53172b1ce2d527f7f2e9e5f556de6885609c03e4cce34bb090b6f8f6e05",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "delhi",
+    "region": "IN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Delhi Metro",
+      "Delhi Metro Rail Corporation",
+      "Delhi Metro Rail Corporation Limited",
+      "DMRC",
+      "德里地铁"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.delhimetrorail.com/",
+    "source": "https://www.delhimetrorail.com/apple-icon-120x120.png",
+    "sha256": "81654dfa6f49c0f4af1439052320adc68599ce83995168270fa28a7f28572e74",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "enno",
+    "region": "DE",
+    "category": "铁路",
+    "aliases": [
+      "enno",
+      "Enno Eisenbahngesellschaft"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.der-enno.de/",
+    "source": "https://www.der-enno.de/assets/img/enno/logo.svg",
+    "sha256": "ed7bff63fa6c193a1a04561405a6b3f2dd50e316f70c90fe52c38c6763bbd7b2",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "eurobahn",
+    "region": "DE",
+    "category": "铁路",
+    "aliases": [
+      "Eurobahn",
+      "eurobahn GmbH & Co. KG"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.eurobahn.de/",
+    "source": "https://www.eurobahn.de/_assets/0fec2969a2bae73d42576ee80ea2af42/Icons/icon.png",
+    "sha256": "6377328a97ad7221bc194c0e7b626df5989d8d78b54f50d094ec2651d8a37211",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "eurostar",
+    "region": "EU",
+    "category": "铁路",
+    "aliases": [
+      "Eurostar",
+      "Eurostar International Limited",
+      "欧洲之星"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.eurostar.com/",
+    "source": "https://static.eurostar.com/ui/design-system/logos/eurostarLogoSmall.svg",
+    "sha256": "adfc4bee4098b844666c47cbc526d9a29c3c87f7828c2f3fb5306cc65b1a0031",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "exo",
+    "region": "CA",
+    "category": "铁路",
+    "aliases": [
+      "exo",
+      "Réseau de transport métropolitain"
+    ],
+    "origin": "网站标识",
+    "reference": "https://exo.quebec/",
+    "source": "https://exo.quebec/uploads/logos/Logo-exo.svg",
+    "sha256": "d63fe1a6ec9d854c80f4d8a2f4ac3b1cef6dee4e7ac535a37ef10497e3485aeb",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "flix",
+    "region": "DE",
+    "category": "铁路",
+    "aliases": [
+      "FlixTrain",
+      "FlixTrain GmbH"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.flixtrain.de/",
+    "source": "https://cdn-cf.cms.flixbus.com/drupal-assets/logos/flixtrain.png",
+    "sha256": "3f050b5ffeed2d6dcf06dec2d3b8d7b0df76962df0fc139d8d02f34b00cd7bde",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "fz",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "福州地铁",
+      "福州地铁集团有限公司",
+      "福州市城市地铁有限责任公司",
+      "福州地铁运营有限公司",
+      "Fuzhou Metro"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.fzmtr.com/",
+    "source": "https://www.fzmtr.com/images/footer-logo.png",
+    "sha256": "3862686ed557ff4a40735cec98e8935ee2485ef5b07a9040322192bc565bc449",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "govolta",
+    "region": "NL",
+    "category": "铁路",
+    "aliases": [
+      "GoVolta"
+    ],
+    "origin": "网站标识",
+    "reference": "https://govolta.nl/",
+    "source": "https://govolta.nl/assets/govolta/logo-blauw.svg",
+    "sha256": "53079683a511ea6a8d2d16ef7bd78f0c19234a7c8174e1ca385c2adbbaa19484",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "hankyu",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "阪急電鉄",
+      "阪急電鉄株式会社",
+      "阪急电铁",
+      "Hankyu Railway",
+      "Hankyu Corporation"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.hankyu.co.jp/",
+    "source": "https://www.hankyu.co.jp/favicon.ico",
+    "sha256": "eea3dd0b6ee48a163c46b364b04b32ffc586e30c55d12ae809703e3eee8c726d",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "hanshin",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "阪神電気鉄道",
+      "阪神電気鉄道株式会社",
+      "阪神电气铁道",
+      "Hanshin Electric Railway"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.hanshin.co.jp/",
+    "source": "https://www.hanshin.co.jp/image/common/logo_gr.png",
+    "sha256": "ed239e0750c950c1740c251ac756a4bfe4b099ab9c8025f7512f521898ab7b43",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "hktram",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "香港电车",
+      "香港電車",
+      "香港電車 Hong Kong Tramways",
+      "香港電車有限公司",
+      "香港電車有限公司 Hongkong Tramways Limited",
+      "Hong Kong Tramways",
+      "Hongkong Tramways Limited"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.hktramways.com/",
+    "source": "https://www.hktramways.com/images/nav/logoWhite.png",
+    "sha256": "27c551fd9dce93e1bd666225f32a6cb0d06598741c250043fe481261f2aac688",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "iett",
+    "region": "TR",
+    "category": "公交与综合交通",
+    "aliases": [
+      "İETT",
+      "IETT",
+      "İstanbul Elektrik Tramvay ve Tünel İşletmeleri",
+      "Istanbul IETT"
+    ],
+    "origin": "网站标识",
+    "reference": "https://iett.istanbul/",
+    "source": "https://iett.istanbul/assets/img/icons/logo-white.svg",
+    "sha256": "0ed5e0da84a041db143d3d1015043e0fc8125bca0e20e9ada2384586d573b6f3",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "italo",
+    "region": "IT",
+    "category": "铁路",
+    "aliases": [
+      "Italo",
+      "Italo - Nuovo Trasporto Viaggiatori",
+      "Nuovo Trasporto Viaggiatori"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.italotreno.com/",
+    "source": "https://www.italotreno.com/-/media/NewItalotreno-Images/logo.svg",
+    "sha256": "f7690cfb49ff561b460620c9ac1702e778d053fd6a2b334d6e67c2bd2ae0b747",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "keihan",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "京阪電気鉄道",
+      "京阪電気鉄道株式会社",
+      "Keihan Electric Railway",
+      "京阪电气铁道"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.keihan.co.jp/",
+    "source": "https://www.keihan.co.jp/app-files/img/cmn_logo01.svg",
+    "sha256": "da26edd87e63260734a660f58d273b0f988df57471f218fb720fbcc83547579a",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "keikyu",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "京浜急行電鉄",
+      "京浜急行電鉄株式会社",
+      "京急電鉄",
+      "京急",
+      "京滨急行电铁",
+      "Keikyu",
+      "Keikyu Corporation"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.keikyu.co.jp/",
+    "source": "https://www.keikyu.co.jp/common/img/com_logo01.gif",
+    "sha256": "b3ff605a32cedd69934826e9a0f3c6b71d85eff569be64defae4e56f8d1e09bb",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "keio",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "京王電鉄",
+      "京王電鉄株式会社",
+      "京王电铁",
+      "Keio Corporation",
+      "Keio"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.keio.co.jp/",
+    "source": "https://www.keio.co.jp/assets/img/common/icon_company_logo.svg",
+    "sha256": "cf880ae11f8127642b874740245bb2c51ccf9c06f5b8a261c9aa183ca3d51fa3",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "keisei",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "京成電鉄",
+      "京成電鉄株式会社",
+      "京成电铁",
+      "Keisei Electric Railway"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.keisei.co.jp/",
+    "source": "https://www.keisei.co.jp/assets/images/common/head_logo.png",
+    "sha256": "482872f5a690edf4fe1e4e038a7ad1692c10b6117ad54eaf4e717ee23d968c81",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "kintetsu",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "近畿日本鉄道",
+      "近畿日本鉄道株式会社",
+      "近鉄",
+      "近畿日本铁道",
+      "Kintetsu Railway",
+      "Kintetsu"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.kintetsu.co.jp/",
+    "source": "https://www.kintetsu.co.jp/common/rn/image/header/header_logo.svg",
+    "sha256": "da2b862c8ea99fe55dc001c5a21bf5d87a74aff1cb83e021b94fd39b6bd1c825",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "ktz",
+    "region": "KZ",
+    "category": "铁路",
+    "aliases": [
+      "Kazakhstan Temir Zholy",
+      "Қазақстан темір жолы",
+      "Қазақстан Темір Жолы ҰК АҚ",
+      "Казахстанские железные дороги",
+      "ҚТЖ",
+      "КТЖ",
+      "KTZ",
+      "哈萨克斯坦铁路",
+      "哈铁"
+    ],
+    "origin": "网站标识",
+    "reference": "https://railways.kz/",
+    "source": "https://railways.kz/static/assets/images/logo192.png",
+    "sha256": "89b68020598c49b45640ab0947df59a095c9d22bd5052511e934ce0a5eaa1ccf",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "jakarta",
+    "region": "ID",
+    "category": "地铁与城轨",
+    "aliases": [
+      "MRT Jakarta",
+      "PT MRT Jakarta",
+      "PT MRT Jakarta (Perseroda)",
+      "雅加达地铁"
+    ],
+    "origin": "网站标识",
+    "reference": "https://jakartamrt.co.id/",
+    "source": "https://jakartamrt.co.id/logo192.png",
+    "sha256": "d6dc913f687d7ac6c9c45307f5384fbe49ba7d480a464d7001750677c5fb8010",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "nankai",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "南海電気鉄道",
+      "南海電気鉄道株式会社",
+      "南海电气铁道",
+      "Nankai Electric Railway"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.nankai.co.jp/",
+    "source": "https://www.nankai.co.jp/common/img/logo/nankai-logo.svg",
+    "sha256": "f2d2215d69ae6641a53f80ff027a6eec7ae50ddc26583c9b53001535cf281dc7",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "odakyu",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "小田急電鉄",
+      "小田急電鉄株式会社",
+      "小田急电铁",
+      "Odakyu Electric Railway",
+      "Odakyu"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.odakyu.jp/",
+    "source": "https://www.odakyu.jp/common/img/logo.svg",
+    "sha256": "03c6833b27c39f793a5842e67ff1a15a97789a24235766e6d572495d055f6f1c",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "osaka",
+    "region": "JP",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Osaka Metro",
+      "大阪市高速電気軌道",
+      "大阪市高速電気軌道株式会社",
+      "大阪地铁",
+      "大阪メトロ"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Osaka_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/2/22/Osaka_Metro_logo.svg",
+    "sha256": "7ec20d7a14c070e0c912dd4e9c4a8966e311f5ed7c80a9b1a70af4ec49cfdc1d",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Osaka_Metro_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "ouigo",
+    "region": "FR",
+    "category": "铁路",
+    "aliases": [
+      "OUIGO"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.ouigo.com/",
+    "source": "https://www.ouigo.com/themes/custom/ouigo/logo.svg",
+    "sha256": "5323194264e4255819de1c11e18969bd5acfe96349a3a26a010012a47785f87a",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "rhb",
+    "region": "CH",
+    "category": "铁路",
+    "aliases": [
+      "Rhätische Bahn",
+      "Rhätische Bahn AG",
+      "RhB",
+      "雷蒂亚铁路"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.rhb.ch/",
+    "source": "https://www.rhb.ch/apple-touch-icon.png",
+    "sha256": "e365ad20efacf131cb6eeeb46102cb9dea63069d34247823bf8e137aa3c5bde7",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "rnet",
+    "region": "NL",
+    "category": "铁路",
+    "aliases": [
+      "R-net"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.rnet.nl/",
+    "source": "https://cdn.prod.website-files.com/64b901b79cae7ff427ed66c8/64b92cc7d3964ecef42abfff_logo.png",
+    "sha256": "c63e50f121967dc41e61de8686295c577d23745b512b061e6f486ddc5ad8ae10",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "sbs",
+    "region": "SG",
+    "category": "公交与综合交通",
+    "aliases": [
+      "SBS Transit",
+      "SBS Transit Ltd",
+      "SBS Transit Rail",
+      "新捷运"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.sbstransit.com.sg/",
+    "source": "https://www.sbstransit.com.sg/Content/img/sbs-transit-logo.png",
+    "sha256": "7fc7a35435a4e2bd908773854fc5b852aa6ed20eb3ebf805cd8e3675dc4126d3",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "seibu",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "西武鉄道",
+      "西武鉄道株式会社",
+      "西武铁道",
+      "Seibu Railway"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.seiburailway.jp/",
+    "source": "https://www.seiburailway.jp/assets/images/header/logo.svg",
+    "sha256": "ebe5e2234e8343df9e859dddb236674e77ef15db2d879a2a23ff7c3c227485cd",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "sj",
+    "region": "SE",
+    "category": "铁路",
+    "aliases": [
+      "SJ AB",
+      "瑞典国家铁路"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.sj.se/",
+    "source": "https://www.sj.se/icons/apple-icon-180.png",
+    "sha256": "efc8c6c6ad89c17ad3c0e2a989f29633433a4aaed6e98a1cdb4be2b33b86e743",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "sy",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "沈阳地铁",
+      "沈阳地铁集团有限公司",
+      "沈阳地铁集团有限公司运营分公司",
+      "Shenyang Metro"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.symtc.com/",
+    "source": "https://www.symtc.com/assets/logo-sy4-99bfafdb.png",
+    "sha256": "ff3d33753929b503d54797a6a2838cf1a9494463cd43809eccba818737fd94ee",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "nsw",
+    "region": "AU",
+    "category": "公交与综合交通",
+    "aliases": [
+      "Transport for NSW",
+      "TfNSW",
+      "新南威尔士州交通局"
+    ],
+    "origin": "网站标识",
+    "reference": "https://transportnsw.info/",
+    "source": "https://transportnsw.info/themes/custom/tfnsw_bootstrap/apple-touch-icon.png",
+    "sha256": "1a78acfe7d116aac2e3a1dc5b3c72884ed8444baf44b719bfe745ad543966b6b",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "tobu",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "東武鉄道",
+      "東武鉄道株式会社",
+      "东武铁道",
+      "Tobu Railway"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.tobu.co.jp/",
+    "source": "https://www.tobu.co.jp/_assets/images/common/logo_tobu.png",
+    "sha256": "41ef7d0880ce9d688940d0b28ea99b747320428b3f36d8a32176bb4ef67ee607",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "trenord",
+    "region": "IT",
+    "category": "铁路",
+    "aliases": [
+      "Trenord",
+      "Trenord S.r.l."
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.trenord.it/",
+    "source": "https://www.trenord.it/fileadmin/templates/img/header/logo-top-trenord.png",
+    "sha256": "03a8990788f777c8478a3355c226a707193506e1c467b309d9181dc05e83d895",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "ttc",
+    "region": "CA",
+    "category": "公交与综合交通",
+    "aliases": [
+      "Toronto Transit Commission",
+      "TTC",
+      "多伦多公车局",
+      "Toronto Subway"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.ttc.ca/",
+    "source": "https://cdn.ttc.ca/-/media/Project/TTC/DevProto/Icons/TTC-LOGO.svg?h=80&iar=0&w=130&rev=20c8051f87974a4bb512bc194f617ed3&hash=8781C63BF2C55CCC84255EE6D350EB19",
+    "sha256": "efeeaf823c17eab37b221fb1e3cac049f7fdf4a18ef3ddc80e4e49df29bb3e0f",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "uz",
+    "region": "UZ",
+    "category": "铁路",
+    "aliases": [
+      "Oʻzbekiston temir yoʻllari",
+      "O'zbekiston temir yo'llari",
+      "Uzbekistan Railways",
+      "乌兹别克斯坦铁路",
+      "Ўзбекистон темир йўллари"
+    ],
+    "origin": "网站标识",
+    "reference": "https://railway.uz/",
+    "source": "https://railway.uz/local/templates/main_v2/img/logo.png",
+    "sha256": "8a34aa66ea30b906ea7b94d376dcdf1e42f8c5e919ed98dddca332a1528826c9",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "vr",
+    "region": "FI",
+    "category": "铁路",
+    "aliases": [
+      "VR Group",
+      "VR-Yhtymä Oyj",
+      "VR-Yhtymä Oy",
+      "芬兰铁路"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.vr.fi/",
+    "source": "https://www.vr.fi/_next/static/media/staticVRLogo.32xb2d90lpepy.svg?dpl=68e5237-prod-50806466226-1",
+    "sha256": "396a4bd988cce0bf2b98baf3bc43a7218cdbec8b6f6e6b923607c813058fe3d8",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "vy",
+    "region": "NO",
+    "category": "铁路",
+    "aliases": [
+      "Vygruppen",
+      "Vygruppen AS",
+      "Vy Tog",
+      "Vy Tog AS"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.vy.no/",
+    "source": "https://www.vy.no/apple-touch-icon.png",
+    "sha256": "f949937bc767c3386dd003e8da30dc1e14a3843061c429780b4de58163c7a463",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "wmata",
+    "region": "US",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Washington Metropolitan Area Transit Authority",
+      "WMATA",
+      "Washington Metro",
+      "华盛顿地铁"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.wmata.com/",
+    "source": "https://www.wmata.com/etc.clientlibs/wmata-com/clientlibs/clientlib-site-base/resources/css-assets/icons/metro-logo.svg",
+    "sha256": "3d979aa71961e062b3d4cbb5cb9b59310db579e1a53cd668c3de28cd9a3b4c5b",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "yuri",
+    "region": "JP",
+    "category": "地铁与城轨",
+    "aliases": [
+      "ゆりかもめ",
+      "株式会社ゆりかもめ",
+      "Yurikamome",
+      "百合海鸥线"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.yurikamome.co.jp/",
+    "source": "https://www.yurikamome.co.jp/assets/img/common/logo%402x.png",
+    "sha256": "3a21052941dec46721cbeae14bd26d367f05eea51d104866234d01f1fa12815b",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "bvg",
+    "region": "DE",
+    "category": "公交与综合交通",
+    "aliases": [
+      "BVG",
+      "Berliner Verkehrsbetriebe",
+      "Berliner Verkehrsbetriebe (BVG)",
+      "柏林公共交通公司"
+    ],
+    "origin": "Simple Icons",
+    "reference": "https://www.bvg.de",
+    "source": "https://github.com/simple-icons/simple-icons/blob/bdb4f106a53f2468024038146b41b590200caa87/icons/bvg.svg",
+    "sha256": "ea24e0b5ba87aa57126d8349e2c6747fe3dc0d8070717d40de40a58cb4b46b29",
+    "sourceTerms": "Simple Icons · CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "cairo",
+    "region": "EG",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Cairo Metro",
+      "الشركة المصرية لإدارة وتشغيل المترو",
+      "مترو القاهرة",
+      "开罗地铁"
+    ],
+    "origin": "Simple Icons",
+    "reference": "https://en.wikipedia.org/wiki/File:Cairo_metro_logo2012.svg",
+    "source": "https://github.com/simple-icons/simple-icons/blob/bdb4f106a53f2468024038146b41b590200caa87/icons/cairometro.svg",
+    "sha256": "7570f5b95e2082c59bbd152f5ffcf22de0ac2319cbed687a7972c969c501d50a",
+    "sourceTerms": "Simple Icons · CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "cdmx",
+    "region": "MX",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Metro de la Ciudad de México",
+      "STC Metro",
+      "Sistema de Transporte Colectivo",
+      "Mexico City Metro",
+      "墨西哥城地铁"
+    ],
+    "origin": "Simple Icons",
+    "reference": "https://es.wikipedia.org/wiki/Archivo:Metro_de_la_Ciudad_de_M%C3%A9xico_%28logo%29_version_2019.svg",
+    "source": "https://github.com/simple-icons/simple-icons/blob/bdb4f106a53f2468024038146b41b590200caa87/icons/metrodelaciudaddemexico.svg",
+    "sha256": "e7af576fa74056a161b99978fcfd5cf6f15c79e99d4b9f87aab6296b10dfc73d",
+    "sourceTerms": "Simple Icons · CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "madrid",
+    "region": "ES",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Metro de Madrid",
+      "Metro de Madrid S.A.",
+      "马德里地铁"
+    ],
+    "origin": "Simple Icons",
+    "reference": "https://commons.wikimedia.org/wiki/File:MetroMadridLogo.svg",
+    "source": "https://github.com/simple-icons/simple-icons/blob/bdb4f106a53f2468024038146b41b590200caa87/icons/metrodemadrid.svg",
+    "sha256": "5ba293e89e842ff0cd69bdc136927c7af34ec6075277fdc9cf3cbce9d141a44b",
+    "sourceTerms": "Simple Icons · CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "paris",
+    "region": "FR",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Métro de Paris",
+      "Paris Métro",
+      "Métro de Paris RATP",
+      "Paris Metro",
+      "巴黎地铁"
+    ],
+    "origin": "Simple Icons",
+    "reference": "https://www.ratp.fr",
+    "source": "https://github.com/simple-icons/simple-icons/blob/bdb4f106a53f2468024038146b41b590200caa87/icons/metrodeparis.svg",
+    "sha256": "a2e2987079d5b34c4be1beab3b2fc78b404db57bf42dc31dd9ec5b9caec839c0",
+    "sourceTerms": "Simple Icons · CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "moscow",
+    "region": "RU",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Московский метрополитен",
+      "ГУП Московский метрополитен",
+      "Moscow Metro",
+      "莫斯科地铁"
+    ],
+    "origin": "Simple Icons",
+    "reference": "https://mosmetro.ru",
+    "source": "https://github.com/simple-icons/simple-icons/blob/bdb4f106a53f2468024038146b41b590200caa87/icons/moscowmetro.svg",
+    "sha256": "b24b4d88b17d03611fba4c79ae09bef042f7aac7304255a70eb8550b2c28c01d",
+    "sourceTerms": "Simple Icons · CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "mta",
+    "region": "US",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Metropolitan Transportation Authority",
+      "NYC Subway",
+      "New York MTA",
+      "MTA New York City Transit",
+      "New York City Transit Authority",
+      "纽约地铁",
+      "New York City Subway"
+    ],
+    "origin": "Simple Icons",
+    "reference": "https://mta.info",
+    "source": "https://github.com/simple-icons/simple-icons/blob/bdb4f106a53f2468024038146b41b590200caa87/icons/mta.svg",
+    "sha256": "ee92d05cae2f4f5983946195c46474de7255ff05ba22d4834becdf487edbe4d4",
+    "sourceTerms": "Simple Icons · CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "muni",
+    "region": "US",
+    "category": "地铁与城轨",
+    "aliases": [
+      "San Francisco Municipal Railway",
+      "Muni",
+      "San Francisco Muni",
+      "旧金山城市铁路"
+    ],
+    "origin": "Simple Icons",
+    "reference": "https://www.actransit.org/wp-content/uploads/HSP_CC-sched.pdf",
+    "source": "https://github.com/simple-icons/simple-icons/blob/bdb4f106a53f2468024038146b41b590200caa87/icons/sanfranciscomunicipalrailway.svg",
+    "sha256": "d56ec5bc4561a1c0d72e5d28098f77a31f9be422d254c12510f4a97e91216f0d",
+    "sourceTerms": "Simple Icons · CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "sao",
+    "region": "BR",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Metrô de São Paulo",
+      "Companhia do Metropolitano de São Paulo",
+      "São Paulo Metro",
+      "圣保罗地铁"
+    ],
+    "origin": "Simple Icons",
+    "reference": "https://commons.wikimedia.org/wiki/File:Sao_Paulo_Metro_Logo.svg",
+    "source": "https://github.com/simple-icons/simple-icons/blob/bdb4f106a53f2468024038146b41b590200caa87/icons/saopaulometro.svg",
+    "sha256": "68526ba9a5625b4854eeabca12c0b0f54c2f67495164cdded3dc48f83b3bf3e1",
+    "sourceTerms": "Simple Icons · CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "tfi",
+    "region": "IE",
+    "category": "公交与综合交通",
+    "aliases": [
+      "Transport for Ireland",
+      "TFI"
+    ],
+    "origin": "Simple Icons",
+    "reference": "https://www.transportforireland.ie",
+    "source": "https://github.com/simple-icons/simple-icons/blob/bdb4f106a53f2468024038146b41b590200caa87/icons/transportforireland.svg",
+    "sha256": "40e6896d9a5f50da78d3485a1504cb908c6cb52e51ce667074660f6a8862cccb",
+    "sourceTerms": "Simple Icons · CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "tfl",
+    "region": "GB",
+    "category": "公交与综合交通",
+    "aliases": [
+      "Transport for London",
+      "TfL",
+      "伦敦交通局"
+    ],
+    "origin": "Simple Icons",
+    "reference": "https://tfl.gov.uk",
+    "source": "https://github.com/simple-icons/simple-icons/blob/bdb4f106a53f2468024038146b41b590200caa87/icons/transportforlondon.svg",
+    "sha256": "8ec85534e1458dc80d70cf2ddb044350f3fb33d31b6b36685481ac21c381dfbc",
+    "sourceTerms": "Simple Icons · CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "ekb",
+    "region": "RU",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Екатеринбургский метрополитен",
+      "Yekaterinburg Metro",
+      "叶卡捷琳堡地铁"
+    ],
+    "origin": "开源图集",
+    "reference": "https://github.com/putnik/metro-icons",
+    "source": "https://github.com/putnik/metro-icons/blob/6c1fcdb420b04a13796266c1112deaab5769d412/svg/ekb.svg",
+    "sha256": "85e4c4ed2f3397e9721dcfba44631c60badc404f78300195296b33cb3cf269a6",
+    "sourceTerms": "Unlicense",
+    "included": true
+  },
+  {
+    "id": "kazan",
+    "region": "RU",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Казанский метрополитен",
+      "Kazan Metro",
+      "喀山地铁"
+    ],
+    "origin": "开源图集",
+    "reference": "https://github.com/putnik/metro-icons",
+    "source": "https://github.com/putnik/metro-icons/blob/6c1fcdb420b04a13796266c1112deaab5769d412/svg/kzn.svg",
+    "sha256": "e105b1dcf20c98019f4ef5140f095c0066409232fc05de8d6919b52f24279209",
+    "sourceTerms": "Unlicense",
+    "included": true
+  },
+  {
+    "id": "lirr",
+    "region": "US",
+    "category": "铁路",
+    "aliases": [
+      "Long Island Rail Road",
+      "MTA Long Island Rail Road",
+      "LIRR",
+      "长岛铁路"
+    ],
+    "origin": "公共仓库",
+    "reference": "https://github.com/bchessin/transit-logos",
+    "source": "https://github.com/bchessin/transit-logos/blob/d13d303af5b54552aca1792cd627e87737055348/lirr.png",
+    "sha256": "4673277d4ba50863c01ffe6e890b449bfe1b11c9e1e335c026f42e57e8a93df6",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "la",
+    "region": "US",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Los Angeles County Metropolitan Transportation Authority",
+      "Los Angeles Metro",
+      "LA Metro",
+      "洛杉矶地铁"
+    ],
+    "origin": "公共仓库",
+    "reference": "https://github.com/matwin04/logos.metrogo.app",
+    "source": "https://github.com/matwin04/logos.metrogo.app/blob/d2ae77b91f89d74a8fc500cd2d486daecac389c6/images/metro~losangeles/main.svg",
+    "sha256": "802211a4b1a20eb4a919aa3179468e1d52fab45a4a39f530b3c5965a76ab197f",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "mnrr",
+    "region": "US",
+    "category": "铁路",
+    "aliases": [
+      "Metro-North Railroad",
+      "MTA Metro-North Railroad",
+      "Metro-North",
+      "MNRR"
+    ],
+    "origin": "公共仓库",
+    "reference": "https://github.com/bchessin/transit-logos",
+    "source": "https://github.com/bchessin/transit-logos/blob/d13d303af5b54552aca1792cd627e87737055348/metro-north.png",
+    "sha256": "3ce7e78a20587887cadc5d7c443b10cb6e794051a89d50f9bd5e140d8455bd09",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "niz",
+    "region": "RU",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Нижегородский метрополитен",
+      "Nizhny Novgorod Metro",
+      "下诺夫哥罗德地铁"
+    ],
+    "origin": "开源图集",
+    "reference": "https://github.com/putnik/metro-icons",
+    "source": "https://github.com/putnik/metro-icons/blob/6c1fcdb420b04a13796266c1112deaab5769d412/svg/niz.svg",
+    "sha256": "498496015991022dcf5b05810b616d1ad9c3fa21ab5cef525f86416f66d4b966",
+    "sourceTerms": "Unlicense",
+    "included": true
+  },
+  {
+    "id": "nvs",
+    "region": "RU",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Новосибирский метрополитен",
+      "Novosibirsk Metro",
+      "新西伯利亚地铁"
+    ],
+    "origin": "开源图集",
+    "reference": "https://github.com/putnik/metro-icons",
+    "source": "https://github.com/putnik/metro-icons/blob/6c1fcdb420b04a13796266c1112deaab5769d412/svg/nvs.svg",
+    "sha256": "81ac879e5dfb41281b126cfc324b5984b4368ae9a91877e8d8338cffaf5e637e",
+    "sourceTerms": "Unlicense",
+    "included": true
+  },
+  {
+    "id": "path",
+    "region": "US",
+    "category": "铁路",
+    "aliases": [
+      "Port Authority Trans-Hudson",
+      "Port Authority Trans-Hudson Corporation",
+      "PATH"
+    ],
+    "origin": "公共仓库",
+    "reference": "https://github.com/bchessin/transit-logos",
+    "source": "https://github.com/bchessin/transit-logos/blob/d13d303af5b54552aca1792cd627e87737055348/path.png",
+    "sha256": "dcf538bb3d4f46b8090824b94a66489aade06ca5e94cf61a7c410193c8037acc",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "sam",
+    "region": "RU",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Самарский метрополитен",
+      "Samara Metro",
+      "萨马拉地铁"
+    ],
+    "origin": "开源图集",
+    "reference": "https://github.com/putnik/metro-icons",
+    "source": "https://github.com/putnik/metro-icons/blob/6c1fcdb420b04a13796266c1112deaab5769d412/svg/sam.svg",
+    "sha256": "c54d4bd5c8443d262f47028a54810426d353c7d6dc6273f86f7fe75225dcbd98",
+    "sourceTerms": "Unlicense",
+    "included": true
+  },
+  {
+    "id": "spb",
+    "region": "RU",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Петербургский метрополитен",
+      "Saint Petersburg Metro",
+      "St. Petersburg Metro",
+      "圣彼得堡地铁"
+    ],
+    "origin": "开源图集",
+    "reference": "https://github.com/putnik/metro-icons",
+    "source": "https://github.com/putnik/metro-icons/blob/6c1fcdb420b04a13796266c1112deaab5769d412/svg/spb.svg",
+    "sha256": "be69241d08173f4ab4470598c0df10b3a31a726ea92934d6707d646a834acb6c",
+    "sourceTerms": "Unlicense",
+    "included": true
+  },
+  {
+    "id": "arriva",
+    "region": "NL",
+    "category": "铁路",
+    "aliases": [
+      "Arriva",
+      "Arriva Nederland",
+      "Arriva Personenvervoer Nederland B.V.",
+      "Arriva Group"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.arrivagroup.com/",
+    "source": "https://www.arrivagroup.com/~/media/Images/A/Arriva-PLC/logo/logo.svg",
+    "sha256": "117adc0944a7dbafc77cc317bebf685964e2bd8f58cebd70edacd2172b7888f8",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "bentheim",
+    "region": "DE",
+    "category": "铁路",
+    "aliases": [
+      "Bentheimer Eisenbahn",
+      "Bentheimer Eisenbahn AG"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.bentheimer-eisenbahn.de/",
+    "source": "https://www.bentheimer-eisenbahn.de/wp-content/themes/bentheimer-eisenbahn-2021/assets/login_logo.png",
+    "sha256": "1eb8ebb54f01c14e698c4935f6e650379cd306d35fe94066dd7f2e0c79a3e3a8",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "qd",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "青岛地铁",
+      "青岛市地铁集团有限公司",
+      "青岛地铁集团有限公司",
+      "青岛地铁运营有限公司",
+      "Qingdao Metro"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.qd-metro.com/",
+    "source": "https://www.qd-metro.com/images/logo.png",
+    "sha256": "dbd302552dd404535e73c8bfc8700235695fbb65fd2e501b8a5c8df94cb0154f",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "ratp",
+    "region": "FR",
+    "category": "公交与综合交通",
+    "aliases": [
+      "RATP",
+      "RATP Group",
+      "Régie autonome des transports parisiens",
+      "巴黎大众运输公司"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.ratpgroup.com/",
+    "source": "https://www.ratpgroup.com/api/media/RATP_GROUPE_Logo_RVB%20avec%20zone%20de%20securite.svg",
+    "sha256": "c80402674dda84fe786cd9f8f9e08eba553f27c61453c50963cd81ee3e5fb5a2",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "taoyuan",
+    "region": "TW",
+    "category": "地铁与城轨",
+    "aliases": [
+      "桃園捷運",
+      "桃园捷运",
+      "桃園大眾捷運股份有限公司",
+      "Taoyuan Metro",
+      "Taoyuan Metro Corporation",
+      "桃園捷運公司"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.tymetro.com.tw/tymetro-new/tw/index.php",
+    "source": "https://www.tymetro.com.tw/tymetro-new/_images/all/logo.png",
+    "sha256": "7e09da13a4e2b8f2e060b13f285de3a94667060741fbdfb0bc68a9a0fd721288",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "tmr",
+    "region": "CH",
+    "category": "铁路",
+    "aliases": [
+      "TMR SA",
+      "Transports de Martigny et Régions"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.tmrsa.ch/",
+    "source": "https://www.tmrsa.ch/wp-content/uploads/2026/07/logo-tmr-red.svg",
+    "sha256": "985ec24c4756bd57c8852d9b33413c789dead76cb04435797669fc26956c77cf",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "tokyu",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "東急電鉄",
+      "東急電鉄株式会社",
+      "东急电铁",
+      "Tokyu Railways",
+      "Tokyu Corporation",
+      "Tokyu Railways Co., Ltd."
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.tokyu.co.jp/railway/",
+    "source": "https://www.tokyu.co.jp/themes/custom/tokyu_portal2/img/logos/header-logo-tokyu-railway.png",
+    "sha256": "f4ef86f0c692e8eac08a693bce45fbc63430ca129b5f1a4840e68fff63c9266f",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "wx",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "无锡地铁",
+      "无锡地铁集团有限公司",
+      "无锡地铁运营有限公司",
+      "Wuxi Metro"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.wxmetro.net/",
+    "source": "https://www.wxmetro.net/logo.png",
+    "sha256": "80789b7e2599143af24a0254194f9fed66bfeb37b596319902852e4fffd66fe7",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "nmbs",
+    "region": "BE",
+    "category": "铁路",
+    "aliases": [
+      "NMBS",
+      "SNCB",
+      "SNCB/NMBS",
+      "NMBS/SNCB",
+      "SNCB-NMBS",
+      "NMBS/SNCB Belgian Train",
+      "比利时国家铁路"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/be/app/sncb-nmbs-timetable-tickets/id1504870215",
+    "source": "https://apps.apple.com/be/app/sncb-nmbs-timetable-tickets/id1504870215",
+    "sha256": "33ffd4b736eea40c8611943b4cecf7e384330835741c59742c7d0f0f44bb09e7",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "rr",
+    "region": "NL",
+    "category": "铁路",
+    "aliases": [
+      "RRReis"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/nl/app/rrreis-app/id6444705216",
+    "source": "https://apps.apple.com/nl/app/rrreis-app/id6444705216",
+    "sha256": "d04650119e589a388e28827702996d443a4223f8167b0c5afa7779e8958fb2f6",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "tmb",
+    "region": "ES",
+    "category": "公交与综合交通",
+    "aliases": [
+      "Transports Metropolitans de Barcelona",
+      "TMB",
+      "Metro de Barcelona",
+      "巴塞罗那地铁"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/es/app/tmb-app-metro-bus-barcelona/id387847254",
+    "source": "https://apps.apple.com/es/app/tmb-app-metro-bus-barcelona/id387847254",
+    "sha256": "6090786a331b8106fb8aec1cb0d7737a69316df320a4159a66e28ad20beb42ed",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "ur",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "乌鲁木齐地铁",
+      "乌鲁木齐市城市轨道集团有限公司",
+      "乌鲁木齐城市轨道集团有限公司",
+      "Urumqi Metro"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/cn/app/%E4%B9%8C%E9%B2%81%E6%9C%A8%E9%BD%90%E5%9C%B0%E9%93%81-%E5%AE%98%E6%96%B9app/id1392820823",
+    "source": "https://apps.apple.com/cn/app/%E4%B9%8C%E9%B2%81%E6%9C%A8%E9%BD%90%E5%9C%B0%E9%93%81-%E5%AE%98%E6%96%B9app/id1392820823",
+    "sha256": "13f9808ab2082212e827f7ee5daac0ae06109c346217f72d2b96556667478146",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "fs",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "佛山地铁",
+      "佛山市轨道交通发展有限公司运营事业总部",
+      "佛山市轨道交通发展有限公司",
+      "Foshan Metro"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Foshan_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/en/8/89/FMetro.svg",
+    "sha256": "5cd5109de4b04af68201204a112df129047e6661f95d4fa0ed11261a1a24cb8e",
+    "filePage": "https://en.wikipedia.org/wiki/File:FMetro.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "xm",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "厦门地铁",
+      "厦门市轨道交通",
+      "厦门轨道交通",
+      "厦门轨道建设发展集团有限公司",
+      "厦门轨道交通集团有限公司",
+      "Xiamen Rail Transit Group Corporation Ltd",
+      "Xiamen Metro"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Xiamen_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/6/6b/AMTR_LOGO_%28Blue%29.png",
+    "sha256": "5ef3b448068c1d8db1aa3aca0f437218da0d9ab9eb76b15de1fd54168d2defe4",
+    "filePage": "https://commons.wikimedia.org/wiki/File:AMTR_LOGO_%28Blue%29.png",
+    "sourceTerms": "CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "dl",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "大连地铁",
+      "大连地铁运营有限公司",
+      "大连地铁有限公司",
+      "Dalian Metro"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/cn/app/%E5%A4%A7%E8%BF%9E%E4%BA%A4%E9%80%9Ae%E5%87%BA%E8%A1%8C/id1383655806",
+    "source": "https://apps.apple.com/cn/app/%E5%A4%A7%E8%BF%9E%E4%BA%A4%E9%80%9Ae%E5%87%BA%E8%A1%8C/id1383655806",
+    "sha256": "2ee424214a9a395902408558888cdae79d88ad9bf1c6f4cf5321255e56694ed2",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "hzbus",
+    "region": "CN",
+    "category": "公交与综合交通",
+    "aliases": [
+      "杭州公交",
+      "杭州市公共交通集团有限公司",
+      "杭州市公共交通集团",
+      "Hangzhou Public Transport"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/cn/app/%E6%9D%AD%E5%B7%9E%E5%85%AC%E5%85%B1%E4%BA%A4%E9%80%9A/id1180304293",
+    "source": "https://apps.apple.com/cn/app/%E6%9D%AD%E5%B7%9E%E5%85%AC%E5%85%B1%E4%BA%A4%E9%80%9A/id1180304293",
+    "sha256": "1078042dfb4679cf1fdbf7bc1c47f45a87fb2bc6e47ea5352376b189950c30b1",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "kaohsiung",
+    "region": "TW",
+    "category": "地铁与城轨",
+    "aliases": [
+      "高雄捷運",
+      "高雄捷运",
+      "高雄捷運股份有限公司",
+      "Kaohsiung Rapid Transit Corporation",
+      "Kaohsiung MRT"
+    ],
+    "origin": "应用图标",
+    "reference": "https://apps.apple.com/tw/app/%E9%AB%98%E9%9B%84%E6%8D%B7%E9%81%8B-%E9%80%9A%E5%8B%A4%E5%8A%A9%E7%90%86/id6446165140",
+    "source": "https://apps.apple.com/tw/app/%E9%AB%98%E9%9B%84%E6%8D%B7%E9%81%8B-%E9%80%9A%E5%8B%A4%E5%8A%A9%E7%90%86/id6446165140",
+    "sha256": "662584842eea426a434817070ff21b1293f99ff636890a223fbebd56fdef60d1",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "gy",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "贵阳轨道交通",
+      "贵阳地铁",
+      "贵阳市城市轨道交通集团有限公司",
+      "Guiyang Metro"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://zh.wikipedia.org/wiki/%E8%B4%B5%E9%98%B3%E8%BD%A8%E9%81%93%E4%BA%A4%E9%80%9A",
+    "source": "https://upload.wikimedia.org/wikipedia/zh/c/ce/GuiyangMetro.png",
+    "sha256": "9d61707c521f0e1bd5ea0fdc901932092115979acdada9a9ea13933a830e1803",
+    "filePage": "https://zh.wikipedia.org/wiki/File:GuiyangMetro.png",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "hrb",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "哈尔滨地铁",
+      "哈尔滨地铁集团有限公司",
+      "哈尔滨地铁集团运营分公司",
+      "Harbin Metro"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://zh.wikipedia.org/wiki/%E5%93%88%E5%B0%94%E6%BB%A8%E5%9C%B0%E9%93%81",
+    "source": "https://upload.wikimedia.org/wikipedia/zh/4/42/Harbin_Metro_logo_with_text.png",
+    "sha256": "5e0415824d98f8888fa8a6ce62674e6e3a4eb2b3dd3bbe7051a426181180d7b4",
+    "filePage": "https://zh.wikipedia.org/wiki/File:Harbin_Metro_logo_with_text.png",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "hf",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "合肥轨道交通",
+      "合肥地铁",
+      "合肥轨道交通集团有限公司",
+      "合肥市轨道交通集团有限公司",
+      "Hefei Rail Transit",
+      "Hefei Metro"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://zh.wikipedia.org/wiki/%E5%90%88%E8%82%A5%E8%BD%A8%E9%81%93%E4%BA%A4%E9%80%9A",
+    "source": "https://upload.wikimedia.org/wikipedia/zh/8/88/Hefei_Metro_Logo.png",
+    "sha256": "990b0e0b7f0db9a3b07bbf766d18bfa21dc18fe2be16ee644d109cfe4e342696",
+    "filePage": "https://zh.wikipedia.org/wiki/File:Hefei_Metro_Logo.png",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "km",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "昆明地铁",
+      "昆明轨道交通",
+      "昆明地铁运营有限公司",
+      "昆明轨道交通集团有限公司",
+      "Kunming Rail Transit",
+      "Kunming Metro"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://zh.wikipedia.org/wiki/%E6%98%86%E6%98%8E%E5%9C%B0%E9%93%81",
+    "source": "https://upload.wikimedia.org/wikipedia/zh/a/a2/Kunming_Metro.svg",
+    "sha256": "a8093552230fe8a6f7d1dccb1f7e04e0bfbb3d13149147aebcfcbdb87423bbb9",
+    "filePage": "https://zh.wikipedia.org/wiki/File:Kunming_Metro.svg",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "nt",
+    "region": "TW",
+    "category": "地铁与城轨",
+    "aliases": [
+      "新北捷運",
+      "新北捷運公司",
+      "新北捷运",
+      "新北大眾捷運股份有限公司",
+      "New Taipei Metro"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://zh.wikipedia.org/wiki/%E6%96%B0%E5%8C%97%E6%8D%B7%E9%81%8B",
+    "source": "https://upload.wikimedia.org/wikipedia/zh/c/c9/New_Taipei_Metro_logo.svg",
+    "sha256": "a4daf46587eeb850c18217f36e6b7a14daa3a432500c834a74e5e13c958fd60a",
+    "filePage": "https://zh.wikipedia.org/wiki/File:New_Taipei_Metro_logo.svg",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "maglev",
+    "region": "CN",
+    "category": "铁路",
+    "aliases": [
+      "上海磁浮",
+      "上海磁浮交通发展有限公司",
+      "上海磁悬浮交通发展有限公司",
+      "上海磁浮示范运营线",
+      "Shanghai Maglev Transportation",
+      "Shanghai Maglev"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://zh.wikipedia.org/wiki/%E4%B8%8A%E6%B5%B7%E7%A3%81%E6%B5%AE%E7%A4%BA%E8%8C%83%E8%BF%90%E8%90%A5%E7%BA%BF",
+    "source": "https://upload.wikimedia.org/wikipedia/zh/7/74/Shanghai_Maglev_Train_logo.svg",
+    "sha256": "b5d8f3eecb8ad091ed10611061cdbe55380e655dcd65b139137e7dcd969d8add",
+    "filePage": "https://zh.wikipedia.org/wiki/File:Shanghai_Maglev_Train_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "wz",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "温州轨道交通",
+      "温州地铁",
+      "温州市铁路与轨道交通投资集团有限公司",
+      "Wenzhou Rail Transit"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://zh.wikipedia.org/wiki/%E6%B8%A9%E5%B7%9E%E8%BD%A8%E9%81%93%E4%BA%A4%E9%80%9A",
+    "source": "https://upload.wikimedia.org/wikipedia/zh/2/2c/Wenzhou_Rail_Transit_Logo.svg",
+    "sha256": "d78ec6831225c95ce22de0d0ac89d50ee2e51249d3ac7a2d558d14a2c7feb791",
+    "filePage": "https://zh.wikipedia.org/wiki/File:Wenzhou_Rail_Transit_Logo.svg",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "zzbrt",
+    "region": "CN",
+    "category": "快速公交",
+    "aliases": [
+      "郑州快速公交",
+      "郑州快速公交系统",
+      "郑州快速公交公司",
+      "郑州市公共交通集团有限公司快速公交分公司",
+      "郑州BRT",
+      "Zhengzhou Bus Rapid Transit",
+      "Zhengzhou BRT"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://zh.wikipedia.org/wiki/%E9%83%91%E5%B7%9E%E5%BF%AB%E9%80%9F%E5%85%AC%E4%BA%A4",
+    "source": "https://upload.wikimedia.org/wikipedia/zh/f/fa/Zhengzhou_Bus_Rapid_Transit.png",
+    "sha256": "1023a06564029302ea1fc2026ec134e0dffe6724fd1087c0c51c803f9373a846",
+    "filePage": "https://zh.wikipedia.org/wiki/File:Zhengzhou_Bus_Rapid_Transit.png",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "zz",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "郑州地铁",
+      "郑州轨道交通",
+      "郑州地铁集团有限公司",
+      "郑州市轨道交通有限公司",
+      "郑州地铁集团有限公司运营分公司",
+      "Zhengzhou Metro"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://zh.wikipedia.org/wiki/%E9%83%91%E5%B7%9E%E5%9C%B0%E9%93%81",
+    "source": "https://upload.wikimedia.org/wikipedia/zh/a/a3/Zhengzhou_Metro_Logo_%28no_text%29.png",
+    "sha256": "fa774c5ae8f4571d489da4b0f3bf0580daf549be3715b8f75ec504a3286f7f50",
+    "filePage": "https://zh.wikipedia.org/wiki/File:Zhengzhou_Metro_Logo_%28no_text%29.png",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "bud",
+    "region": "HU",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Budapest Metro",
+      "Budapesti metró",
+      "布达佩斯地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Budapest_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/f/fa/BKV_metro_2014.svg",
+    "sha256": "5f9aa222f9372a69e973a81a31deb07fa44fbcec97d4ae63d08d84fbd5c87324",
+    "filePage": "https://commons.wikimedia.org/wiki/File:BKV_metro_2014.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "bkkbrt",
+    "region": "TH",
+    "category": "快速公交",
+    "aliases": [
+      "Bangkok BRT",
+      "Bangkok Bus Rapid Transit",
+      "曼谷快速公交",
+      "曼谷BRT",
+      "รถโดยสารด่วนพิเศษ สายสาทร–ราชพฤกษ์"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Bangkok_BRT",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/f/f7/Bangkok_BRT_logo.svg",
+    "sha256": "f42f942c8656e3ddd1df59e7a7f13f5b314e452c338ab8c6d799e0add504db0d",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Bangkok_BRT_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "cta",
+    "region": "US",
+    "category": "公交与综合交通",
+    "aliases": [
+      "Chicago Transit Authority",
+      "CTA",
+      "Chicago 'L'",
+      "芝加哥交通管理局"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Chicago_Transit_Authority",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/a/ad/Chicago_Transit_Authority_Logo.svg",
+    "sha256": "236f592fceb060289f26b1f8bebb0cc94d74e8dec7e4cef5fffabd5161a5087d",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Chicago_Transit_Authority_Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "cph",
+    "region": "DK",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Copenhagen Metro",
+      "Københavns Metro",
+      "哥本哈根地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Copenhagen_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/a/a2/Copenhagen_Metro_Logo.svg",
+    "sha256": "c82d2ab7580a2485f76a8b9983341d56a1eafca0d0401ec08000d3401338134c",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Copenhagen_Metro_Logo.svg",
+    "sourceTerms": "CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "dlr",
+    "region": "GB",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Docklands Light Railway",
+      "Docklands Light Railway Ltd",
+      "DLR",
+      "码头区轻便铁路"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Docklands_Light_Railway",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/2/24/DLR_roundel.svg",
+    "sha256": "8045bb852d653568eeae30777439059a39b267d7858b9820201dff5c70f4b400",
+    "filePage": "https://commons.wikimedia.org/wiki/File:DLR_roundel.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "dub",
+    "region": "AE",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Dubai Metro",
+      "مترو دبي",
+      "迪拜地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Dubai_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/en/9/97/Dubai_Metro_Logo.png",
+    "sha256": "bfce79b25abd993c8f5bee48a6caa85daf3a4c5a6031e99cb5b8f0348095c033",
+    "filePage": "https://en.wikipedia.org/wiki/File:Dubai_Metro_Logo.png",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "hel",
+    "region": "FI",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Helsinki Metro",
+      "Helsingin metro",
+      "赫尔辛基地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Helsinki_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/1/12/Helsinki_metro_logo_round_edges.svg",
+    "sha256": "eca72e1791d3777e6c2e6feac4cb009709aa22fb3185cd51bf2a1853003cb3f8",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Helsinki_metro_logo_round_edges.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "idfm",
+    "region": "FR",
+    "category": "公交与综合交通",
+    "aliases": [
+      "Île-de-France Mobilités",
+      "IDFM",
+      "Ile-de-France Mobilités",
+      "法兰西岛交通联合会"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/%C3%8Ele-de-France_Mobilit%C3%A9s",
+    "source": "https://upload.wikimedia.org/wikipedia/en/3/35/IDF_Mobilit%C3%A9s_Logo.svg",
+    "sha256": "d5b90c29eeb9dbc051b91abcd68ed000e621d34915918667e3ea3257b0517e5f",
+    "filePage": "https://en.wikipedia.org/wiki/File:IDF_Mobilit%C3%A9s_Logo.svg",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "bogmetro",
+    "region": "CO",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Metro de Bogotá",
+      "Bogotá Metro",
+      "波哥大地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Bogot%C3%A1_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/9/9a/LogoMetroBogot%C3%A12021.svg",
+    "sha256": "19740f9fa6a67d6b14030ef8113a6d67b437efb9144ba58b427e83d8707cd6c9",
+    "filePage": "https://commons.wikimedia.org/wiki/File:LogoMetroBogot%C3%A12021.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "barranquilla",
+    "region": "CO",
+    "category": "快速公交",
+    "aliases": [
+      "Transmetro Barranquilla",
+      "Transmetro S.A.S.",
+      "Transmetro de Barranquilla"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Transmetro_%28Barranquilla%29",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/6/6d/LogoNuevoTransmetroBarranquilla.png",
+    "sha256": "b5a15b7b1e4096d9f148b9e18cdb341584d2b7862d835fa34f504e72c73944c4",
+    "filePage": "https://commons.wikimedia.org/wiki/File:LogoNuevoTransmetroBarranquilla.png",
+    "sourceTerms": "CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "itmetro",
+    "region": "IT",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Metropolitana di Roma",
+      "Rome Metro",
+      "Metropolitana di Milano",
+      "Milan Metro",
+      "米兰地铁",
+      "罗马地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Rome_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/9/9b/Logo_Metropolitane_Italia.svg",
+    "sha256": "c57ad13adf8a172f182c7591df7922f43021e35e6537bedf8624d1186f08205b",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Logo_Metropolitane_Italia.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "sg",
+    "region": "SG",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Singapore MRT",
+      "Singapore Rail",
+      "新加坡地铁",
+      "新加坡地铁系统"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Singapore_MRT",
+    "source": "https://upload.wikimedia.org/wikipedia/en/c/c8/Logo_of_Singapore_MRT.svg",
+    "sha256": "0ecd0e43bdef8abf5b2d9e99e8e16efcce97c8dbdba0f88f690c0a5fc284e196",
+    "filePage": "https://en.wikipedia.org/wiki/File:Logo_of_Singapore_MRT.svg",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "hklr",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "輕鐵 Light Rail",
+      "港鐵輕鐵",
+      "香港轻铁",
+      "MTR Light Rail",
+      "Light Rail (MTR)",
+      "輕鐵"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/MTR_Light_Rail",
+    "source": "https://upload.wikimedia.org/wikipedia/en/9/90/MTRlightrail.svg",
+    "sha256": "65981778349d67cc6215d859859dd46a2359f932e201f2d92a38d16b80327339",
+    "filePage": "https://en.wikipedia.org/wiki/File:MTRlightrail.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "prague",
+    "region": "CZ",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Pražské metro",
+      "Metro v Praze",
+      "Prague Metro",
+      "布拉格地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Prague_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/7/76/Metro_Prague_logo.svg",
+    "sha256": "d49a88fd3c2f631951f526d61b675c01cfa8ec35270bdfbaf9fcf93efd3ac25c",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Metro_Prague_logo.svg",
+    "attribution": "ROPID",
+    "licenseURL": "https://creativecommons.org/licenses/by/4.0",
+    "sourceTerms": "CC BY 4.0",
+    "included": true
+  },
+  {
+    "id": "quito",
+    "region": "EC",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Metro de Quito",
+      "Quito Metro",
+      "基多地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Quito_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/0/00/Metro_de_Quito_logo_2023.png",
+    "sha256": "ff9bc0b157cb4c2ddd529646dbeca01eaa7e8183289c3887c3c60cde5cc0bf17",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Metro_de_Quito_logo_2023.png",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "buenos",
+    "region": "AR",
+    "category": "快速公交",
+    "aliases": [
+      "Metrobús Buenos Aires",
+      "Metrobus Buenos Aires",
+      "Metrobús de Buenos Aires",
+      "Buenos Aires Metrobus"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Metrob%C3%BAs_%28Buenos_Aires%29",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/7/78/Metrobus_Buenos_Aires_logo.png",
+    "sha256": "77edf76a8383963d4e49a00d060719afa183886901a935c8afabce5570fc0541",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Metrobus_Buenos_Aires_logo.png",
+    "attribution": "Gobierno de la Ciudad de Buenos Aires",
+    "licenseURL": "https://creativecommons.org/licenses/by/2.5/ar/deed.en",
+    "sourceTerms": "CC BY 2.5 ar",
+    "included": true
+  },
+  {
+    "id": "istmetrobus",
+    "region": "TR",
+    "category": "快速公交",
+    "aliases": [
+      "Metrobüs",
+      "İstanbul Metrobüs",
+      "Metrobus İstanbul",
+      "Istanbul Metrobus",
+      "伊斯坦布尔快速公交"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Metrobus_%28Istanbul%29",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/6/60/Metrobus_%C4%B0stanbul_Logo.svg",
+    "sha256": "f350eda7b9356dfa6dae43129a3269c40b42e3b6dad21a290cde0535458c511f",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Metrobus_%C4%B0stanbul_Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "lisboa",
+    "region": "PT",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Metropolitano de Lisboa",
+      "Metro de Lisboa",
+      "Lisbon Metro",
+      "里斯本地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Lisbon_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/5/5a/Metropolitano_Lisboa_logo.svg",
+    "sha256": "2940108977ceea4f35469ba6844b939de2d98d60fa3ba425e6679ad923773da2",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Metropolitano_Lisboa_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "njt",
+    "region": "US",
+    "category": "铁路",
+    "aliases": [
+      "New Jersey Transit",
+      "NJ Transit",
+      "New Jersey Transit Corporation",
+      "NJ Transit Rail Operations",
+      "新泽西公共交通"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/NJ_Transit",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/7/73/New_Jersey_Transit_Logo.svg",
+    "sha256": "78e4c4d8234e7bb42dcbcabfa89beaa0dc17a099f7db01f92191ae7d442efaa1",
+    "filePage": "https://commons.wikimedia.org/wiki/File:New_Jersey_Transit_Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "oslo",
+    "region": "NO",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Oslo T-bane",
+      "Oslo Metro",
+      "T-banen i Oslo",
+      "奥斯陆地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Oslo_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/f/f5/Oslo_T-bane_Logo.svg",
+    "sha256": "928e5f955e5e0df0a61ccbe327b6fed45fdff4382f5db30c5aede2d772d4fb35",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Oslo_T-bane_Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "panynj",
+    "region": "US",
+    "category": "公交与综合交通",
+    "aliases": [
+      "Port Authority of New York and New Jersey",
+      "Port Authority of New York & New Jersey",
+      "PANYNJ",
+      "纽约与新泽西港务局"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Port_Authority_of_New_York_and_New_Jersey",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/5/55/Port_Authority_of_New_York_and_New_Jersey_logo.svg",
+    "sha256": "5d4c629e0cf2f62d9f95f77fab71c40d247782b7bac9bf2a6cb61724ca130469",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Port_Authority_of_New_York_and_New_Jersey_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "red",
+    "region": "CL",
+    "category": "公交与综合交通",
+    "aliases": [
+      "Red Metropolitana de Movilidad",
+      "RED Metropolitana de Movilidad"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Red_Metropolitana_de_Movilidad",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/3/32/Red_Metropolitana_de_Movilidad.png",
+    "sha256": "839c5ba86a172f7331f3cee174da8f2a910bbb7853a75410d91e1d88a9a297ca",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Red_Metropolitana_de_Movilidad.png",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "sb",
+    "region": "DE",
+    "category": "铁路",
+    "aliases": [
+      "Berlin S-Bahn",
+      "S-Bahn Berlin",
+      "S-Bahn Berlin GmbH",
+      "柏林城市快铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Berlin_S-Bahn",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/e/e7/S-Bahn-Logo.svg",
+    "sha256": "6e7c6c68d0f24fa85d48107fa144b319e86dda7b16844a7e05c215f93ca97d00",
+    "filePage": "https://commons.wikimedia.org/wiki/File:S-Bahn-Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "seoul",
+    "region": "KR",
+    "category": "地铁与城轨",
+    "aliases": [
+      "首尔交通公社",
+      "서울교통공사",
+      "Seoul Metro",
+      "首爾交通公社"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Seoul_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/a/ac/Seoul_Metro.svg",
+    "sha256": "85d70f96f035e9e07f33e485a4948acb04a47f45fe0979524d91f3cc3a675698",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Seoul_Metro.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "capital",
+    "region": "KR",
+    "category": "地铁与城轨",
+    "aliases": [
+      "수도권 전철",
+      "Seoul Metropolitan Subway",
+      "首都圈电铁",
+      "首都圈電鐵"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Seoul_Metropolitan_Subway",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/1/12/South_Korea_subway_logo.svg",
+    "sha256": "08ec535e3c6dfd9f3b55344657e91ca001ae59d283be4b5750d518acf078f0af",
+    "filePage": "https://commons.wikimedia.org/wiki/File:South_Korea_subway_logo.svg",
+    "attribution": "ASDFGH",
+    "licenseURL": "https://creativecommons.org/licenses/by-sa/3.0",
+    "sourceTerms": "CC BY-SA 3.0",
+    "included": true
+  },
+  {
+    "id": "stockholm",
+    "region": "SE",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Stockholms tunnelbana",
+      "Stockholm Metro",
+      "斯德哥尔摩地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Stockholm_metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/4/46/Stockholm_metro_symbol.svg",
+    "sha256": "190fa07ba8e3b433d927f572f502e1e964241b1d2c4b57a7691114757a03c42b",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Stockholm_metro_symbol.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "toei",
+    "region": "JP",
+    "category": "地铁与城轨",
+    "aliases": [
+      "東京都交通局",
+      "都営地下鉄",
+      "Toei Subway",
+      "Tokyo Metropolitan Bureau of Transportation",
+      "Bureau of Transportation, Tokyo Metropolitan Government",
+      "都营地下铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Tokyo_Metropolitan_Bureau_of_Transportation",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/1/11/Tokyo_Metropolitan_Bureau_of_Transportation_English_logo.svg",
+    "sha256": "eed95eab1cf251f20f6eb94b7e9890d0366881b6f249746c8ee45d48750299ef",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Tokyo_Metropolitan_Bureau_of_Transportation_English_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "sylr",
+    "region": "AU",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Sydney Light Rail",
+      "悉尼轻轨"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Sydney_Light_Rail",
+    "source": "https://upload.wikimedia.org/wikipedia/en/1/11/Transport_Light_Rail_logo.svg",
+    "sha256": "a064cceda00a33eb4eb11708ae3e7d58c3b9941192f945a9d2417e60b3400dc8",
+    "filePage": "https://en.wikipedia.org/wiki/File:Transport_Light_Rail_logo.svg",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "vienna",
+    "region": "AT",
+    "category": "地铁与城轨",
+    "aliases": [
+      "U-Bahn Wien",
+      "Wiener U-Bahn",
+      "Vienna U-Bahn",
+      "维也纳地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Vienna_U-Bahn",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/1/16/U-Bahn_Wien.svg",
+    "sha256": "e343995215ae1c7b09ebdb014e878e42a7f8885d38f4e72ec8b853983630fa6e",
+    "filePage": "https://commons.wikimedia.org/wiki/File:U-Bahn_Wien.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "vbb",
+    "region": "DE",
+    "category": "公交与综合交通",
+    "aliases": [
+      "Verkehrsverbund Berlin-Brandenburg",
+      "Verkehrsverbund Berlin-Brandenburg GmbH",
+      "VBB"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Verkehrsverbund_Berlin-Brandenburg",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/9/97/Verkehrsverbund_Berlin-Brandenburg_Logo.svg",
+    "sha256": "4e61e0b6f5910897a72f0c0194350e15577f0f22a2c01145c9556aa76083da15",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Verkehrsverbund_Berlin-Brandenburg_Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "warsaw",
+    "region": "PL",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Metro Warszawskie",
+      "Warsaw Metro",
+      "华沙地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Warsaw_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/8/82/Warsaw_Metro_logo.svg",
+    "sha256": "efb15b8fd2dfb3e8d6f9a0faca45b94e3505884a70ed1caf381c30291a16e559",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Warsaw_Metro_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "rio",
+    "region": "BR",
+    "category": "快速公交",
+    "aliases": [
+      "BRT TransOeste",
+      "TransOeste",
+      "BRT Transoeste Rio"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/TransOeste",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/d/db/BRT_TransOeste_logo.svg",
+    "sha256": "bcab27eea22379638d1d5c9e4ed85849723362adf148cfc50a3a67adf43912bd",
+    "filePage": "https://commons.wikimedia.org/wiki/File:BRT_TransOeste_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "bel",
+    "region": "BY",
+    "category": "铁路",
+    "aliases": [
+      "Беларуская чыгунка",
+      "Белорусская железная дорога",
+      "Belarusian Railway",
+      "白俄罗斯铁路",
+      "БЧ"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Belarusian_Railway",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/9/9b/Belarus-RW-Logo.svg",
+    "sha256": "e5a755a44d4aca5be0f4b2bdeb09928ff89fc7e389d2e4a73e91691f8b08a0bb",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Belarus-RW-Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "busan",
+    "region": "KR",
+    "category": "地铁与城轨",
+    "aliases": [
+      "부산교통공사",
+      "Busan Transportation Corporation",
+      "釜山交通公社",
+      "부산 도시철도",
+      "Busan Metro",
+      "釜山地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Busan_Transportation_Corporation",
+    "source": "https://upload.wikimedia.org/wikipedia/en/5/5b/Busan_Subway_logo.svg",
+    "sha256": "429eaf2ec66e116bc44f3beb6d52550d0a0b8922d5ad41596b020af3ddec41cc",
+    "filePage": "https://en.wikipedia.org/wiki/File:Busan_Subway_logo.svg",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "crh",
+    "region": "CN",
+    "category": "铁路",
+    "aliases": [
+      "CRH",
+      "中国高速铁路",
+      "China Railway High-speed",
+      "中国铁路高速"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Guangzhou%E2%80%93Zhuhai_intercity_railway",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/6/6f/CRH-logo.svg",
+    "sha256": "c9bb86b79bab3da38b1d247f7677dac070e2529ddbf81ca11e9e1d28daa57831",
+    "filePage": "https://commons.wikimedia.org/wiki/File:CRH-logo.svg",
+    "sourceTerms": "CC0 1.0",
+    "included": true
+  },
+  {
+    "id": "changzhou",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "常州地铁",
+      "常州轨道交通",
+      "常州市轨道交通发展有限公司",
+      "Changzhou Metro"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Changzhou_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/en/f/fb/ChangzhouMetro.svg",
+    "sha256": "67427b2cfabdb978f3ffa1e8a806512c6e3342c26cb95985b8f5ccc74bb6d022",
+    "filePage": "https://en.wikipedia.org/wiki/File:ChangzhouMetro.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "chennai",
+    "region": "IN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Chennai Metro",
+      "Chennai Metro Rail Limited",
+      "钦奈地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Chennai_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/8/8d/Chennai_Metro_logo.svg",
+    "sha256": "c5bbae57cf7c4e46252c85226f73c814025327507ffd60ad75c41208b78cc9ba",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Chennai_Metro_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "dongguan",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "东莞轨道交通",
+      "东莞地铁",
+      "东莞市轨道交通有限公司",
+      "Dongguan Rail Transit"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Dongguan_Rail_Transit",
+    "source": "https://upload.wikimedia.org/wikipedia/en/e/e5/Dongguan_Rail_Transit_logo.svg",
+    "sha256": "a3b7b79d7b0095e78de416ad4ea19270859f080dbe3a009b71b2609b678b7cf1",
+    "filePage": "https://en.wikipedia.org/wiki/File:Dongguan_Rail_Transit_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "egypt",
+    "region": "EG",
+    "category": "铁路",
+    "aliases": [
+      "Egyptian National Railways",
+      "الهيئة القومية لسكك حديد مصر",
+      "埃及国家铁路"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Egyptian_National_Railways",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/d/d9/ENR_logo.png",
+    "sha256": "d3a45b9b3e056d108a55d81070d2b43a457b9d2d7b9e19b083c42071091a09a6",
+    "filePage": "https://commons.wikimedia.org/wiki/File:ENR_logo.png",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "liz",
+    "region": "GB",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Elizabeth line",
+      "Elizabeth Line London",
+      "伊丽莎白线"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Elizabeth_line",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/7/74/Elizabeth_line_roundel.svg",
+    "sha256": "2f5919d2cc99ec51836b725d3fcb0679775eeb259235301aa00db3cc9178fa12",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Elizabeth_line_roundel.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "fukuoka",
+    "region": "JP",
+    "category": "地铁与城轨",
+    "aliases": [
+      "福岡市地下鉄",
+      "福岡市交通局",
+      "福冈市地铁",
+      "Fukuoka City Subway"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Fukuoka_City_Subway",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/c/cd/Fukuoka_City_Subway_Logo.svg",
+    "sha256": "2b77bcddd54c3e46677d1cd620ee8e4cb5f11d8ad7886cfeddee246909a0b829",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Fukuoka_City_Subway_Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "gs",
+    "region": "CN",
+    "category": "铁路",
+    "aliases": [
+      "广深铁路股份有限公司",
+      "广深铁路",
+      "Guangshen Railway Company Limited",
+      "Guangshen Railway"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Guangzhou%E2%80%93Shenzhen_railway",
+    "source": "https://upload.wikimedia.org/wikipedia/en/0/01/GuangshenRailway.svg",
+    "sha256": "bee2ddad5e9ae15b33aad092a1249704ad825db551d8f62aa4992a54d3fac8a8",
+    "filePage": "https://en.wikipedia.org/wiki/File:GuangshenRailway.svg",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "hohhot",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "呼和浩特地铁",
+      "呼和浩特市城市轨道交通建设管理有限责任公司",
+      "Hohhot Metro"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Hohhot_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/en/3/32/Hohhot_Metro_logo.png",
+    "sha256": "1d341509d8e306a0ee268c3ef75e97b815eeb52d0895eb991bc63199f44fcbc2",
+    "filePage": "https://en.wikipedia.org/wiki/File:Hohhot_Metro_logo.png",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "irlocal",
+    "region": "IN",
+    "category": "铁路",
+    "aliases": [
+      "Mumbai Suburban Railway",
+      "孟买市郊铁路"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Mumbai_Suburban_Railway",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/c/ce/Indian_Railways_Suburban_Railway_Logo.svg",
+    "sha256": "36a4881714b2ddb3f08c501b17c2d97b17dcd681f24feba1b584a77f66487951",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Indian_Railways_Suburban_Railway_Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "israel",
+    "region": "IL",
+    "category": "铁路",
+    "aliases": [
+      "Israel Railways",
+      "רכבת ישראל",
+      "以色列铁路"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Israel_Railways",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/d/db/Israel_Railways_Logo.svg",
+    "sha256": "ac8c47f297693cbf7192c7c0463d520081664191244a368b530ed2b7b4509817",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Israel_Railways_Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "breeze",
+    "region": "PK",
+    "category": "快速公交",
+    "aliases": [
+      "Karachi Breeze",
+      "Karachi BRT",
+      "Breeze Karachi"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Karachi_Breeze",
+    "source": "https://upload.wikimedia.org/wikipedia/en/9/92/Karachi_Breeze_Logo.svg",
+    "sha256": "8cc2d3de850104dc20bafb42b76277118d8c8f2beffc6cc3a2c30458ff00b393",
+    "filePage": "https://en.wikipedia.org/wiki/File:Karachi_Breeze_Logo.svg",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "ktm",
+    "region": "MY",
+    "category": "铁路",
+    "aliases": [
+      "Keretapi Tanah Melayu Berhad",
+      "Keretapi Tanah Melayu",
+      "KTMB",
+      "马来亚铁道"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Keretapi_Tanah_Melayu",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/0/0f/Keretapi_Tanah_Melayu_Berhad_Logo.svg",
+    "sha256": "ebab7dd277c41dd62febd895f06a7eec73a3e1b0b902ac922d2732a402d9894c",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Keretapi_Tanah_Melayu_Berhad_Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "kobe",
+    "region": "JP",
+    "category": "地铁与城轨",
+    "aliases": [
+      "神戸市営地下鉄",
+      "神戸市交通局",
+      "神户市营地下铁",
+      "Kobe Municipal Subway"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Kobe_Municipal_Subway",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/4/47/Kobe_Municipal_Subway_Logo.svg",
+    "sha256": "cd6f41e613cbd36d826c3999d576a930ee5d6873a17144d324a5c01ef91b46b9",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Kobe_Municipal_Subway_Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "kyoto",
+    "region": "JP",
+    "category": "地铁与城轨",
+    "aliases": [
+      "京都市営地下鉄",
+      "京都市交通局",
+      "京都市营地铁",
+      "Kyoto Municipal Subway"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Kyoto_Municipal_Subway",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/4/48/Kyoto_MTB_Logo.svg",
+    "sha256": "ac33d6a83149f5efa66ccd20ba79a465589c07659381b696df10e9689c88d444",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Kyoto_MTB_Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "kci",
+    "region": "ID",
+    "category": "铁路",
+    "aliases": [
+      "KAI Commuter",
+      "PT Kereta Commuter Indonesia",
+      "KRL Commuterline"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/KAI_Commuter",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/f/f2/Logo_KAI_Commuter.svg",
+    "sha256": "f53d54674382c09634e8cf3e850ec9e33d5a0aeee9313accf47c0ec19d1cfd78",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Logo_KAI_Commuter.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "medellin",
+    "region": "CO",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Metro de Medellín",
+      "麦德林地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Metro_de_Medell%C3%ADn",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/5/5c/Logo_Metro_de_Medell%C3%ADn.svg",
+    "sha256": "d24e015f9c02274d65b9ccdd0fcf1b43d0df782feaee06a57e71f0fe3c1c2e91",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Logo_Metro_de_Medell%C3%ADn.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "kai",
+    "region": "ID",
+    "category": "铁路",
+    "aliases": [
+      "PT Kereta Api Indonesia (Persero)",
+      "PT Kereta Api Indonesia",
+      "Kereta Api Indonesia",
+      "KAI",
+      "印度尼西亚铁路"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Kereta_Api_Indonesia",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/5/56/Logo_PT_Kereta_Api_Indonesia_%28Persero%29_2020.svg",
+    "sha256": "8096792d8a5619c4da488c4b50776df04a825e9dc58913fad3f3e7a1108a4119",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Logo_PT_Kereta_Api_Indonesia_%28Persero%29_2020.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "lima",
+    "region": "PE",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Metro de Lima",
+      "Metro de Lima y Callao",
+      "利马地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Lima_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/a/ae/Logotipo_del_Metro_de_Lima_y_Callao_%28ATU%29.svg",
+    "sha256": "ad7371e72b66e0a17d56f9192a7e270a8a4099ba2815b055757e9f8617ac7c49",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Logotipo_del_Metro_de_Lima_y_Callao_%28ATU%29.svg",
+    "attribution": "Antonio Eco",
+    "licenseURL": "https://creativecommons.org/licenses/by-sa/4.0",
+    "sourceTerms": "CC BY-SA 4.0",
+    "included": true
+  },
+  {
+    "id": "lrta",
+    "region": "PH",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Light Rail Transit Authority",
+      "Manila Light Rail Transit System",
+      "LRTA",
+      "马尼拉轻轨"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Manila_Light_Rail_Transit_System",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/3/39/Lrtalogo.svg",
+    "sha256": "41d5a2e776cf58f13ace261ebe75955293fdc620cf1455696b6bf7677feb6e0e",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Lrtalogo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "luoyang",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "洛阳轨道交通",
+      "洛阳地铁",
+      "洛阳市轨道交通集团有限责任公司",
+      "Luoyang Subway"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Luoyang_Subway",
+    "source": "https://upload.wikimedia.org/wikipedia/en/6/6f/Luoyang_Subway_logo.png",
+    "sha256": "54eaff911a9605a9854f02939a0bf58b057fedd9a09f2e244f4538fd89f8e64d",
+    "filePage": "https://en.wikipedia.org/wiki/File:Luoyang_Subway_logo.png",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "mumbai",
+    "region": "IN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Mumbai Metro Rail Corporation",
+      "Mumbai Metro Rail Corporation Limited",
+      "MMRCL"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Mumbai_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/6/67/MMRC_textless_logo.svg",
+    "sha256": "6bbbcb80b5204a9884d78a532b8050bb9a5ee5a109fff99e2cd9b885620253c8",
+    "filePage": "https://commons.wikimedia.org/wiki/File:MMRC_textless_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "bkk",
+    "region": "TH",
+    "category": "地铁与城轨",
+    "aliases": [
+      "MRT Bangkok",
+      "Bangkok MRT",
+      "曼谷地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Bangkok_MRT",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/1/11/MRT_%28Bangkok%29_logo.svg",
+    "sha256": "a272577fbfcf17dc2a5777308fce020fb8e45d0ddc0496408fd091375f099d9f",
+    "filePage": "https://commons.wikimedia.org/wiki/File:MRT_%28Bangkok%29_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "pereira",
+    "region": "TR",
+    "category": "快速公交",
+    "aliases": [
+      "Megabús",
+      "Megabús S.A.",
+      "Megabús Pereira"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Megab%C3%BAs",
+    "source": "https://upload.wikimedia.org/wikipedia/en/a/a1/Megabus_Pereira_logo.png",
+    "sha256": "0cab49dc9ecade13bd9112fcbe1ffdc8260b19b78cd471bbf1ab79e3c978541a",
+    "filePage": "https://en.wikipedia.org/wiki/File:Megabus_Pereira_logo.png",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "meitetsu",
+    "region": "JP",
+    "category": "铁路",
+    "aliases": [
+      "名古屋鉄道",
+      "名古屋鉄道株式会社",
+      "名鉄",
+      "名古屋铁道",
+      "Meitetsu",
+      "Nagoya Railroad"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Nagoya_Railroad",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/d/d9/Meitetsu_logo.svg",
+    "sha256": "2949b4c460f16b63bf94222425289f488d2a18c319c5399abff4cb2c5a57524d",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Meitetsu_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "macao",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "澳門輕軌",
+      "澳门轻轨",
+      "澳門輕軌股份有限公司",
+      "澳門輕軌 Metro Ligeiro de Macau",
+      "Metro Ligeiro de Macau",
+      "Macau Light Rapid Transit"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Macau_Light_Rapid_Transit",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/f/f7/Metro_Ligeiro_de_Macau_logo.svg",
+    "sha256": "f5a41628906f05e14fa680e6e758aac5933a948cbb1d2ec85e6eb802fe95f1b6",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Metro_Ligeiro_de_Macau_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "santiago",
+    "region": "CL",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Metro de Santiago",
+      "Metro S.A. Santiago",
+      "圣地亚哥地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Santiago_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/4/4f/Metro_de_Santiago_Logo.svg",
+    "sha256": "5ab9fdb8342d1660871372062569b913f141df2559d68865bf8c61c9db977797",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Metro_de_Santiago_Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "nagoya",
+    "region": "JP",
+    "category": "地铁与城轨",
+    "aliases": [
+      "名古屋市営地下鉄",
+      "名古屋市交通局",
+      "名古屋市营地下铁",
+      "Nagoya Municipal Subway"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Nagoya_Municipal_Subway",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/f/fa/Nagoya_Subway_Logo_%28black%29.svg",
+    "sha256": "74d57948b353c61c7a1d9ed6285a54c16f9d982a86da26c5547a692c7c801ad3",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Nagoya_Subway_Logo_%28black%29.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "bengaluru",
+    "region": "IN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Namma Metro",
+      "Bengaluru Metro",
+      "Bangalore Metro Rail Corporation Limited",
+      "班加罗尔地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Bengaluru_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/6/61/Namma_metro.svg",
+    "sha256": "c33369ea6dfabd16451959b9b451c81428ff0547063d0b912a6aa70f830e1fce",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Namma_metro.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "overground",
+    "region": "GB",
+    "category": "地铁与城轨",
+    "aliases": [
+      "London Overground",
+      "伦敦地上铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/London_Overground",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/7/7d/Overground_roundel.svg",
+    "sha256": "6373735846c624c21c3b3e9651c698824d8735f21807fb7171b37da80ff86730",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Overground_roundel.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "pakistan",
+    "region": "PK",
+    "category": "铁路",
+    "aliases": [
+      "Pakistan Railways",
+      "巴基斯坦铁路"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Pakistan_Railways",
+    "source": "https://upload.wikimedia.org/wikipedia/en/0/0f/Pakistan_Railways_Logo.png",
+    "sha256": "050aa1ee1417a1017ee69a42e0615808ac00cf8e6eaa80d7e18f5dd8a99dc94c",
+    "filePage": "https://en.wikipedia.org/wiki/File:Pakistan_Railways_Logo.png",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "rapid",
+    "region": "MY",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Rapid KL",
+      "RapidKL",
+      "Rapid Rail Sdn Bhd",
+      "吉隆坡快捷通"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Rapid_KL",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/2/2b/Rapid_KL_Logo.svg",
+    "sha256": "4d495d11e543da77ec5c07a33b0211a1791e7b60ddbe2fe50a3bed729cbb78c5",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Rapid_KL_Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "sapporo",
+    "region": "JP",
+    "category": "地铁与城轨",
+    "aliases": [
+      "札幌市営地下鉄",
+      "札幌市交通局",
+      "札幌市营地下铁",
+      "Sapporo Municipal Subway"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Sapporo_Municipal_Subway",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/3/3a/ST_Logo.svg",
+    "sha256": "43a40f215bd5852a694ce006805acb590b2ef93c46f1b03f4f18010358c7089c",
+    "filePage": "https://commons.wikimedia.org/wiki/File:ST_Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "sar",
+    "region": "SA",
+    "category": "铁路",
+    "aliases": [
+      "Saudi Arabia Railways",
+      "Saudi Railway Company",
+      "沙特阿拉伯铁路"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Saudi_Arabia_Railways",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/2/2c/Saudi_Arabia_Railways_Logo.svg",
+    "sha256": "22eca6d8c95bfc5b22f8100496a3c918530041b9ef0ce630e427002158406b13",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Saudi_Arabia_Railways_Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "hyderabad",
+    "region": "IN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Hyderabad Metro",
+      "Hyderabad Metro Rail",
+      "海得拉巴地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Hyderabad_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/c/c6/Seal_of_Hyderabad_Metro_Rail.svg",
+    "sha256": "09b1d12cb2eef1a73211ac55546ea64c2d0f9c146e13b4ae3f5991512aed5d97",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Seal_of_Hyderabad_Metro_Rail.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "sendai",
+    "region": "JP",
+    "category": "地铁与城轨",
+    "aliases": [
+      "仙台市地下鉄",
+      "仙台市交通局",
+      "仙台市地铁",
+      "Sendai City Subway"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Sendai_Subway",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/b/b7/Sendai_City_Subway_Logo.svg",
+    "sha256": "c5579312717cddadb92df0ceb346bcbaca0dee0bc94eb712df33ebddc88ca3cd",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Sendai_City_Subway_Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "sjz",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "石家庄地铁",
+      "石家庄轨道交通",
+      "石家庄市轨道交通集团有限责任公司",
+      "Shijiazhuang Metro"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Shijiazhuang_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/0/02/Shijiazhuang_Metro.svg",
+    "sha256": "53f934c965c09a65b4d8f1d8c27f26aa4a6645e7ae764193c9690caa579cfb82",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Shijiazhuang_Metro.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "sri",
+    "region": "LK",
+    "category": "铁路",
+    "aliases": [
+      "Sri Lanka Railways",
+      "斯里兰卡铁路"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Sri_Lanka_Railways",
+    "source": "https://upload.wikimedia.org/wikipedia/en/a/a3/Sri_Lanka_Railway_logo.png",
+    "sha256": "0292813347b98098b7f16b8cdc7ec3f36ea41b2a9df7c2959b46c13c91b96b43",
+    "filePage": "https://en.wikipedia.org/wiki/File:Sri_Lanka_Railway_logo.png",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "subte",
+    "region": "AR",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Subte",
+      "Subterráneos de Buenos Aires",
+      "Buenos Aires Underground",
+      "布宜诺斯艾利斯地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Buenos_Aires_Underground",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/b/bf/Subte-logo.svg",
+    "sha256": "2b084f8584df039004517367b2ca659f3e91a842f37cae4ae2f524a2c5500684",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Subte-logo.svg",
+    "attribution": "Ronald Shakespear Studio (per [1] )",
+    "licenseURL": "https://creativecommons.org/licenses/by/2.5/ar/deed.en",
+    "sourceTerms": "CC BY 2.5 ar",
+    "included": true
+  },
+  {
+    "id": "tcddt",
+    "region": "TR",
+    "category": "铁路",
+    "aliases": [
+      "TCDD Taşımacılık",
+      "TCDD Taşımacılık A.Ş."
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/TCDD_Ta%C5%9F%C4%B1mac%C4%B1l%C4%B1k",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/c/c0/TCDD_Ta%C5%9F%C4%B1mac%C4%B1l%C4%B1k_Logo.png",
+    "sha256": "63daf076512bd9dc93e603b731af1b3d3d0d305bafff4ed087e5d39852e1e1e8",
+    "filePage": "https://commons.wikimedia.org/wiki/File:TCDD_Ta%C5%9F%C4%B1mac%C4%B1l%C4%B1k_Logo.png",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "taiyuan",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "太原地铁",
+      "太原轨道交通",
+      "太原轨道交通集团有限公司",
+      "Taiyuan Metro"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Taiyuan_Metro",
+    "source": "https://upload.wikimedia.org/wikipedia/en/4/4e/Taiyuan_Metro_logo.svg",
+    "sha256": "b736d5b7f6123a5f6e491149f4e72661afc9e538e52bd3d5fad2ac855b53ee15",
+    "filePage": "https://en.wikipedia.org/wiki/File:Taiyuan_Metro_logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "tcdd",
+    "region": "TR",
+    "category": "铁路",
+    "aliases": [
+      "TCDD",
+      "Türkiye Cumhuriyeti Devlet Demiryolları",
+      "Turkish State Railways",
+      "土耳其国家铁路"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Turkish_State_Railways",
+    "source": "https://upload.wikimedia.org/wikipedia/en/6/68/Tcdd_logo.png",
+    "sha256": "88d83ba929c23f6378eb490c2a4cf89e28be1e938f8e01bb1f64ee875f53775c",
+    "filePage": "https://en.wikipedia.org/wiki/File:Tcdd_logo.png",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "tramlink",
+    "region": "GB",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Tramlink",
+      "London Trams",
+      "London Tramlink",
+      "伦敦有轨电车"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Tramlink",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/c/c4/Trams_roundel.svg",
+    "sha256": "7d0deaab867795bdd0f0ff69ac16cd8e3a880b2bf96489d9765deba06790e345",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Trams_roundel.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "peshawar",
+    "region": "PK",
+    "category": "快速公交",
+    "aliases": [
+      "TransPeshawar",
+      "TransPeshawar (The Urban Mobility Company)",
+      "Peshawar BRT",
+      "Zu Peshawar"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Peshawar_BRT",
+    "source": "https://upload.wikimedia.org/wikipedia/en/8/80/TransPeshawar-Logo.png",
+    "sha256": "aab31617abad0d5343c4851b36028946a44cccf2959bca51a3dd6f330b27f35d",
+    "filePage": "https://en.wikipedia.org/wiki/File:TransPeshawar-Logo.png",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "london",
+    "region": "GB",
+    "category": "地铁与城轨",
+    "aliases": [
+      "London Underground",
+      "London Underground Limited",
+      "London Underground Ltd",
+      "伦敦地铁"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/London_Underground",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/4/41/Underground.svg",
+    "sha256": "b412a9cb0d457b2403e0471e46b0062b6d2b6bb8508daa50966595be0ba028e1",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Underground.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "vietnam",
+    "region": "VN",
+    "category": "铁路",
+    "aliases": [
+      "Vietnam Railways",
+      "越南铁路",
+      "Đường sắt Việt Nam",
+      "Tổng công ty Đường sắt Việt Nam",
+      "VNR"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Vietnam_Railways",
+    "source": "https://upload.wikimedia.org/wikipedia/en/2/2b/Vietnam_Railways_logo.svg",
+    "sha256": "0d3f978940c498cb9b427ab6234ea72c05ca84e249f6ecad46d6104c645c9176",
+    "filePage": "https://en.wikipedia.org/wiki/File:Vietnam_Railways_logo.svg",
+    "sourceTerms": "来源页面标注合理使用，另行分发需评估",
+    "included": false
+  },
+  {
+    "id": "yokohama",
+    "region": "JP",
+    "category": "地铁与城轨",
+    "aliases": [
+      "横浜市営地下鉄",
+      "横浜市交通局",
+      "横滨市营地铁",
+      "Yokohama Municipal Subway"
+    ],
+    "origin": "维基媒体",
+    "reference": "https://en.wikipedia.org/wiki/Yokohama_Municipal_Subway",
+    "source": "https://upload.wikimedia.org/wikipedia/commons/0/01/Yokohama_Municipal_Subway_Logo.svg",
+    "sha256": "278aed50e4a6dfd0d5a5636ae529cfe997569a9c941fb56739a006ca23d4fec3",
+    "filePage": "https://commons.wikimedia.org/wiki/File:Yokohama_Municipal_Subway_Logo.svg",
+    "sourceTerms": "标注为公有领域",
+    "included": true
+  },
+  {
+    "id": "changi",
+    "region": "SG",
+    "category": "公交与综合交通",
+    "aliases": [
+      "Changi Airport Group",
+      "Changi Airport Group (Singapore) Pte. Ltd.",
+      "樟宜机场集团"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.changiairport.com/en.html",
+    "source": "https://www.changiairport.com/content/dam/changiairport/common/header/logo-light.png",
+    "sha256": "5fed7a34141f9bfa8a1bcd574a79a0b399fb6ff40bd24b2f36fcb5385ce943ae",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "delijn",
+    "region": "BE",
+    "category": "公交与综合交通",
+    "aliases": [
+      "De Lijn",
+      "Vlaamse Vervoermaatschappij De Lijn"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.delijn.be/",
+    "source": "https://www.delijn.be/logo_192.png",
+    "sha256": "dd1e335c15e7bf8b7de10946ca6ef76993fab29e858555ad445bb74151880464",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "southeastern",
+    "region": "GB",
+    "category": "铁路",
+    "aliases": [
+      "Southeastern",
+      "Southeastern Railway"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.southeasternrailway.co.uk/",
+    "source": "https://static.southeasternrailway.co.uk/images/single/logo-0344685059.svg",
+    "sha256": "c0c171d5db0a5feb0a7e13d895b3c24c50a3e50f915131391159319c38f84fae",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "heathrow",
+    "region": "GB",
+    "category": "公交与综合交通",
+    "aliases": [
+      "Heathrow Airport",
+      "Heathrow Airport Limited",
+      "希思罗机场"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.heathrow.com/",
+    "source": "https://www.heathrow.com/content/dam/heathrow/web/common/images/no-aspect-ratio/logo/heathrow-brand-logo/white-logo/white-heathrow-logo.png",
+    "sha256": "ea6517da0270b487cf8365b601efc76a9de448501bfe4855aacc1a48adc89c96",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "hex",
+    "region": "GB",
+    "category": "铁路",
+    "aliases": [
+      "Heathrow Express",
+      "Heathrow Express Operating Company",
+      "希思罗机场快线"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.heathrowexpress.com/",
+    "source": "https://www.heathrowexpress.com/images/hex-company-logo.svg?sfvrsn=a435cb10_7",
+    "sha256": "60ee77ce3d82af318e17b9770a8ae353de788ef0ef3d31914649144071ca843c",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "hvv",
+    "region": "DE",
+    "category": "公交与综合交通",
+    "aliases": [
+      "Hamburger Verkehrsverbund",
+      "HVV",
+      "Hamburger Verkehrsverbund GmbH"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.hvv.de/",
+    "source": "https://www.hvv.de/resource/crblob/1562/db32618f00e4e10dca79755947e3c639/logo-svg-data.svg",
+    "sha256": "129cc9be70389eee30ef61ba73665f8fc27f09e909b9ea9e36cb960695ca9b6b",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "hzmt",
+    "region": "CN",
+    "category": "地铁与城轨",
+    "aliases": [
+      "杭港地铁",
+      "杭州杭港地铁有限公司",
+      "杭州杭港地铁五号线有限公司",
+      "Hangzhou MTR"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.mtrhz.com.cn/",
+    "source": "https://www.mtrhz.com.cn/images/default/logo.ico",
+    "sha256": "3db3da361cf1dbb0c0f67cd7a4600db3731f95313ca0bc82ae4945fd01466d8e",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "keolis",
+    "region": "FR",
+    "category": "公交与综合交通",
+    "aliases": [
+      "Keolis",
+      "Keolis UK",
+      "Keolis Nederland"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.keolis.co.uk/",
+    "source": "https://www.keolis.co.uk/wp-content/uploads/2026/07/logo_square_big.jpg",
+    "sha256": "c5dc066d028d7eb5e58bab5a1f67f26a2feaac0b1fb4cb99dc63de56e97683ff",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "marta",
+    "region": "US",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Metropolitan Atlanta Rapid Transit Authority",
+      "MARTA",
+      "亚特兰大都会区快速交通管理局"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.itsmarta.com/",
+    "source": "https://www.itsmarta.com/favicon.ico",
+    "sha256": "fc76dcf47131b2952e96bae3102b6f22a78e08c75c4962b2b8190abf2ffd0600",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "mav",
+    "region": "HU",
+    "category": "铁路",
+    "aliases": [
+      "MÁV",
+      "MÁV Zrt.",
+      "Magyar Államvasutak",
+      "匈牙利国家铁路"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.mavcsoport.hu/",
+    "source": "https://www.mavcsoport.hu/sites/all/themes/mav/images/logo.png",
+    "sha256": "63b0e50b2a41beb8e91ee5f330a8efdcfb552f590d88ea0eeae412d858e71ebd",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "mono",
+    "region": "JP",
+    "category": "地铁与城轨",
+    "aliases": [
+      "東京モノレール",
+      "東京モノレール株式会社",
+      "Tokyo Monorail",
+      "东京单轨电车"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.tokyo-monorail.co.jp/",
+    "source": "https://www.tokyo-monorail.co.jp/favicon.ico",
+    "sha256": "8c1edf5369d5a7b47b4570a568dc4032865423d0cfda8a6d183da972ffa0624b",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "mvv",
+    "region": "DE",
+    "category": "公交与综合交通",
+    "aliases": [
+      "Münchner Verkehrs- und Tarifverbund",
+      "Münchner Verkehrs- und Tarifverbund GmbH",
+      "MVV München"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.mvv-muenchen.de/",
+    "source": "https://www.mvv-muenchen.de/_assets/17e4c38ba27f159f27bb363a4487019a/Images/logo_mvv.svg",
+    "sha256": "412b7be8f25d2b4ade6cf097359b999df596a2002adbe46af5b10fd886c53178",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "swr",
+    "region": "GB",
+    "category": "铁路",
+    "aliases": [
+      "South Western Railway"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.southwesternrailway.com/",
+    "source": "https://www.southwesternrailway.com/Assets/img/SWR-logo.svg",
+    "sha256": "3be42ae87c352d990a990a1b6bc121094cba6071c4fbd9254fdb6550f14d7560",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "sydney",
+    "region": "AU",
+    "category": "地铁与城轨",
+    "aliases": [
+      "Sydney Metro",
+      "悉尼地铁"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.sydneymetro.info/",
+    "source": "https://www.sydneymetro.info/sites/default/files/2023-11/NSWGov-SydneyMetro_Logo__0.png",
+    "sha256": "1f292b4119460b892b926a0f9cfb071cd87cfaab4f4ec47c880ee9b643aa2da1",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "transdev",
+    "region": "FR",
+    "category": "公交与综合交通",
+    "aliases": [
+      "Transdev",
+      "Transdev Sydney",
+      "Transdev Australasia",
+      "Transdev NSW"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.transdev.com.au/",
+    "source": "https://www.transdev.com.au/wp-content/uploads/2026/03/logo.svg",
+    "sha256": "91e218241eda42a64109a6f12bd1f26f6851903e4f3763ef2bbbfb3ace009410",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  },
+  {
+    "id": "tpe",
+    "region": "GB",
+    "category": "铁路",
+    "aliases": [
+      "TransPennine Express",
+      "TransPennine Trains Limited"
+    ],
+    "origin": "网站标识",
+    "reference": "https://www.tpexpress.co.uk/",
+    "source": "https://www.tpexpress.co.uk/assets/img/logo.svg",
+    "sha256": "69d15dbed0da4bac59554da98747d2dd60e57475b458112aea5dd2235fd4f7ce",
+    "sourceTerms": "未核实再分发许可",
+    "included": false
+  }
+]

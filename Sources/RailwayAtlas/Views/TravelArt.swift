@@ -262,29 +262,3 @@ extension RailNetwork {
         }
     }
 }
-
-struct OperatorStamp:View {
-    let name:String
-    private var mark:(String,Color) {
-        switch name {
-        case "上海地铁","Shanghai Metro": ("申",Color(red:0.68,green:0.08,blue:0.15))
-        case "北京地铁","Beijing Subway": ("京",Color(red:0.05,green:0.27,blue:0.51))
-        case "广州地铁","Guangzhou Metro": ("穗",Color(red:0.65,green:0.04,blue:0.11))
-        case "成都地铁","Chengdu Metro": ("蓉",Color(red:0.02,green:0.31,blue:0.56))
-        case "深圳地铁","Shenzhen Metro": ("深",Color(red:0.03,green:0.37,blue:0.31))
-        case "港铁","港鐵","MTR": ("港",Color(red:0.48,green:0.06,blue:0.19))
-        default: ("",Color(red:0.06,green:0.31,blue:0.34))
-        }
-    }
-    var body:some View {
-        HStack(spacing:7) {
-            Group {
-                if mark.0.isEmpty { Image(systemName:"building.2.fill") }
-                else { Text(mark.0) }
-            }
-            .atlasFont(.headline).foregroundStyle(.white).padding(6)
-            .background(mark.1,in:RoundedRectangle(cornerRadius:8)).accessibilityHidden(true)
-            Text(name).atlasFont(.subheadline.weight(.semibold)).fixedSize(horizontal:false,vertical:true)
-        }
-    }
-}

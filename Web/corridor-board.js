@@ -267,7 +267,11 @@ const CorridorBoard=(()=>{
             if(i===r.index)el.setAttribute("aria-current","true");
             details.append(el);
           }
-          if(r.operator)details.append(make("small","承运方 · "+r.operator));
+          if(r.operator){
+            const carrier=make("small","承运方 · "+r.operator);
+            globalThis.OperatorMarks?.mark(carrier,r.operator);
+            details.append(carrier);
+          }
           details.append(make("small",r.day+" 始发 · "+r.checked+" 核对 · 仅显示有时刻的站点。"+(r.untimed.length?"未填时刻的边境记录不作上车站。":"")));
           const source=make("a","查哈铁始发站原表 ↗");source.href=r.url;source.target="_blank";source.rel="noreferrer noopener";
           details.append(source);item.append(details);

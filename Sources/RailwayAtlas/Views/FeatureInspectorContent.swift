@@ -171,17 +171,26 @@ struct FeatureInspectorContent: View {
     private func heading(_ model: FeatureInspectorModel) -> some View {
         VStack(alignment: .leading, spacing: 5 * uiScale) {
             if let network = model.systemName {
-                HStack(alignment:.center,spacing:6) {
-                    OperatorStamp(name:network)
-                    if !model.isStation, let ref = FeatureInspectorModel.nonempty(model.tags["ref"]),
-                       ref.count <= 8, let colour = model.featureColor {
-                        Spacer(minLength:0)
-                        HStack(spacing:4) {
-                            FeatureInspectorSwatch(color:colour)
-                            Text(ref).atlasFont(.subheadline.weight(.bold))
-                        }
-                        .padding(5).background(.background,in:RoundedRectangle(cornerRadius:7))
+                if !model.isStation, let ref = FeatureInspectorModel.nonempty(model.tags["ref"]),
+                   ref.count <= 8, let colour = model.featureColor {
+                    let badge = HStack(spacing:4) {
+                        FeatureInspectorSwatch(color:colour)
+                        Text(ref).atlasFont(.subheadline.weight(.bold))
                     }
+                    .padding(5).background(.background,in:RoundedRectangle(cornerRadius:7))
+                    ViewThatFits(in:.horizontal) {
+                        HStack(spacing:6) {
+                            OperatorStamp(name:network).fixedSize(horizontal:true,vertical:true)
+                            Spacer(minLength:0)
+                            badge.fixedSize()
+                        }
+                        VStack(alignment:.leading,spacing:5) {
+                            OperatorStamp(name:network)
+                            badge
+                        }
+                    }
+                } else {
+                    OperatorStamp(name:network)
                 }
             }
             FeatureInspectorText(value: model.name, font: .system(size: 17, weight: .semibold))
@@ -251,9 +260,15 @@ struct FeatureInspectorContent: View {
             VStack(alignment: .leading, spacing: 3 * uiScale) {
                 Label(model.usesRouteOperators ? "所属线路运营方" : "运营方",systemImage:"building.2.fill").atlasFont(.caption2)
                     .foregroundStyle(.secondary)
-                FeatureInspectorText(value: model.operators.isEmpty ? "未标注" : model.operators.joined(separator: "\n"),
-                                     font: .subheadline.weight(.semibold))
-                    .textSelection(.enabled)
+                if model.operators.isEmpty {
+                    FeatureInspectorText(value:"未标注",font:.subheadline)
+                } else {
+                    ForEach(model.operators,id:\.self) { company in
+                        OperatorStamp(name:company,prominent:false)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                            .textSelection(.enabled)
+                    }
+                }
                 if let mark = model.operatorMark {
                     FeatureInspectorText(value: "标记 · \(mark)", font: .caption)
                         .foregroundStyle(.secondary)
@@ -524,7 +539,7 @@ struct FeatureInspectorContent: View {
                         FeatureInspectorText(value: "所选要素没有运营方字段，主页面显示的是其关联线路的运营方，不能据此确认该要素的运营归属。",
                                              font: .caption)
                     }
-                    FeatureInspectorText(value: "国旗仅由明确国家字段中的有效两位国家代码生成。运营方仅显示已有名称和文字标记；当前没有接入经核实的运营方图标资源。",
+                    FeatureInspectorText(value: "国旗仅由明确国家字段中的有效两位国家代码生成。图标按已有的网络和运营方名称分别匹配。部分分公司显示所属系统或集团的标志。图标不表示当日开行状态。",
                                          font: .caption)
                     FeatureInspectorText(value: "原始字段区展示当前载入的 OSM 标签。数据处理可能补充或归一化字段；atlas: 补充记录（含可用的原始色）列在下方。",
                                          font: .caption)
@@ -830,7 +845,11 @@ struct GlobalRouteProfileInspector: View {
                     ForEach(metadata.compactMap { label, value in value.map { (label, $0) } }, id: \.0) { item in
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
                             Text(item.0).foregroundStyle(.secondary)
-                            Text(item.1).textSelection(.enabled)
+                            if item.0 == "网络" || item.0 == "运营方" {
+                                OperatorStamp(name:item.1,prominent:false).textSelection(.enabled)
+                            } else {
+                                Text(item.1).textSelection(.enabled)
+                            }
                         }
                     }
                     if let entry = store.directions.entries[route.id], !entry.direction.stops.isEmpty {
@@ -852,8 +871,13 @@ struct GlobalRouteProfileInspector: View {
                     } else {
                         DisclosureGroup("已载入区段 · \(mapped.count)") {
                             ForEach(mapped) { interval in
-                                Button(describe(interval)) {
+                                Button {
                                     store.locateProfile(profile,interval.component,(interval.startKilometres+interval.endKilometres)/2)
+                                } label: {
+                                    HStack(spacing:5) {
+                                        OperatorGlyph(name:interval.tags["operator"] ?? interval.tags["network"] ?? "")
+                                        Text(describe(interval))
+                                    }
                                 }.buttonStyle(.plain).font(.caption2)
                             }
                         }
@@ -1140,7 +1164,12 @@ struct StationOperationsPanel:View {
         let board=d.departures.filter{matches($0.agency,[$0.service,$0.to])}
         Text(d.identity).font(.headline)
         Text("\(d.routes.count) 条站区线路关系").font(.caption)
-        if !d.agency.isEmpty {Text("车站管理方 · "+d.agency).font(.caption)}
+        if !d.agency.isEmpty {
+            HStack(spacing:5) {
+                OperatorGlyph(name:d.agency)
+                Text("车站管理方 · "+d.agency).font(.caption)
+            }
+        }
         if candidate != nil {Button("返回原车站"){candidate=nil}}
         if let candidates=d.candidates,!candidates.isEmpty {
             Text("附近候选 · 请选择车站").font(.caption)
@@ -1165,7 +1194,10 @@ struct StationOperationsPanel:View {
                 ForEach(Array(board.prefix(limit).enumerated()),id:\.offset){_,row in
                     VStack(alignment:.leading){
                         Text(row.when+" · "+row.service).monospacedDigit().bold()
-                        Text([row.agency,row.to].filter{!$0.isEmpty}.joined(separator:" · "))
+                        HStack(spacing:5) {
+                            OperatorGlyph(name:row.agency)
+                            Text([row.agency,row.to].filter{!$0.isEmpty}.joined(separator:" · "))
+                        }
                         Text(row.detail).font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -1179,7 +1211,10 @@ struct StationOperationsPanel:View {
                     } label: {
                         VStack(alignment:.leading){
                             Text(row.name)
-                            Text([row.agency.isEmpty ? "运营商未标注":row.agency,row.network==row.agency ? "":row.network,row.period,row.interval.isEmpty ? "":"标注间隔 "+row.interval].filter{!$0.isEmpty}.joined(separator:" · ")).font(.caption)
+                            HStack(spacing:5) {
+                                OperatorGlyph(name:row.agency.isEmpty ? row.network : row.agency)
+                                Text([row.agency.isEmpty ? "运营商未标注":row.agency,row.network==row.agency ? "":row.network,row.period,row.interval.isEmpty ? "":"标注间隔 "+row.interval].filter{!$0.isEmpty}.joined(separator:" · ")).font(.caption)
+                            }
                         }
                     }.buttonStyle(.borderless)
                 }
@@ -1840,8 +1875,11 @@ private struct DepartureSummary:View {
                 if !row.to.isEmpty{Text("往 "+row.to).font(.body.weight(.medium)).fixedSize(horizontal:false,vertical:true)}
                 let other=row.note ?? row.detail.components(separatedBy:" · ").dropFirst().joined(separator:" · ")
                 if !other.isEmpty || !row.company.isEmpty {
-                    Text([row.company,other].filter{!$0.isEmpty}.joined(separator:" · "))
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    HStack(spacing:5) {
+                        OperatorGlyph(name:row.company)
+                        Text([row.company,other].filter{!$0.isEmpty}.joined(separator:" · "))
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    }
                 }
             }.frame(maxWidth:.infinity,alignment:.leading)
         }.accessibilityElement(children:.combine)

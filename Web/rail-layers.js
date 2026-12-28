@@ -62,11 +62,17 @@ const RailMapLayers = (() => {
     $("favoriteStation").hidden = false;
     $("favoriteStation").textContent = state.favorites.has(mapFeatureKey(state.selectedMapFeature)) ? "★" : "☆";
     $("infoTitle").textContent = name;
-    const fields = [["类型",tags.railway || tags.subclass || tags.feature || tags.route],["线路",tags.ref],["网络",tags.network],
-      ["运营方",tags.operator || tags.primary_operator],["状态",tags.state || tags.construction],["限速",tags.maxspeed],
+    const fields = [["类型",tags.railway || tags.subclass || tags.feature || tags.route],["线路",tags.ref],["网络",tags["network:zh-Hans"] || tags["network:zh"] || tags.network || tags["network:en"]],
+      ["运营方",tags["operator:zh-Hans"] || tags["operator:zh"] || tags.operator || tags["operator:en"] || tags.primary_operator],["状态",tags.state || tags.construction],["限速",tags.maxspeed],
       ["轨距",tags.gauge],["电气化",tags.electrified],["途经线路",tags.membership]];
     $("infoContent").innerHTML = fields.filter(([,value]) => value).map(([label,value]) =>
       `<div class="info-block"><div class="info-label">${label}</div><div class="info-value">${escapeHTML(value)}</div></div>`).join("");
+    for (const row of $("infoContent").querySelectorAll(".info-block")) {
+      if (["网络","运营方"].includes(row.querySelector(".info-label").textContent)) {
+        const value = row.querySelector(".info-value");
+        globalThis.OperatorMarks?.mark(value, value.textContent);
+      }
+    }
     if(coordinate){
       const row=document.createElement("p");row.textContent=`WGS84 · ${coordinate.lat.toFixed(5)}, ${coordinate.lng.toFixed(5)}`;$("infoContent").append(row);
     }

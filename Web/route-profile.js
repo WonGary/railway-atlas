@@ -357,6 +357,7 @@ const RouteProfile = (() => {
     const item=document.createElement("div");item.className="route-profile-fact";
     const name=document.createElement("span");name.textContent=label;
     const text=document.createElement("span");text.textContent=String(value);
+    if (["网络","运营方","所选轨道段 · 管理网络","所选轨道段 · 管理方"].includes(label)) globalThis.OperatorMarks?.mark(text, String(value));
     item.append(name,text);parent.append(item);
   }
   function mount(container,route,{stops=[],sourceNote="",trackTags={},lookupStops=null,onLoaded=null,signal=null}={}) {
@@ -473,9 +474,10 @@ const RouteProfile = (() => {
             const list=document.createElement("div");list.className="route-profile-intervals";
             rows.forEach(interval=>{
               const item=document.createElement("div");item.className="route-profile-interval";
-              const facts=[["限速",interval.tags.maxspeed],["轨距",interval.tags.gauge],["供电",interval.tags.electrified],
+              const facts=[["网络",interval.tags.network],["管理方",interval.tags.operator],["限速",interval.tags.maxspeed],["轨距",interval.tags.gauge],["供电",interval.tags.electrified],
                 ["电压",interval.tags.voltage],["桥梁",interval.tags.bridge],["隧道",interval.tags.tunnel]].filter(([,v])=>v);
               item.textContent=`段 ${interval.component+1} · ${interval.start.toFixed(3)}–${interval.end.toFixed(3)} km · ${facts.map(([k,v])=>`${k} ${v}`).join(" · ")||"线路属性未标注"}`;
+              globalThis.OperatorMarks?.mark(item,interval.tags.operator || interval.tags.network);
               item.title=interval.way;list.append(item);
             });profile.append(list);
           }else{

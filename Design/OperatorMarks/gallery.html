@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>运营商标志库 · 铁道漫游</title>
+<style>
+:root{font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#133940;background:#f5f4ef;--ink:#064944;--accent:#076c61}
+*{box-sizing:border-box}body{margin:0}main{max-width:1240px;margin:auto;padding:26px clamp(14px,3vw,42px) 64px}
+header{background:#073c41;color:white;border-radius:24px;overflow:hidden;position:relative;padding:36px}
+header svg{position:absolute;right:0;bottom:0;width:50%;height:auto}header div{position:relative;max-width:64%}
+small{font-weight:650;letter-spacing:2px;color:#ffd89d}h1{font-size:clamp(26px,4vw,42px);line-height:1.2;margin:14px 0;letter-spacing:.04em}p{margin:8px 0 0}header p{color:#d4efed}
+form,nav{display:flex;flex-wrap:wrap;gap:9px;margin:22px 0 14px}nav{margin:0 0 22px;align-items:center}
+input,select,button{font:inherit;color:inherit;border:1px solid #cad6d1;border-radius:12px;background:white;padding:11px 14px;min-width:0}button,select{cursor:pointer}input{flex:1 1 300px}button:hover,select:hover{border-color:#3d736c}button:focus-visible,a:focus-visible{outline:3px solid #ed9d40}
+nav button{padding:8px 13px}nav button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:white}output{margin-left:auto;font-size:13px;color:#476564}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(186px,1fr));gap:12px;align-items:stretch}
+.card{display:flex;flex-direction:column;align-items:stretch;text-align:left;padding:14px 16px;background:#fff;border-radius:18px;border:1px solid #e2e6df;overflow-wrap:anywhere}
+.card:hover{box-shadow:0 4px 14px #0b333913}.art{height:81px;display:flex;align-items:center;justify-content:center;border-bottom:1px solid #eef0ec;margin-bottom:12px;padding-bottom:10px}
+img{max-height:52px;width:100%;object-fit:contain;max-width:115px}strong{font-size:17px;line-height:1.35;letter-spacing:.01em;margin-bottom:9px;color:#163941}.sub{font-size:12px;color:#576f71;margin-top:auto;display:flex;gap:5px;align-items:center}.sub b{margin-left:auto;color:var(--accent)}
+dialog{border:0;border-radius:20px;padding:26px;width:min(440px,94vw);color:#173637;box-shadow:0 10px 60px #0c36354d}dialog::backdrop{background:#07323885}dialog .art{height:105px}dialog img{max-height:72px;max-width:168px}dialog button{float:right;padding:6px 14px}h2{font-size:23px;overflow-wrap:anywhere}#names{overflow-wrap:anywhere;max-height:220px;overflow:auto}dialog a{color:var(--accent);display:inline-block;margin:15px 13px 0 0}footer{font-size:13px;color:#586f6d;margin-top:24px}#error{color:#8e3715}
+@media(max-width:620px){main{padding-top:12px}header{padding:23px 18px 70px}header svg{width:72%}header div{max-width:none}#grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}input{flex-basis:100%}select{flex:1}nav button{padding:7px 10px;font-size:13px}.card{padding:12px}.card .art{height:68px}.card img{max-width:94px;max-height:46px}strong{font-size:15px}output{width:100%}.sub{font-size:11px;flex-wrap:wrap}}
+</style>
+<main>
+<header>
+<svg viewBox="0 0 520 176" aria-hidden="true">
+<g stroke-linecap="round" fill="none" stroke-width="9"><path stroke="#f8c17d" d="M50 190L235 5Q250-10 314-10"/><path stroke="#49bcac" d="M0 122H221Q239 122 252 109L293 68Q306 55 323 55H544"/><path stroke="#f4e4c9" d="M157 184L301 40Q313 28 330 28H471Q488 28 488 46V180"/><path stroke="#ec8976" d="M247 193L313 127Q326 114 342 114H535"/></g>
+<g fill="#fff8ea" stroke="#073c41" stroke-width="4"><circle cx="118" cy="122" r="10"/><circle cx="168" cy="72" r="7"/><circle cx="213" cy="122" r="7"/><circle cx="272" cy="89" r="7"/><circle cx="342" cy="114" r="7"/><circle cx="430" cy="114" r="7"/><circle cx="488" cy="114" r="10"/><circle cx="488" cy="55" r="10"/><rect x="371" y="18" width="18" height="47" rx="9"/></g>
+</svg>
+<div><small>铁道漫游　/　交通图鉴</small><h1>运营商标志库</h1><p id="intro">按公司、线路网络或品牌查找，点开标志查看别名和出处。</p></div>
+</header>
+<form role="search"><input type="search" aria-label="搜索运营商" placeholder="输入北京地铁、LCR、JR 東日本、BRT…"><select aria-label="国家或地区"></select><button type="reset">重置</button></form>
+<nav aria-label="类别"></nav><p id="error" hidden></p><div id="grid"></div>
+<footer>标志用于识别相应系统、集团或运营机构。部分图形取自运营方的应用图标，部分为单色版本。它们不能单独证明运营归属、当日开行或品牌授权。图形及商标权利归各自权利人。</footer>
+<dialog><button type="button">关闭</button><div id="preview"></div><h2></h2><p id="details"></p><p id="names"></p><div id="links"></div></dialog>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const display=new Intl.DisplayNames(['zh-Hans'],{type:'region'});
+const norm=s=>s.normalize("NFKC").toLowerCase().replace(/\s+/g,'');
+const code=k=>k==='EU'?'跨国':display.of(k);
+const categories=['全部','地铁与城轨','铁路','快速公交','公交与综合交通'];
+const create=(tag,txt,cls)=>{const o=document.createElement(tag);o.textContent=txt||'';o.className=cls||'';return o};
+function art(r){
+  const a=create('span','','art'),im=new Image();
+  if(!r.included&&!r.src){a.textContent='查看标志来源 ↗';return a;}im.alt='';im.src=r.src||'logos/'+r.id+'.png';a.append(im);return a;
+}
+function openMark(r){
+  $('#preview').replaceChildren(art(r));$('h2').textContent=r.aliases[0];
+  $('#details').textContent=[code(r.region),r.category,r.origin,r.attribution,r.sourceTerms].filter(Boolean).join(' · ');
+  $('#names').textContent=r.aliases.length>1?r.aliases.slice(1).join(' · '):'按本名匹配';
+  $('#links').replaceChildren();
+  for(const [t,url]of [['查看出处 ↗',r.reference],['图形来源 ↗',r.source],['文件说明 ↗',r.filePage],['许可 ↗',r.licenseURL],['下载 PNG',r.src||'logos/'+r.id+'.png']]){
+    if(!url)continue;
+    if(t.startsWith('图形')&&r.source===r.reference)continue;
+    if(t.includes('PNG')&&!r.included&&!r.src)continue;
+    const a=create('a',t);a.href=url;a.rel='noopener noreferrer';a.target='_blank';
+    if(t.includes('PNG'))a.download=r.id+'.png';
+    $('#links').append(a);
+  }
+  $('dialog').showModal();
+}
+$('dialog button').onclick=()=>$('dialog').close();
+async function run(){
+  const rows=window.localMarks||await (await fetch('catalog.json')).json();
+  let selected='全部';
+  rows.sort((a,b)=>Number(Boolean(b.included||b.src))-Number(Boolean(a.included||a.src)));
+  const regions=[...new Set(rows.map(r=>r.region))].sort((a,b)=>code(a).localeCompare(code(b),'zh'));
+  $('select').add(new Option('全部国家和地区',''));
+  for(const c of regions)$('select').add(new Option(code(c),c));
+  const status=create('output');
+  function draw(){
+    const q=norm($('input').value),country=$('select').value;
+    const matches=rows.filter(r=>(!country||country===r.region)&&(selected==='全部'||selected===r.category)&&
+      (!q||[r.id,r.category,code(r.region),r.region,...r.aliases].some(name=>norm(name).includes(q))));
+    status.textContent='显示 '+matches.length+' / '+rows.length;
+    document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.name===selected));
+    $('#grid').replaceChildren(...matches.map(r=>{
+      const b=create('button','','card');b.dataset.id=r.id;
+      const caption=create('span',code(r.region)+' · '+r.category,'sub');caption.append(create('b','↗'));
+      b.append(art(r),create('strong',r.aliases[0]),caption);b.onclick=()=>openMark(r);return b;
+    }));
+    if(!matches.length)$('#grid').textContent='没有匹配的标志，试试其他名称或重置筛选。';
+  }
+  for(const name of categories){
+    const b=create('button',name+' '+rows.filter(r=>name==='全部'||r.category===name).length);
+    b.dataset.name=name;b.onclick=()=>{selected=name;draw()};$('nav').append(b);
+  }
+  $('nav').append(status);$('form').onsubmit=e=>e.preventDefault();
+  $('form').onreset=()=>{selected='全部';setTimeout(draw,0)};
+  $('input').oninput=draw;$('select').onchange=draw;draw();
+}
+run().catch(()=>{$('#error').hidden=false;$('#error').textContent='请通过本地静态站点打开本页，或打开含有图形的离线图册。'});
+</script>
+</html>
