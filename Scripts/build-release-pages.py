@@ -120,6 +120,10 @@ def render():
 <p>卫星陆界 · 天地图 / <a href="https://dcxjegi.cn/portal/metadata/899cdd10-14f1-4cfa-8a97-c652f59e7b4e">干旱区生态与资源科学数据中心</a>（CC BY 4.0）。其他陆界参考 <a href="https://www.arcgis.com/home/item.html?id=ad0c649755114b3cb3be0091696129df">UN Map</a>，国名参考 <a href="https://unstats.un.org/unsd/methodology/m49/overview/?lang=zh">联合国 M49</a>。境外沿界行政区名参考 <a href="https://www.naturalearthdata.com/">Natural Earth</a>。藏南地名取自民政部六批公告。完整链接见来源说明。</p>
 <p>底图与地名 · <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://versatiles.org/">VersaTiles</a></p>
 <p><a href="https://www.openrailwaymap.org/">OpenRailwayMap</a> · <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a> · <a href="../licenses/NOTICE.txt">完整来源说明</a></p></section>'''
+    if candidate["version"]=="1.1.4" and candidate["build"]=="6":
+        release=release.replace('<section id="versions">',"""<section id="changes"><h2>1.1.4（6）更新内容</h2>
+<p>地图要素、车站发车表、线路详情和国际列车增加运营商标志。内置 918 张离线图形，支持 2,431 个名称及别名。网络和运营公司分别显示，没有匹配标志时保留原名。</p>
+<p><a href="../licenses/operator-marks.json">标志来源与许可</a></p></section><section id="versions">""")
     if candidate["version"]=="1.1.4" and candidate["build"]=="5":
         release=release.replace('<section id="versions">',"""<section id="changes"><h2>1.1.4（5）更新内容</h2>
 <ul><li>Mac、iPhone 和 iPad 新增 108 幅离线旅行插画，放大城市与车站名称，图层和要素面板增加图标。</li>
@@ -160,46 +164,62 @@ def render():
 <li>新增的每日自动更新默认关闭。启用后在线检查，保留原有离线资料。</li></ul>
 <p>{link(permalink,"完整更新日志")} · {link("../guide/index.html#download","安装与更新说明")}</p></section>
 <section id="versions">""")
-    if tag=="web-v1.1.4-build5" and not bundled:
+    if tag in ("web-v1.1.4-build5","web-v1.1.4-build6") and not bundled:
         hint=f"""<section id="updates"><h2>从 1.1.4（3）升级</h2>
 <p>先导出铁路护照备份。Mac 原生版可在应用菜单检查更新。便携版可在设置里更新网页资源。Android 可覆盖安装。iPhone 和 iPad 共用 IPA，请自行重签。</p>
 <p>{link(download+"Railway-Atlas-1.1.4-Web-Update.zip","便携版增量包")} · {link(download+"desktop-update.json","桌面更新签名清单")} · {link(repo+"/releases/tag/web-v1.1.4-build3","上一正式版")}</p></section>"""
+        if tag=="web-v1.1.4-build6":
+            hint=hint.replace("1.1.4（3）","1.1.4（5）").replace("web-v1.1.4-build3","web-v1.1.4-build5")
         release=release.replace('<section id="tools">',hint+'<section id="tools">')
     elif tag=="web-v1.1.4-build3" and not bundled:
         hint=f"""<section id="updates"><h2>从 1.1.4（1）升级</h2>
 <p>先导出铁路护照备份。Mac 原生版可在应用菜单检查更新。便携版可在设置里更新网页资源，如需向哈铁补查其他日期，请下载完整新版。Android 可覆盖安装。iPhone 和 iPad 共用 IPA，请自行重签。</p>
 <p>{link(download+"Railway-Atlas-1.1.4-Web-Update.zip","便携版增量包")} · {link(download+"desktop-update.json","桌面更新签名清单")} · {link(repo+"/releases/tag/web-v1.1.4-build1","上一正式版")}</p></section>"""
+        if tag=="web-v1.1.4-build6":
+            hint=hint.replace("1.1.4（3）","1.1.4（5）").replace("web-v1.1.4-build3","web-v1.1.4-build5")
         release=release.replace('<section id="tools">',hint+'<section id="tools">')
     elif tag=="web-v1.1.4-build1" and not bundled:
         hint=f"""<section id="updates"><h2>从 1.1.3（1）升级</h2>
 <p>请先备份铁路护照。Windows 和 Mac 便携版从设置检查更新，Mac 原生版可用应用菜单。Android 下载正式 APK 覆盖安装。iPhone 与 iPad 共用 IPA，需自行重签。</p>
 <p>{link(download+"Railway-Atlas-1.1.4-Web-Update.zip","便携版增量包")} · {link(download+"desktop-update.json","桌面更新签名清单")} · {link(repo+"/releases/tag/web-v1.1.3-build1","保留的上一版")}</p></section>"""
+        if tag=="web-v1.1.4-build6":
+            hint=hint.replace("1.1.4（3）","1.1.4（5）").replace("web-v1.1.4-build3","web-v1.1.4-build5")
         release=release.replace('<section id="tools">',hint+'<section id="tools">')
     elif tag=="web-v1.1.3-build1" and not bundled:
         hint=f"""<section id="updates"><h2>从 1.1.2（4）升级</h2>
 <p>请先备份铁路护照。Windows 和 Mac 便携版从设置检查更新，Mac 原生版可用应用菜单。Android 下载正式 APK 覆盖安装。iPhone 与 iPad 共用 IPA，需自行重签。</p>
 <p>{link(download+"Railway-Atlas-1.1.3-Web-Update.zip","便携版增量包")} · {link(download+"desktop-update.json","桌面更新签名清单")} · {link(repo+"/releases/tag/web-v1.1.2-build4","保留的上一版")}</p></section>"""
+        if tag=="web-v1.1.4-build6":
+            hint=hint.replace("1.1.4（3）","1.1.4（5）").replace("web-v1.1.4-build3","web-v1.1.4-build5")
         release=release.replace('<section id="tools">',hint+'<section id="tools">')
     elif tag=="web-v1.1.2-build4" and not bundled:
         hint=f"""<section id="updates"><h2>从 1.1.2（3）升级</h2>
 <p>更新前请先备份铁路护照。Windows 和 Mac 便携版在设置中检查更新。Mac 原生版可从应用菜单检查更新。Android 使用 APK 覆盖安装，iPhone 和 iPad 需自行重签。</p>
 <p>{link(download+"Railway-Atlas-1.1.2-Web-Update.zip","便携版增量包")} · {link(download+"desktop-update.json","桌面更新签名清单")} · {link(repo+"/releases/tag/web-v1.1.2-build3","上一版")}</p></section>"""
+        if tag=="web-v1.1.4-build6":
+            hint=hint.replace("1.1.4（3）","1.1.4（5）").replace("web-v1.1.4-build3","web-v1.1.4-build5")
         release=release.replace('<section id="tools">',hint+'<section id="tools">')
     elif tag=="web-v1.1.2-build3" and not bundled:
         hint=f'''<section id="updates"><h2>从 1.1.2（2）升级</h2>
 <p>Windows 和 Mac 便携版在设置中检查更新。Mac 原生版从旧版“设置 → 配置”更新，升级后可直接用“铁道漫游 → 检查更新…”。Android 请覆盖安装，iPhone 与 iPad 需自行重签。</p>
 <p>{link(download+"Railway-Atlas-1.1.2-Web-Update.zip","便携版增量包")} · {link(download+"desktop-update.json","桌面更新签名清单")} · {link(repo+"/releases/tag/web-v1.1.2-build2","保留的上一版")}</p></section>'''
+        if tag=="web-v1.1.4-build6":
+            hint=hint.replace("1.1.4（3）","1.1.4（5）").replace("web-v1.1.4-build3","web-v1.1.4-build5")
         release=release.replace('<section id="tools">',hint+'<section id="tools">')
     elif tag=="web-v1.1.2-build2" and not bundled:
         overlay=link(download+"Railway-Atlas-1.1.2-Web-Update.zip","便携版增量包")
         signature=link(download+"desktop-update.json","桌面更新签名清单")
         hint=f'<section id="updates"><h2>从 1.1.2（1）更新</h2><p>Windows 和 Mac 便携版可在设置里检查更新，校验后重开。Mac 原生版在设置中获取完整应用。手机请下载新安装包。更新前请先备份护照。</p><p>{overlay} · {signature}</p></section>'
+        if tag=="web-v1.1.4-build6":
+            hint=hint.replace("1.1.4（3）","1.1.4（5）").replace("web-v1.1.4-build3","web-v1.1.4-build5")
         release=release.replace('<section id="tools">',hint+'<section id="tools">')
     elif tag=="web-v1.1.2-build1" and not bundled:
         update_url="https://github.com/WonGary/railway-atlas/releases/download/web-v1.1.2-build1/"
         overlay=link(update_url+"Railway-Atlas-1.1.2-Web-Update.zip","下载便携版增量包（约 934 KiB）")
         signature=link(update_url+"desktop-update.json","桌面签名清单")
         hint=f'<section id="updates"><h2>从 1.1.1 更新便携版</h2><p>{overlay} · {signature}</p><p>适用于 Windows 和 Mac 便携版 1.1.1（1）。退出启动器，备份护照，将增量包里的 Web 目录合并到原目录，只覆盖同名文件。请勿删除原目录。旧启动器没有自动更新功能，首次启用应用内更新请下载完整的 1.1.2 便携包。Mac 原生版使用原生安装包。</p></section>'
+        if tag=="web-v1.1.4-build6":
+            hint=hint.replace("1.1.4（3）","1.1.4（5）").replace("web-v1.1.4-build3","web-v1.1.4-build5")
         release=release.replace('<section id="tools">',hint+'<section id="tools">')
     choices='<option value="all">列出所有平台</option>'+''.join(f'<option value="{p["id"]}">{esc(p["name"])}</option>' for p in platforms)
     table=[]

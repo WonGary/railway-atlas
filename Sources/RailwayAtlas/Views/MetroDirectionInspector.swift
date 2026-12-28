@@ -8,7 +8,10 @@ struct MetroDirectionInspector: View {
     var body: some View {
         let direction = entry.direction
         VStack(alignment: .leading, spacing: 8) {
-            Text(direction.name).font(.headline).textSelection(.enabled)
+            HStack(spacing:6) {
+                OperatorGlyph(name:FeatureInspectorModel.systemLabel(direction.route.tags) ?? "",prominent:true)
+                Text(direction.name).font(.headline).textSelection(.enabled)
+            }
             HStack {
                 Button("查看全线") { store.showMetroDirection(entry, fit: true) }
                 if let reverse = store.directions.reverse(of: entry) {

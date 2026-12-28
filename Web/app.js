@@ -1186,10 +1186,12 @@ function renderMetroStationInfo(city, station) {
       ${routes.length ? `<div class="station-route-list">${routes.map(route => `<button class="station-route-link" data-metro-route="${escapeHTML(route.id)}"><span class="route-swatch" style="--route-color:${escapeHTML(route.color || "#4ca8ff")}"></span>${escapeHTML(metroRouteLabel(route))}</button>`).join("")}</div>` : `<p class="muted">详细数据中没有记录途经线路。</p>`}</div>
     <div class="info-block"><div class="info-label">坐标</div><div class="info-value">${coordinate ? `${coordinate[0].toFixed(5)}, ${coordinate[1].toFixed(5)}` : "未记录"}</div></div>
     <p class="station-source">城市轨道数据来自 OpenStreetMap，数据截取日期 ${escapeHTML(city.sourceDate || "未记录")}，按 ODbL 1.0 提供。${city.source ? `<br><a href="${escapeHTML(city.source)}" target="_blank" rel="noopener noreferrer">查看数据来源</a>` : ""}</p>`;
-  $("infoContent").querySelectorAll("[data-metro-route]").forEach(button => button.addEventListener("click", () => {
+  $("infoContent").querySelectorAll("[data-metro-route]").forEach(button => {
     const route = routes.find(item => item.id === button.dataset.metroRoute);
-    if (route) selectMetroRoute(city, route, {fit: true});
-  }));
+    if (!route) return;
+    globalThis.OperatorMarks?.mark(button, route.network || route.operator);
+    button.addEventListener("click", () => selectMetroRoute(city, route, {fit:true}));
+  });
   StationLayoutLayer.addStationActions($("infoContent"),coordinate);
   StationOperations.mount($("infoContent"),station.name,coordinate&&L.latLng(coordinate),station.tags||{},station.id);
   refreshMetroDetailVisibility();
@@ -1218,11 +1220,13 @@ function selectMetroRoute(city, route, {fit = false} = {}) {
   const stops = route.stops || [];
   $("infoContent").innerHTML = `
     <div class="info-block"><div class="info-label">线路资料</div>
-      <div class="info-value">${escapeHTML(city.name)} · ${escapeHTML(route.network || "城市轨道")}${route.openingDate ? `<br>开通日期：${escapeHTML(route.openingDate)}` : ""}${route.operator ? `<br>运营方：${escapeHTML(route.operator)}` : ""}</div></div>
+      <div class="info-value">${escapeHTML(city.name)} · <span class="route-network-name">${escapeHTML(route.network || "城市轨道")}</span>${route.openingDate ? `<br>开通日期：${escapeHTML(route.openingDate)}` : ""}${route.operator ? `<br>运营方：<span class="route-operator-name">${escapeHTML(route.operator)}</span>` : ""}</div></div>
     <div class="info-block"><div class="info-label">${route.stopCoverage==="operator"?"全线站点":"已收录站点"} · ${stops.length}</div>
       ${route.stopNote?`<p class="muted">${escapeHTML(route.stopNote)}，站表可能不完整。</p>`:""}
       <div class="metro-stop-list">${stops.map((stop, index) => `<button class="metro-stop-button" data-metro-stop="${escapeHTML(stop.id)}"><span class="station-index">${String(index + 1).padStart(2, "0")}</span><span>${escapeHTML(stop.name || "未命名站点")}</span><span class="muted">${escapeHTML(({stop_entry_only:"只上客",stop_exit_only:"只下客"})[stop.role] || "")}</span></button>`).join("") || `<p class="muted">线路资料没有提供站序。</p>`}</div></div>
     <div class="info-block"><div class="info-label">数据来源</div><div class="info-value">${route.stopCoverage==="operator"?'<a href="https://www.bjsubway.com/station/zjgls/" target="_blank" rel="noopener">北京地铁站序</a> · ':''}${escapeHTML(city.name)} · OSM ${escapeHTML(city.sourceDate || "未记录")} · ODbL 1.0</div></div>`;
+  globalThis.OperatorMarks?.mark($("infoContent").querySelector(".route-network-name"),route.network);
+  globalThis.OperatorMarks?.mark($("infoContent").querySelector(".route-operator-name"),route.operator);
   const profileRoot=document.createElement("div");$("infoContent").prepend(profileRoot);
   RouteProfile.mount(profileRoot,route,{stops,onLoaded:data=>RouteProfile.intervals(data,RailMapLayers.routeProfileMembers(data.id)),sourceNote:`${city.name} · OSM ${city.sourceDate || "未记录"}`});
   $("infoContent").querySelectorAll("[data-metro-stop]").forEach(button => button.addEventListener("click", () => {

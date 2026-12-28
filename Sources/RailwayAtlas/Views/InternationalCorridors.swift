@@ -469,7 +469,12 @@ private struct CorridorDeparture:View {
                         }.frame(maxWidth:.infinity,alignment:.leading)
                     }.buttonStyle(.plain)
                 }
-                if !row.carrier.isEmpty {Text(row.carrier).font(.caption).foregroundStyle(.secondary)}
+                if !row.carrier.isEmpty {
+                    HStack(spacing:5) {
+                        OperatorGlyph(name:row.carrier)
+                        Text(row.carrier).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 Text(row.day+" 始发 · "+row.checked+" 核对").font(.caption).foregroundStyle(.secondary)
                 if let url=URL(string:row.url){ Link("查哈铁始发站原表",destination:url).font(.caption) }
             }.font(.caption)

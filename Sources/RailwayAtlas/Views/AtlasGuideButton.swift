@@ -53,6 +53,7 @@ struct AtlasGuideReader: View {
             }
             Text("[© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) · [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)")
             Text("铁路瓦片与底图 · [OpenRailwayMap](https://openrailwaymap.app/) · [VersaTiles](https://versatiles.org/) · [OpenFreeMap](https://openfreemap.org/) · [© OpenMapTiles](https://openmaptiles.org/) · [Apple 地图](https://www.apple.com/maps/) · [高德地图](https://lbs.amap.com/)")
+            OperatorMarkCredits()
             Text("新加坡车站出口 · [Land Transport Authority](https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view) · [Singapore Open Data Licence](https://data.gov.sg/open-data-licence)")
             Text("车次与径路 · [中国铁路地图](https://cnrail.geogv.com/) · [Jeremy Gao](https://github.com/wensimehrp/chinese-railway-gtfs)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。本机时刻库 · [路路通](http://www.lltskb.com/)")
             Text("卫星陆界 · 天地图 / [干旱区生态与资源科学数据中心](https://dcxjegi.cn/portal/metadata/899cdd10-14f1-4cfa-8a97-c652f59e7b4e) · CC BY 4.0。其他陆界参考 [UN Map](https://www.arcgis.com/home/item.html?id=ad0c649755114b3cb3be0091696129df)，国名参考 [联合国 M49](https://unstats.un.org/unsd/methodology/m49/overview/?lang=zh)。藏南地名取自民政部六批公告。")
@@ -98,7 +99,7 @@ struct AtlasGuideReader: View {
                                 }.padding(.vertical,5)
                             }
                         }
-                        let showCredits=query.isEmpty || "地图来源与版权 署名 影像 地名 Esri Vantor Earthstar OpenStreetMap OSM OpenMapTiles OpenFreeMap VersaTiles 高德 Apple 许可 credits".localizedStandardContains(query)
+                        let showCredits=query.isEmpty || "地图来源与版权 运营商 标志 署名 影像 地名 Esri Vantor Earthstar OpenStreetMap OSM OpenMapTiles OpenFreeMap VersaTiles 高德 Apple 许可 credits".localizedStandardContains(query)
                         if showCredits {
                             DisclosureGroup("地图来源与版权") { mapCredits.padding(.vertical,8) }
                         }
@@ -124,5 +125,40 @@ struct AtlasGuideReader: View {
         .frame(minWidth:440,idealWidth:570,minHeight:430,idealHeight:620)
         #endif
         .task { do { guide = try AtlasReaderGuide.load() } catch { failed = true } }
+    }
+}
+
+private struct OperatorMarkCredits: View {
+    struct Credit: Decodable, Identifiable {
+        let id, name, sourceTerms, source: String
+        let filePage, attribution, licenseURL: String?
+    }
+    @State private var expanded = false
+    private static let items: [Credit] = {
+        for folder in ["Resources", nil] {
+            if let url = Bundle.main.url(forResource: "operator-marks-licenses", withExtension: "json", subdirectory: folder),
+               let data = try? Data(contentsOf: url),
+               let list = try? JSONDecoder().decode([Credit].self, from: data) { return list }
+        }
+        return []
+    }()
+    var body: some View {
+        DisclosureGroup("运营商标志来源与许可", isExpanded: $expanded) {
+            if expanded {
+                Text("图形经裁边、缩放或转换为 PNG。商标归各权利人，许可相同的衍生图形沿用原许可。")
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(Self.items) { item in
+                        VStack(alignment: .leading) {
+                            Text(item.name)
+                            if let author = item.attribution { Text(author) }
+                            if let url = URL(string: item.filePage ?? item.source) { Link("图形来源", destination: url) }
+                            if let path = item.licenseURL, let url = URL(string: path) {
+                                Link(item.sourceTerms, destination: url)
+                            } else { Text(item.sourceTerms) }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

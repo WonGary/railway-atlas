@@ -1,11 +1,12 @@
 const VERSION = "1.1.4";
 if(typeof importScripts==="function")importScripts("station-directory/rail-offline/version.js");
-const SHELL = `railway-atlas-web-${VERSION}-5-${self.railOfflineEdition}-stable-catalog2-frontiers3-profile3-ops9-corridors2-vista2-credits-release`;
+const SHELL = `railway-atlas-web-${VERSION}-6-${self.railOfflineEdition}-stable-catalog2-frontiers3-profile3-ops9-corridors2-vista2-credits-marks2`;
 // Retain immutable track, station and timetable chunks. City projections are versioned below.
 const DETAILS = "railway-atlas-detail-0.7.0";
 const base = self.registration.scope;
 const address = path => new URL(path, base).href;
 const coreFiles = [
+  "operator-marks.js","data/operator-marks.json","licenses/operator-marks.json",
   "assistant-stream.js","roam-encoding.js","roam-feed.js","games/chronology.json",
   ...["index.html","viewer.css","viewer.js","README.md","pack.js","map-bridge.js","catalog.json","packs.json","coarse.json","pins.json","extras.json","version.js",...Array.from({length:16},(_,i)=>`shape-${String(i).padStart(2,"0")}.json`)].map(n=>"station-directory/rail-offline/"+n),
   "assistant-reader/markdown-it.min.js","assistant-reader/render.js","assistant-reader/reader.css",
@@ -94,7 +95,7 @@ self.addEventListener("activate", event => {
     const active=await caches.open(SHELL);
     for(const key of available){
       if(key===SHELL||!key.startsWith("railway-atlas-web-"))continue;
-      const sameBuild=key.startsWith("railway-atlas-web-1.1.4-5-")||key.startsWith("railway-atlas-web-1.1.4-3-")||(key.startsWith("railway-atlas-web-1.1.4-1-")&&key.endsWith("-ops9"))||key.startsWith("railway-atlas-web-1.1.4-2-");
+      const sameBuild=key.startsWith("railway-atlas-web-1.1.4-6-")||key.startsWith("railway-atlas-web-1.1.4-5-")||key.startsWith("railway-atlas-web-1.1.4-3-")||(key.startsWith("railway-atlas-web-1.1.4-1-")&&key.endsWith("-ops9"))||key.startsWith("railway-atlas-web-1.1.4-2-");
       if(!sameBuild&&!key.startsWith("railway-atlas-web-1.1.3-1-"))continue;
       const old=await caches.open(key);
       for(const path of serviceTables){

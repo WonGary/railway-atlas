@@ -36,7 +36,7 @@ struct FeatureInspectorModel {
             ?? (speedFields.isEmpty ? "未标注" : "无明确数值")
     }
 
-    private static let operatorKeys = ["operator:zh", "operator", "operator:en"]
+    private static let operatorKeys = ["operator:zh-Hans", "operator:zh", "operator", "operator:en", "primary_operator"]
     private var ownOperator: String? { Self.firstValue(Self.operatorKeys, in: tags) }
     var usesRouteOperators: Bool { ownOperator == nil && !operators.isEmpty }
     var operators: [String] {
@@ -46,7 +46,7 @@ struct FeatureInspectorModel {
             .filter { seen.insert($0).inserted }
     }
     static func systemLabel(_ tags:[String:String]) -> String? {
-        firstValue(["network:zh-Hans","network:zh","network","operator:zh","operator"], in:tags)
+        firstValue(["network:zh-Hans","network:zh","network","network:en"] + operatorKeys, in:tags)
     }
 
     var systemName:String? {

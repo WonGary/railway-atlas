@@ -1,11 +1,11 @@
 {
-  "edition": "1.1.4 · 构建 5",
+  "edition": "1.1.4 · 构建 6",
   "candidate": {
     "version": "1.1.4",
-    "build": "5",
+    "build": "6",
     "channel": "稳定版",
     "public": true,
-    "asOf": "2026-12-28"
+    "asOf": "2026-12-29"
   },
   "topics": [
     {

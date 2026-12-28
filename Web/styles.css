@@ -1613,3 +1613,14 @@ body:has(#playbackBar:not([hidden],[data-ui-folded])) .app-toast:not([data-ui-fo
 
 .map-readouts .rail-credit {display:flex;gap:2px 8px;flex-wrap:wrap;justify-content:flex-end}
 @media(max-width:600px){.map-readouts .rail-credit {width:max-content;max-width:calc(100vw - 20px);flex-direction:column;align-items:flex-end}}
+
+/* Preserve the original text and give dark and light marks the same backing. */
+.operator-marks:not(:empty) {
+  display:inline-flex;gap:4px;vertical-align:middle;margin-inline-end:7px;
+  align-items:center;flex-wrap:wrap;max-width:100%;
+}
+.operator-marks img {
+  display:block;box-sizing:border-box;height:24px;max-width:48px;object-fit:contain;
+  background:#fff;padding:3px;border:1px solid #0b243517;border-radius:6px;
+}
+.info-value .operator-marks img {height:29px;min-width:29px;border-radius:8px}

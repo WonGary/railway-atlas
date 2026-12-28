@@ -292,7 +292,11 @@ const StationOperations = (() => {
     const details=r.note??r.detail.split(" · ").slice(1).join(" · ");
     right.append(head,node("div",r.to?"往 "+r.to:"目的地未标注","departure-destination"));
     const note=[r.operator,details].filter(Boolean).join(" · ");
-    if(note)right.append(node("small",note,"departure-annotation"));
+    if(note) {
+      const annotation=node("small",note,"departure-annotation");
+      globalThis.OperatorMarks?.mark(annotation,r.operator);
+      right.append(annotation);
+    }
     el.append(left,right);return el;
   }
   async function majorPanel(p,signal,active,container,board,search){
@@ -619,7 +623,11 @@ const StationOperations = (() => {
         if(!active())return;
         summary.replaceChildren();
         if(board.identity!==$("infoTitle").textContent)summary.append(node("strong",board.identity));
-        if(board.agency)summary.append(node("small","车站管理方 · "+board.agency));
+        if(board.agency){
+          const manager=node("small","车站管理方 · "+board.agency);
+          globalThis.OperatorMarks?.mark(manager,board.agency);
+          summary.append(manager);
+        }
         status.textContent=(loading||catalogLoading?"正在补充资料… · ":"")+board.routes.length+" 条站区线路关系 · "+(board.departures.length?board.departures.length+" 条其他发车记录":"地图资料");
         const all=[...board.routes,...board.departures];
         const ops=[...new Set(all.map(r=>r.operator).filter(Boolean))].sort();
@@ -633,7 +641,9 @@ const StationOperations = (() => {
         if(departures.length)output.append(node("h4","近期发车 · 车站当地时间"));
         for(const d of departures.slice(0,limit)){
           const item=node("article");
-          item.append(node("b",d.when+" · "+d.service),node("div",[d.operator,d.to&&"往 "+d.to].filter(Boolean).join(" · ")),node("small",d.detail));output.append(item);
+          item.append(node("b",d.when+" · "+d.service),node("div",[d.operator,d.to&&"往 "+d.to].filter(Boolean).join(" · ")),node("small",d.detail));
+          globalThis.OperatorMarks?.mark(item.children[1],d.operator);
+          output.append(item);
         }
         const lines=board.routes.filter(matches);
         if(lines.length)list.append(node("h4","本站及同站区 · OSM 线路"));
@@ -642,6 +652,7 @@ const StationOperations = (() => {
           const sub=[r.operator||"运营商未标注",r.network!==r.operator?r.network:"",r.period,r.interval&&"标注间隔 "+r.interval].filter(Boolean);
           item.append(button(r.name,()=>RailMapLayers.inspect(r.name,{railway:"rail"},false,L.latLng(p.lat,p.lon),
             {routeChoices:[{id:r.id,name:r.name,tags:{route:r.mode,operator:r.operator,network:r.network,ref:r.ref,from:r.from,to:r.to,"atlas:routeSource":"OSM · QLever"}}],openService:true})),node("small",sub.join(" · ")));
+          globalThis.OperatorMarks?.mark(item.lastElementChild,r.operator || r.network);
           list.append(item);
         }
         if(lines.length>limit||departures.length>limit)list.append(button("显示更多",()=>{limit+=25;render()}));
