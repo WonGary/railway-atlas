@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>世界轨道图册 · 铁道漫游</title>
+<style>
+:root{color-scheme:light dark;--paper:#f4f5f1;--card:white;--ink:#162e35;--dim:#526568;--edge:#d6e0de;--accent:#00695f}
+@media(prefers-color-scheme:dark){:root{--paper:#101e22;--card:#172a30;--ink:#edf6f5;--dim:#b2c7c7;--edge:#385155;--accent:#79ded3}}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}main{max-width:1240px;margin:auto;padding:24px 4% 52px}
+header{background:#103e46;color:#fff;border-radius:22px;padding:28px 30px;position:relative;overflow:hidden;isolation:isolate}
+svg{position:absolute;right:-34px;bottom:0;height:100%;z-index:-1}
+small,.k{font-size:13px;letter-spacing:.04em}h1{font-size:clamp(27px,4vw,43px);margin:10px 0 5px}header div{color:#c6e8e6;font-size:15px;max-width:65%}
+form{display:grid;grid-template-columns:2fr 1.2fr 1fr 1fr auto;gap:8px;margin:20px 0 14px}
+input,button,select{font:inherit;background:var(--card);color:inherit;border:1px solid var(--edge);border-radius:12px;min-width:0;padding:11px}
+button,select{cursor:pointer}button:hover,a:hover{color:var(--accent)}:focus-visible{outline:3px solid #d88b26;outline-offset:2px}
+aside,footer{color:var(--dim);font-size:14px}#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:14px;margin:16px 0}
+article{background:var(--card);padding:18px;border-radius:16px;border:1px solid var(--edge);overflow-wrap:anywhere;display:flex;flex-direction:column;gap:7px;max-width:100%}
+.k{color:var(--accent);font-weight:650}h2{font-size:20px;line-height:1.3;margin:0}p,summary{font-size:14px;color:var(--dim);margin:0}summary{cursor:pointer}
+a{color:var(--accent);text-underline-offset:3px}details{margin-top:auto;padding-top:8px;font-size:14px}section{display:flex;align-items:center;gap:12px;margin-top:6px;font-size:15px}
+img,.empty{width:76px;height:50px;object-fit:contain;background:white;border-radius:9px;padding:6px;border:1px solid #e1e7e7;flex:none}
+.empty{color:var(--dim);background:var(--paper);border-color:var(--edge);text-align:center;font-size:12px;line-height:36px}
+#more{display:block;margin:0 auto 18px;padding:10px 24px}#more[hidden]{display:none}
+@media(max-width:840px){form{grid-template-columns:1fr 1fr}input{grid-column:1/-1}header{padding:20px}svg{opacity:.34}header div{max-width:100%}main{padding-top:12px}}
+</style>
+<main><header><svg viewBox="0 0 420 180" fill="none" stroke-width="7" aria-hidden="true">
+<path stroke="#76cec1" d="M22 195L170 47Q182 35 200 35H436"/><path stroke="#ffb759" d="M55 -20L163 88Q178 103 196 103H290L398 211"/><path stroke="#78a9d0" d="M144 203L367 -20"/>
+<g fill="white" stroke="#103e46" stroke-width="4"><circle cx="143" cy="68" r="10"/><circle cx="244" cy="103" r="10"/><circle cx="312" cy="35" r="10"/><circle cx="89" cy="128" r="8"/><circle cx="332" cy="145" r="8"/></g></svg>
+<small>铁道漫游　 /　 交通标志档案</small><h1>世界轨道图册</h1><div id="intro">正在读取本地图册…</div></header>
+<form><input type="search" id="q" placeholder="搜城市、系统、公司或简称" aria-label="关键词"><select id="type" aria-label="资料范围"></select><select id="reg" aria-label="国家和地区"></select><select id="mode" aria-label="图形状态"><option value="">全部状态</option><option value="yes">本册有图</option><option value="no">本册无图</option><option value="gap">待匹配</option><option value="pub">公开附图</option></select><button type="reset">重置</button></form>
+<aside aria-live="polite"></aside><div id="grid"></div><button id="more" hidden>继续显示</button>
+<footer>记录按来源分别保留，同一城市、公司或线路可能出现多次。资料含历史机构和旧线，不能用来判断当天是否运行。网络、共用标识和关联品牌均不能单独证明承运关系。<br>列表节选及整理自 <a href="https://en.wikipedia.org/wiki/List_of_metro_systems">Wikipedia 贡献者</a>（<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>），<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>（ODbL）及 Wikidata（CC0）。各标志来源和许可见详情。点击来源才会访问外部网站。</footer></main>
+<script>
+const $=id=>document.getElementById(id),types={all:'全部资料',metro:'全球地铁',tram:'有轨电车与轻轨',rail:'市郊与通勤铁路',marks:'标志库',country:'各地铁路网',company:'铁路机构资料',wd:'铁路公司图源',mono:'单轨',city:'补充城市',osm:'应用线路 · 11月25日',jp:'日本都市圈 · 历史表',cn:'中国城市轨道',us:'美国城市轨道',ca:'加拿大城市轨道',apm:'机场捷运'};
+const lang=new Intl.DisplayNames(['zh-CN'],{type:'region'}),place=c=>c.split('/').map(x=>x==='EU'?'跨国':lang.of(x)).join(' / ');
+function el(tag,text,cls){let e=document.createElement(tag);if(cls)e.className=cls;e.textContent=text||'';return e}
+function link(parent,title,url){if(!url||!url.startsWith('https://'))return;const a=el('a',title+' ↗');a.target='_blank';a.rel='noopener noreferrer';a.href=url;parent.append(a,'　')}
+async function start(){
+ const [world,marks]=window.archive||await Promise.all(['world','catalog'].map(x=>fetch(x+'.json').then(r=>r.json())));
+ const map=new Map(marks.map(m=>[m.id,m])),has=m=>!!(m.src||m.included),rows=world.records.concat(marks.map(m=>({type:'marks',country:m.region,name:m.aliases[0],marks:[m.id],operators:[],basis:m.category,link:m.reference})));
+ $('intro').textContent=marks.length+' 项标志记录　·　'+marks.filter(has).length+' 项附图　·　'+world.records.length+' 条目录资料';
+ const norm=s=>s.normalize('NFKC').toLowerCase().replace(/\s/g,'');
+ for(let r of rows){r.art=r.marks.map(k=>map.get(k));r.key=norm([r.country,place(r.country),r.zh,r.city,r.name,...r.operators,...r.art.flatMap(m=>[m.id,...m.aliases])].join(' '))}
+ for(let [k,n] of Object.entries(types))$('type').add(new Option(n,k));
+ $('reg').add(new Option('全部地区',''));for(let c of [...new Set(rows.flatMap(r=>r.country.split('/')))].sort((a,b)=>place(a).localeCompare(place(b),'zh'))) $('reg').add(new Option(place(c),c));
+ function card(r){
+  const a=el('article'),d=el('details');a.append(el('div',place(r.country)+' · '+types[r.type],'k'),el('h2',[r.zh,r.city].filter(Boolean).join(' ')||r.name));
+  if(r.city||r.zh)a.append(el('strong',r.name));if(r.operators.length)a.append(el('p',(r.type==='country'?'机构示例 · ':'')+r.operators.join(' / ')));
+  if(!r.art.length)a.append(el('p',r.file?'有图源，待核对':'待匹配标志'));
+  d.append(el('summary','资料与出处'));link(d,'资料',r.link);link(d,'图源',r.file);
+  const source=world.sources[r.type];if(source&&source.href!==r.link&&r.type!=='city')link(d,'原表',source.href);
+  for(let m of r.art){
+   let s=el('section'),text=el('div',m.aliases[0]);text.append(el('p',(r.type==='osm'?(r.operators.some(o=>m.aliases.includes(o))?'资料匹配':'关联标识'):r.basis)+(m.included?' · 公开附图':' · 仅供查阅')));
+   if(has(m)){const im=new Image();im.alt=m.aliases[0];im.onerror=()=>im.replaceWith(el('span','缺图','empty'));im.src=m.src||'logos/'+m.id+'.png';s.append(im)}else s.append(el('span','仅索引','empty'));
+   s.append(text);a.append(s);d.append(el('p',m.aliases.join(' · ')),el('p',[m.origin,m.attribution,m.sourceTerms].filter(Boolean).join(' · ')));link(d,'标志',m.filePage||m.source);link(d,'许可',m.licenseURL)
+  }a.append(d);return a
+ }
+ let matches=[],pos=0;
+ function page(){const next=matches.slice(pos,pos+48);$('grid').append(...next.map(card));pos+=next.length;$('more').hidden=pos>=matches.length;document.querySelector('aside').textContent='匹配 '+matches.length+' 条　·　已显示 '+pos+' 条'}
+ function draw(){const t=$('type').value,c=$('reg').value,q=norm($('q').value),mode=$('mode').value;matches=rows.filter(r=>(t==='all'||r.type===t)&&(!c||r.country.split('/').includes(c))&&r.key.includes(q)&&(!mode||(mode==='yes'?r.art.some(has):mode==='no'?!r.art.some(has):mode==='pub'?r.art.some(m=>m.included):!r.art.length)));pos=0;$('grid').replaceChildren();page();if(!matches.length)$('grid').textContent='没有匹配记录。试试英文地名或重置筛选。'}
+ $('more').onclick=page;let form=document.querySelector('form');form.oninput=draw;form.onreset=()=>setTimeout(draw,0);form.onsubmit=e=>e.preventDefault();draw()
+}
+start().catch(e=>{$('intro').textContent='未能读取目录。请打开离线单文件，或通过本地 HTTP 服务浏览。';console.error(e)})
+</script></html>

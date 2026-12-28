@@ -37,7 +37,7 @@ const $=s=>document.querySelector(s);
 const display=new Intl.DisplayNames(['zh-Hans'],{type:'region'});
 const norm=s=>s.normalize("NFKC").toLowerCase().replace(/\s+/g,'');
 const code=k=>k==='EU'?'跨国':display.of(k);
-const categories=['全部','地铁与城轨','铁路','快速公交','公交与综合交通'];
+const categories=['全部','地铁与城轨','有轨电车与轻轨','铁路','快速公交','公交与综合交通'];
 const create=(tag,txt,cls)=>{const o=document.createElement(tag);o.textContent=txt||'';o.className=cls||'';return o};
 function art(r){
   const a=create('span','','art'),im=new Image();

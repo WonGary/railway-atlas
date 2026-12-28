@@ -39,10 +39,10 @@ function testContext(online){
     ["JR West","jrw"],["JR東日本","jre"],["JR北海道","jrh"],["JR四国","jrs"],["JR九州","jrq"],["JR貨物","jrf"],
     ["厦门BRT","xmbrt"],["JR東日本;JR西日本；JR 東日本","jre","jrw"]
   ];
-  const review=[["BJMTR","bjmtr"],["LCR","lcr"],["广州BRT","gbrt"],["郑州快速公交","zzbrt"]];
+  const review=[["南昌中铁穗城轨道交通建设运营有限公司","crsr"],["CRSR","crsr"],["BJMTR","bjmtr"],["LCR","lcr"],["广州BRT","gbrt"],["郑州快速公交","zzbrt"]];
   for(const [name,...want] of local)assert.deepEqual(await api.lookup(name),want,name);
   for(const [name,...want]of review)assert.deepEqual(await api.lookup(name),full?want:[],name);
-  for(const s of ["","BRT","地铁","上海申凯公共交通运营管理有限公司","南昌中铁穗城轨道交通建设运营有限公司","北京京城地铁有限公司","CRRC","JR East Logistics","__proto__","constructor","<img src=x>"])
+  for(const s of ["","BRT","地铁","上海申凯公共交通运营管理有限公司","南昌中铁穗城设备维修公司","北京京城地铁有限公司","CRRC","JR East Logistics","__proto__","constructor","<img src=x>"])
     assert.deepEqual(await api.lookup(s),[],s);
   assert.equal(api.count(),1);
   assert.deepEqual(await testContext(false).lookup("北京地铁"),[]);
