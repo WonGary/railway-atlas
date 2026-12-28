@@ -50,6 +50,8 @@ struct FeatureInspectorContent: View {
         )
         VStack(alignment: .leading, spacing: 12 * uiScale) {
             heading(model)
+                .padding(10)
+                .background(Color.railwayAccent.opacity(0.09),in:RoundedRectangle(cornerRadius:13))
             if model.isStation {
                 CorridorStationView(item:item).id(item.id)
                 StationOperationsPanel(item:item).id(item.id)
@@ -168,6 +170,20 @@ struct FeatureInspectorContent: View {
 
     private func heading(_ model: FeatureInspectorModel) -> some View {
         VStack(alignment: .leading, spacing: 5 * uiScale) {
+            if let network = model.systemName {
+                HStack(alignment:.center,spacing:6) {
+                    OperatorStamp(name:network)
+                    if !model.isStation, let ref = FeatureInspectorModel.nonempty(model.tags["ref"]),
+                       ref.count <= 8, let colour = model.featureColor {
+                        Spacer(minLength:0)
+                        HStack(spacing:4) {
+                            FeatureInspectorSwatch(color:colour)
+                            Text(ref).atlasFont(.subheadline.weight(.bold))
+                        }
+                        .padding(5).background(.background,in:RoundedRectangle(cornerRadius:7))
+                    }
+                }
+            }
             FeatureInspectorText(value: model.name, font: .system(size: 17, weight: .semibold))
                 .textSelection(.enabled)
                 .accessibilityAddTraits(.isHeader)
@@ -217,7 +233,7 @@ struct FeatureInspectorContent: View {
     private func essentials(_ model: FeatureInspectorModel) -> some View {
         VStack(alignment: .leading, spacing: 10 * uiScale) {
             VStack(alignment: .leading, spacing: 2 * uiScale) {
-                FeatureInspectorText(value: "最高标注速度", font: .caption2)
+                Label("最高标注速度",systemImage:"speedometer").atlasFont(.caption2)
                     .foregroundStyle(.secondary)
                 // Text can wrap the unit, unlike an intrinsic-width metric HStack.
                 (
@@ -231,8 +247,9 @@ struct FeatureInspectorContent: View {
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
             }
+            .padding(10).background(.quaternary.opacity(0.35),in:RoundedRectangle(cornerRadius:10))
             VStack(alignment: .leading, spacing: 3 * uiScale) {
-                FeatureInspectorText(value: model.usesRouteOperators ? "所属线路运营方" : "运营方", font: .caption2)
+                Label(model.usesRouteOperators ? "所属线路运营方" : "运营方",systemImage:"building.2.fill").atlasFont(.caption2)
                     .foregroundStyle(.secondary)
                 FeatureInspectorText(value: model.operators.isEmpty ? "未标注" : model.operators.joined(separator: "\n"),
                                      font: .subheadline.weight(.semibold))
@@ -243,6 +260,7 @@ struct FeatureInspectorContent: View {
                         .textSelection(.enabled)
                 }
             }
+            .padding(10).background(.quaternary.opacity(0.35),in:RoundedRectangle(cornerRadius:10))
         }
     }
 
@@ -320,7 +338,12 @@ struct FeatureInspectorContent: View {
 
     private func focusButton(_ route: RailRoute, compact: Bool) -> some View {
         Button { store.focusRelation(route) } label: {
-            FeatureInspectorRouteMarker(route: route, compactTitle: compact ? routeTitle(route) : nil)
+            VStack(alignment:.leading,spacing:5) {
+                if !compact, let network = FeatureInspectorModel.systemLabel(route.tags) {
+                    OperatorStamp(name:network)
+                }
+                FeatureInspectorRouteMarker(route: route, compactTitle: compact ? routeTitle(route) : nil)
+            }
         }.buttonStyle(.plain).help("查看\(routeTitle(route))的线路走向和站点")
     }
 

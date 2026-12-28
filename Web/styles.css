@@ -1427,7 +1427,7 @@ body:has(#playbackBar:not([hidden],[data-ui-folded])) .app-toast:not([data-ui-fo
 #stationSearch{min-height:42px;padding-inline:12px;font-size:calc(14px * var(--font-factor));border:1px solid var(--line);background:var(--ui-raise)}
 #stationSearch:focus-visible{box-shadow:0 0 0 3px var(--ui-accent-soft);outline:1px solid var(--accent);outline-offset:0}
 #workspacePanel #intlRoutes{border:0;background:transparent;padding:0;margin:1px 0 0}
-#workspacePanel #intlRoutes>summary{display:flex;align-items:flex-start;justify-content:center;flex-direction:column;gap:6px;isolation:isolate;position:relative;overflow:hidden;min-height:103px;border-radius:15px;padding:15px 15px 37px;margin:0;background:#0a323c;color:#fff;list-style:none;cursor:pointer}
+#workspacePanel #intlRoutes>summary{display:flex;align-items:flex-start;justify-content:center;flex-direction:column;gap:6px;isolation:isolate;position:relative;overflow:hidden;min-height:103px;border-radius:15px;padding:15px 15px 37px;margin:0;background:#101e3b;color:#fff;list-style:none;cursor:pointer}
 #workspacePanel #intlRoutes>summary::before{display:none}
 #workspacePanel #intlRoutes>summary::after{content:"";position:absolute;right:14px;top:18px;width:8px;height:8px;border:solid #ffffffca;border-width:0 2px 2px 0;transform:rotate(-45deg)}
 #workspacePanel #intlRoutes[open]>summary::after{transform:rotate(45deg)}
@@ -1604,3 +1604,12 @@ body:has(#playbackBar:not([hidden],[data-ui-folded])) .app-toast:not([data-ui-fo
  #playbackBar #nextStopInfo{font-size:min(16px,var(--fs-note))}
 }
 #intlChoices .intl-choice>span>span{display:inline-block;max-width:100%;overflow-wrap:anywhere}
+
+.map-readouts .rail-credit {
+  background:rgba(255,255,255,.94);color:#163847;border-radius:5px;padding:3px 6px;
+  font:11px/1.35 system-ui,sans-serif;max-width:100%;text-align:right;
+}
+.rail-credit a {color:inherit;text-decoration:underline;text-underline-offset:2px}
+
+.map-readouts .rail-credit {display:flex;gap:2px 8px;flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:600px){.map-readouts .rail-credit {width:max-content;max-width:calc(100vw - 20px);flex-direction:column;align-items:flex-end}}

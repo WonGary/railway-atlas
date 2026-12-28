@@ -377,6 +377,23 @@ final class StationBoardUITests: XCTestCase {
                 XCTAssertTrue(app.buttons["gpt-send"].waitForExistence(timeout: 10), app.debugDescription)
                 tap(app.buttons["关闭"], in: app)
             }
+            if !entry.isHittable {
+                let header=app.buttons["sidebar-close"]
+                XCTAssertTrue(header.waitForExistence(timeout:10))
+                let x=app.frame.midX
+                let top=header.frame.minY-15
+                let start=app.coordinate(withNormalizedOffset:CGVector(dx:0,dy:0)).withOffset(CGVector(dx:x,dy:top))
+                let end=app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.08))
+                start.press(forDuration:0.16,thenDragTo:end,withVelocity:.slow,thenHoldForDuration:0.25)
+                let settling=Date().addingTimeInterval(6)
+                while !entry.isHittable && Date()<settling {
+                    RunLoop.current.run(until:Date().addingTimeInterval(0.20))
+                }
+                let shot=XCTAttachment(screenshot:app.screenshot())
+                shot.name="Station directory after expanding sheet"
+                shot.lifetime = .keepAlways
+                add(shot)
+            }
             tap(entry, in: app, scrolling: inspector)
             let search = app.textFields["station-board-search"]
             XCTAssertFalse(search.exists)

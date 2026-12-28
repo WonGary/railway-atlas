@@ -73,6 +73,8 @@ struct LayerControlsContent: View {
                 else { collapsedSections.insert(section) }
             } label: {
                 HStack(spacing: 7 * uiScale) {
+                    Image(systemName:section.travelIcon).foregroundStyle(Color.railwayAccent)
+                        .frame(width:18).accessibilityHidden(true)
                     Text(section.title).atlasFont(.subheadline.weight(.semibold))
                     Spacer(minLength: 4 * uiScale)
                     Text(value(for: section)).atlasFont(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
@@ -102,11 +104,11 @@ struct LayerControlsContent: View {
         case .visibility: return store.automaticDetail ? "随缩放" : "手动"
         case .national: return store.showsNationalMetroOverview ? "开" : "关"
         case .speeds:
-            return "\(RailCategory.speedCategories.filter { store.categories.contains($0) }.count) / \(RailCategory.speedCategories.count)"
+            return "已选 \(RailCategory.speedCategories.filter { store.categories.contains($0) }.count) / \(RailCategory.speedCategories.count)"
         case .purpose:
             let all = RailCategory.allCases.filter { !RailCategory.speedCategories.contains($0) }
-            return "\(all.filter { store.categories.contains($0) }.count) / \(all.count)"
-        case .networks: return "\(store.networks.count) / \(RailNetwork.allCases.count)"
+            return "已选 \(all.filter { store.categories.contains($0) }.count) / \(all.count)"
+        case .networks: return "已选 \(store.networks.count) / \(RailNetwork.allCases.count)"
         case .colours: return store.showsMetroColors ? "线路色" : "统一色"
         case .routes:
             return store.urbanRoutes.isEmpty ? ""
@@ -284,6 +286,7 @@ struct LayerControlsContent: View {
             set: { store.setCategory(category, visible: $0) }
         )) {
             HStack(alignment: .top, spacing: 7 * uiScale) {
+                Image(systemName:category.travelIcon).frame(width:16).accessibilityHidden(true)
                 LayerControlsLegendSample(category: category)
                     .atlasFrame(width: 28, height: 14)
                 VStack(alignment: .leading, spacing: 2 * uiScale) {
@@ -309,7 +312,10 @@ struct LayerControlsContent: View {
             set: { store.setNetwork(network, visible: $0) }
         )) {
             VStack(alignment: .leading, spacing: 2 * uiScale) {
-                LayerControlsText(value: network.title, font: .subheadline)
+                HStack(spacing:6) {
+                    Image(systemName:network.travelIcon).frame(width:18).foregroundStyle(Color.railwayAccent).accessibilityHidden(true)
+                    LayerControlsText(value: network.title, font: .subheadline)
+                }
                 if store.automaticDetail && store.networks.contains(network) && !store.networkVisible(network) {
                     note("自动隐藏 · Z\(RailDisplayPolicy.minimumZoom(network))+ 显示")
                 }
@@ -503,5 +509,20 @@ private struct LayerControlsLegendSample: View {
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+private extension LayerControlsSection {
+    var travelIcon:String {
+        switch self {
+        case .basemap: "map.fill"
+        case .national: "globe.asia.australia.fill"
+        case .visibility: "eye.fill"
+        case .speeds: "speedometer"
+        case .purpose: "shippingbox.fill"
+        case .networks: "tram.fill"
+        case .colours: "paintpalette.fill"
+        case .routes: "point.topleft.down.to.point.bottomright.curvepath"
+        }
     }
 }

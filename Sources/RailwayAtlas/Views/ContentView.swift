@@ -529,7 +529,7 @@ struct DataControls: View {
                     .disabled(store.nationalMetroLoading || store.nationalMetroWork != nil)
             }
             Toggle("在线时每日自动更新城轨",isOn:$metroAuto).atlasControlSize(.small)
-            Text("只下载有变化的城市或网络。更新期间仍可查看原有概览。")
+            Text("来源为 OpenStreetMap。按铁道漫游发布的资料日期，只下载有变化的城市或网络。")
                 .atlasFont(.caption2).foregroundStyle(.secondary)
             MetroCityBrowser()
             Divider()
@@ -565,22 +565,30 @@ struct DataControls: View {
                     Label("更新当前视野", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
                 }.buttonStyle(.borderedProminent).disabled(store.mapMode != .apple)
             }
-            DisclosureGroup("数据服务 · 自动切换备用源") {
+            DisclosureGroup("地图数据与备用来源") {
                 VStack(alignment: .leading, spacing: 10 * uiScale) {
+                    if store.mapMode == .apple {
+                        Label("当前 Z\(store.tileZoom) · 备用瓦片 \(store.fallbackTiles) 块",systemImage:"map")
+                            .atlasFont(.caption.weight(.semibold))
+                        if store.tileZoom < 12 {
+                            Text(store.tileZoom < 8 ? "继续放大到 Z8 查看备用轨道，到 Z12 查看车站。" : "继续放大到 Z12 查看备用车站。")
+                                .atlasFont(.caption).fixedSize(horizontal:false,vertical:true)
+                        }
+                    }
                     ForEach(store.sourceStates) { source in
                         VStack(alignment: .leading, spacing: 3 * uiScale) {
                             Text(source.name).atlasFont(.caption.weight(.medium))
-                            Text(source.status).atlasFont(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                            Text(source.status).atlasFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                         }
                     }
-                    Text("铁路主源较慢时，约 1 秒后启动备用源并采用先到的数据。地铁整线与轨道并行加载，失败自动换源。\n配色：官方表、Wikidata / Wikipedia、RMG 中文服务与 GitHub Pages、OSM。")
+                    Text("地铁整线另查 Overpass。\n配色：官方表、Wikidata / Wikipedia、RMG 中文服务与 GitHub Pages、OSM。")
                         .atlasFont(.caption2).foregroundStyle(.secondary)
-                    Text("全国地铁概览可本地显示；其他全国铁路使用主源或其缓存。备用车站需进一步放大。")
+                    Text("远景可打开全国地铁概览或使用铁路离线包。备用源可能缺少速度等属性。")
                         .atlasFont(.caption2).foregroundStyle(.secondary)
                     Divider()
                     Text("OpenRailwayMap 兼容矢量服务").atlasFont(.caption)
                     TextField("https://…", text: $store.sourceDraft).textFieldStyle(.roundedBorder)
-                    Button("填入 OpenRailwayMap 官方地址") { store.sourceDraft = RailwayTileRepository.defaultSource }
+                    Button("填入默认地址（不改变暂停状态）") { store.sourceDraft = RailwayTileRepository.defaultSource }
                     Button("使用此服务") { store.applySource() }
                     Link("服务与缓存使用说明", destination: URL(string: "https://github.com/hiddewie/OpenRailwayMap-vector/blob/master/USAGE.md")!)
                         .atlasFont(.caption2)

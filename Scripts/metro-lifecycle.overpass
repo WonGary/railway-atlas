@@ -1,0 +1,7 @@
+[out:json][timeout:150][maxsize:536870912];
+area["ISO3166-1"~"^(CN|HK|MO|TW)$"]->.a;
+rel(area.a)["type"="route"]["route"~"^(subway|light_rail|tram|monorail)$"]->.routes;
+.routes out geom;
+rel(br.routes)["type"="route_master"];out body;
+way(r.routes);out tags;
+rel(21045624);out tags;

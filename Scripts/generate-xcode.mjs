@@ -60,6 +60,7 @@ const iosResources = fs.readdirSync(path.join(sourceRoot, "Resources"), {withFil
   .map(relative => object(relative, `isa = PBXFileReference; lastKnownFileType = file; path = ${quote(relative)}; sourceTree = SOURCE_ROOT;`));
 iosResources.push(object("world-stations", 'isa = PBXFileReference; lastKnownFileType = folder; path = Sources/RailwayAtlas/Resources/world-stations; sourceTree = SOURCE_ROOT;'));
 iosResources.push(object("games-page", 'isa = PBXFileReference; lastKnownFileType = folder; path = Sources/RailwayAtlas/Resources/RailGames; sourceTree = SOURCE_ROOT;'));
+iosResources.push(object("travel-prints", 'isa = PBXFileReference; lastKnownFileType = folder; path = Sources/RailwayAtlas/Resources/TravelPrints; sourceTree = SOURCE_ROOT;'));
 iosResources.push(object("assistant-reader", 'isa = PBXFileReference; lastKnownFileType = folder; path = Web/assistant-reader; sourceTree = SOURCE_ROOT;'));
 const catalog = object("catalog", 'isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Design/Assets.xcassets; sourceTree = SOURCE_ROOT;');
 object("package", 'isa = XCLocalSwiftPackageReference; relativePath = ".";');

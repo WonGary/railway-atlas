@@ -347,7 +347,7 @@ public actor RailwayTileRepository {
         if let previous, let features = try? decodedCache(previous,key:key,source:source) {
             return RailTileResult(key: key, features: features, cached: true, stale: true)
         }
-        if primaryPaused(source) {throw DataError.invalid("主图源未允许当前应用访问，已保留本地资料。")}
+        if primaryPaused(source) {throw DataError.invalid("主图源已暂停，现有缓存与离线包仍可用。")}
         throw DataError.invalid(key.layer.isStations
             ? "主图源暂不可用，放大可查看本地车站快照。"
             : "详细铁路暂不可用，保留本地概览和已有缓存。")
@@ -526,6 +526,10 @@ public actor RailwayTileRepository {
             throw DataError.invalid("线路 API 没有返回 HTTP 状态")
         }
         guard http.statusCode == 200 else {
+            if http.statusCode == 403 {
+                routeProfileNextRequestAt = Date().addingTimeInterval(900)
+                throw DataError.invalid("线路详情服务拒绝访问（HTTP 403），请在 15 分钟后再试")
+            }
             if http.statusCode == 429 {
                 let raw = http.value(forHTTPHeaderField: "Retry-After") ?? ""
                 let seconds = Double(raw)
@@ -559,16 +563,15 @@ public actor RailwayTileRepository {
         request.setValue(Self.applicationUserAgent, forHTTPHeaderField: "User-Agent")
         // Native clients are not web pages. Do not fabricate a browser Referer.
         request.setValue("gzip, deflate", forHTTPHeaderField: "Accept-Encoding")
+        if primaryPaused(healthSource ?? source) {
+            throw DataError.invalid("此图源已暂停，保留缓存")
+        }
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, [200, 204].contains(http.statusCode) else {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status == 403 {
                 let id = healthSource ?? source
-                deniedUntil[id] = Date().addingTimeInterval(900)
-                lastFailure[id] = .now
-                sourceMessages[id] = "HTTP 403 · 图源拒绝访问，保留已有缓存"
-                unavailableUntil[id] = max(unavailableUntil[id] ?? .distantPast, Date().addingTimeInterval(15 * 60))
-                throw DataError.invalid("图源拒绝访问（HTTP 403），暂停自动请求 15 分钟。已有缓存和全国铁路离线包仍可使用")
+                throw deny(id)
             }
             if status == 429 {
                 let delay = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init) ?? 120
@@ -619,7 +622,7 @@ public actor RailwayTileRepository {
         // avoid a full timeout chain while keeping the public-service limit.
         if key.layer == .metroNetwork || key.layer == .metroStations {
             let endpoints = [DataEndpoint.vk, .community, .primary].filter {
-                refresh || unavailableUntil[$0.rawValue, default: .distantPast] < .now
+                !primaryPaused($0.rawValue) && (refresh || unavailableUntil[$0.rawValue, default: .distantPast] < .now)
             }
             let result: RailTileResult? = await withTaskGroup(of: RailTileResult?.self) { group in
                 for (index, endpoint) in endpoints.prefix(2).enumerated() {
@@ -652,7 +655,7 @@ public actor RailwayTileRepository {
         var errors: [String] = []
         for endpoint in [DataEndpoint.vk, .community, .primary] {
             try Task.checkCancellation()
-            if !refresh, unavailableUntil[endpoint.rawValue, default: .distantPast] > .now { continue }
+            if primaryPaused(endpoint.rawValue) || (!refresh && unavailableUntil[endpoint.rawValue, default: .distantPast] > .now) { continue }
             var components = URLComponents(string: endpoint.rawValue)!
             components.queryItems = [URLQueryItem(name: "data", value: query)]
             let started = Date()
@@ -784,6 +787,15 @@ public actor RailwayTileRepository {
         }
     }
 
+    private func deny(_ id:String) -> DataError {
+        let until = Date().addingTimeInterval(900)
+        deniedUntil[id] = until
+        lastFailure[id] = .now
+        sourceMessages[id] = "HTTP 403 · 图源拒绝访问，暂停自动请求 15 分钟"
+        unavailableUntil[id] = max(unavailableUntil[id] ?? .distantPast, until)
+        return .invalid("图源拒绝访问（HTTP 403），暂停自动请求 15 分钟。缓存与离线包仍可用。")
+    }
+
     private func openFreeMapURL() async throws -> String {
         if let openFreeMapTemplate { return openFreeMapTemplate }
         if let templateTask { return try await templateTask.value }
@@ -791,8 +803,11 @@ public actor RailwayTileRepository {
         let task = Task<String, Error> {
             var request = URLRequest(url: URL(string: "https://tiles.openfreemap.org/planet")!)
             request.timeoutInterval = 10
-            request.setValue("RailwayAtlas/0.1.3", forHTTPHeaderField: "User-Agent")
+            request.setValue(Self.applicationUserAgent, forHTTPHeaderField: "User-Agent")
             let (data, response) = try await session.data(for: request)
+            if (response as? HTTPURLResponse)?.statusCode == 403 {
+                throw self.deny("https://tiles.openfreemap.org")
+            }
             guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 2_000_000,
                   let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let templates = object["tiles"] as? [String], let first = templates.first,
@@ -827,7 +842,19 @@ public actor RailwayTileRepository {
     public func sourceStatus() -> [RailSourceStatus] {
         let sources = [("OpenRailwayMap", Self.defaultSource)] + Self.backups.map { ($0.0, $0.1) }
             + [DataEndpoint.vk, .community, .primary].map { ($0.title, $0.rawValue) }
-        return sources.map { RailSourceStatus(id: $0.1, name: $0.0, status: pausedDefault && $0.1==Self.defaultSource ? "HTTP 403 · 服务端未允许应用来源，暂停自动请求" : sourceMessages[$0.1] ?? "备用就绪 · 尚未请求") }
+        return sources.map { name, id in
+            let message:String
+            if pausedDefault && id == Self.defaultSource {
+                message = "本版暂停默认瓦片请求 · 可读取已有缓存"
+            } else if let until = deniedUntil[id], until > .now {
+                message = "HTTP 403 · 暂停请求至 " + until.formatted(date:.omitted,time:.standard)
+            } else if sourceMessages[id]?.hasPrefix("HTTP 403") == true {
+                message = "上次请求被拒绝 · 等待重新检查"
+            } else {
+                message = sourceMessages[id] ?? "尚未请求"
+            }
+            return RailSourceStatus(id:id,name:name,status:message)
+        }
     }
 
     public func exportCache(to url: URL) throws { try database().export(to: url) }

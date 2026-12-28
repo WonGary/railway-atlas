@@ -16,7 +16,7 @@ struct DiscoveryView: View {
     @State private var showsExperiences = false
 
     private var columns: [GridItem] {
-        [GridItem(.flexible(), spacing: 8 * uiScale), GridItem(.flexible(), spacing: 8 * uiScale)]
+        [GridItem(.adaptive(minimum: 116 * uiScale), spacing: 8 * uiScale)]
     }
 
     var body: some View {
@@ -35,18 +35,7 @@ struct DiscoveryView: View {
                 showsExperiences = true
                 #endif
             } label: {
-                HStack(spacing: 10 * uiScale) {
-                    Image(systemName: "ticket").atlasFont(.title3)
-                    VStack(alignment: .leading, spacing: 3 * uiScale) {
-                        Text("铁道漫游").atlasFont(.subheadline.weight(.semibold))
-                        Text("猜城市 · 护照 · 明信片 · 时光机").atlasFont(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "arrow.up.right").atlasFont(.caption)
-                }
-                .atlasPadding(12)
-                .atlasPanelDecoration(Color.railwayAccent.opacity(0.08), in: RoundedRectangle(cornerRadius: 12 * uiScale))
+                TravelLabel(title:"铁道漫游",caption:"猜城市 · 护照 · 明信片 · 时光机",scene:.journey,icon:"ticket.fill")
             }.buttonStyle(.plain).foregroundStyle(Color.railwayAccent)
                 .accessibilityIdentifier("open-railway-experiences")
             CorridorPicker()
@@ -290,9 +279,9 @@ struct DiscoveryView: View {
             LazyVGrid(columns: columns, spacing: 6 * uiScale) {
                 ForEach(cities) { city in
                     Button { navigate(to: city.region) } label: {
-                        destinationLabel(city.name, country: city.country)
+                        TravelLabel(title:city.name,caption:city.country,scene:.city,icon:"building.2.fill")
                     }
-                    .buttonStyle(.bordered).atlasControlSize(.small)
+                    .buttonStyle(.plain)
                     .help("\(city.name) · \(city.country) · 约 50 × 50 km")
                     .accessibilityLabel("\(city.name)，\(city.country)")
                     .accessibilityHint("显示约五十公里见方的地图")
@@ -326,9 +315,9 @@ struct DiscoveryView: View {
                 LazyVGrid(columns: columns, spacing: 6 * uiScale) {
                     ForEach(stations.filter { $0.kind == kind }) { station in
                         Button { navigate(to: station.region) } label: {
-                            destinationLabel(station.name, country: station.country)
+                            TravelLabel(title:station.name,caption:station.country,scene:.station,icon:kind.icon)
                         }
-                        .buttonStyle(.bordered).atlasControlSize(.small)
+                        .buttonStyle(.plain)
                         .help("\(station.name) · \(station.country) · 定位附近")
                         .accessibilityLabel("\(station.name)，\(station.country)，\(kind.title)")
                         .accessibilityHint("定位附近，载入真实地图要素")
@@ -346,17 +335,7 @@ struct DiscoveryView: View {
         .accessibilityIdentifier("discovery-stations")
     }
 
-    private func destinationLabel(_ name: String, country: String) -> some View {
-        VStack(alignment: .leading, spacing: 4 * uiScale) {
-            Text(name).atlasFont(.caption.weight(.medium))
-                .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-            Text(country).atlasFont(.caption2).foregroundStyle(.secondary)
-                .lineLimit(2).frame(maxWidth: .infinity, alignment: .trailing)
-        }
-        .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
-        .atlasPadding(.vertical, 3)
-        .contentShape(Rectangle())
-    }
+
 
     private func navigate(to region: MKCoordinateRegion) {
         store.selection = nil

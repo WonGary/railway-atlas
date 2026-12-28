@@ -242,49 +242,7 @@ private struct CorridorBanner: View {
     var expanded: Bool? = nil
 
     var body: some View {
-        HStack(alignment:.top,spacing:10) {
-            VStack(alignment:.leading,spacing:6) {
-                Label(title,systemImage:"tram.fill").atlasFont(.headline)
-                Text(caption).atlasFont(.caption).foregroundStyle(Color.white.opacity(0.87))
-                    .fixedSize(horizontal:false,vertical:true)
-            }
-            Spacer(minLength:0)
-            if let expanded {
-                Image(systemName:expanded ? "chevron.up" : "chevron.down")
-                    .font(.caption.weight(.bold)).padding(7).background(.white.opacity(0.14),in:Circle())
-            }
-        }
-        .foregroundStyle(.white).padding(.horizontal,15).padding(.top,15).padding(.bottom,37)
-        .background {
-            ZStack {
-                LinearGradient(colors:[Color(red:0.04,green:0.19,blue:0.24),Color(red:0.09,green:0.35,blue:0.37)],
-                               startPoint:.topLeading,endPoint:.bottomTrailing)
-                Canvas { c,size in
-                    let w=size.width, h=size.height
-                    func fill(_ points:[CGPoint],_ color:Color) {
-                        var path=Path()
-                        path.addLines(points);path.closeSubpath()
-                        c.fill(path,with:.color(color))
-                    }
-                    c.fill(Path(ellipseIn:CGRect(x:w-64,y:h-49,width:32,height:32)),with:.color(Color(red:1,green:0.71,blue:0.42)))
-                    fill([.init(x:0,y:h),.init(x:w*0.45,y:h-11),.init(x:w*0.65,y:h-34),
-                          .init(x:w*0.77,y:h-22),.init(x:w-21,y:h-41),.init(x:w,y:h-28),
-                          .init(x:w,y:h)],Color(red:0.34,green:0.57,blue:0.56))
-                    let navy=Color(red:0.04,green:0.16,blue:0.21)
-                    fill([.init(x:0,y:h-21),.init(x:w*0.40,y:h-11),.init(x:w*0.62,y:h-5),
-                          .init(x:w,y:h-35),.init(x:w,y:h),.init(x:0,y:h)],navy)
-                    c.fill(Path(CGRect(x:0,y:h-15,width:w,height:2)),with:.color(navy))
-                    for i in 0..<4 {
-                        let x=w*0.52+CGFloat(i-2)*30
-                        c.fill(Path(roundedRect:CGRect(x:x,y:h-21,width:29,height:5),cornerRadius:1.5),
-                               with:.color(Color(red:1,green:0.86,blue:0.66)))
-                        for j in 0..<5 {
-                            c.fill(Path(CGRect(x:x+3+CGFloat(j)*5,y:h-20,width:3,height:2)),with:.color(navy))
-                        }
-                    }
-                }.accessibilityHidden(true)
-            }
-        }.clipShape(RoundedRectangle(cornerRadius:16,style:.continuous))
+        TravelLabel(title:title,caption:caption,scene:.international,icon:"globe.asia.australia.fill",expanded:expanded)
     }
 }
 
@@ -297,7 +255,7 @@ struct CorridorPicker: View {
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
             Button { expanded.toggle() } label: {
-                CorridorBanner(title:"国际列车 · 选线旅行",caption:"6 个国家   ·   10 条线路   ·   31 个车次",expanded:expanded)
+                CorridorBanner(title:"国际列车",caption:"6\u{a0}国 · 10\u{a0}条线路 · 31\u{a0}个车次",expanded:expanded)
             }.buttonStyle(.plain).accessibilityValue(expanded ? "已展开" : "已收起")
             if expanded {
                 VStack(alignment: .leading, spacing: 8) {

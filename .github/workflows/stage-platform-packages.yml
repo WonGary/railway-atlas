@@ -50,8 +50,8 @@ jobs:
     uses: ./.github/workflows/android-package.yml
   desktop:
     needs: source
-    runs-on: macos-26
-    timeout-minutes: 40
+    runs-on: macos-26-intel
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:

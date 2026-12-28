@@ -28,7 +28,7 @@
         <path d="M8 24V15C8 11 11 8 15 8H24M15 24V19C15 15 18 12 22 12H24" stroke="var(--map-bar)" stroke-width="2.3" stroke-linecap="round"/>
         <circle cx="8" cy="22" r="2.8" fill="var(--map-bar)"/><circle cx="23" cy="12" r="2.8" fill="var(--map-bar)"/>
       </svg>
-      <h1>铁道漫游</h1><span title="1.1.4 stable · 构建 3" id="versionBadge">1.1.4</span>
+      <h1>铁道漫游</h1><span title="1.1.4 stable · 构建 5" id="versionBadge">1.1.4</span>
     </div>
     <button type="button" id="quickStation" aria-label="搜索车站" aria-keyshortcuts="Control+K Meta+K" aria-controls="workspacePanel">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></svg>
@@ -108,31 +108,24 @@
             <input id="stationSearch" type="search" placeholder="站名或站码，如 柏林、KGX、NYP">
           </label>
           <details id="intlRoutes" class="field-group">
-            <summary><svg class="journey-art" aria-hidden="true" viewBox="0 0 400 150" preserveAspectRatio="xMaxYMax slice" xmlns="http://www.w3.org/2000/svg">
+            <summary><svg class="journey-art" aria-hidden="true" viewBox="0 0 400 150" xmlns="http://www.w3.org/2000/svg">
 <defs>
- <linearGradient id="evening" x2="0" y2="1"><stop stop-color="#0b333e"/><stop offset=".57" stop-color="#215a61"/><stop offset="1" stop-color="#daa26f"/></linearGradient>
- <linearGradient id="veil"><stop stop-color="#0a323c"/><stop offset=".62" stop-color="#0a323c" stop-opacity=".52"/><stop offset="1" stop-color="#0a323c" stop-opacity="0"/></linearGradient>
- <pattern id="windows" width="7" height="6" patternUnits="userSpaceOnUse"><rect width="4.7" height="2.9" rx=".5" y=".4" fill="#153b45"/></pattern>
- <g id="car"><rect width="45" height="7" rx="1.4" fill="#ffe8bc"/><rect width="40" x="2" height="4" fill="url(#windows)"/><path d="M0 5.6H45" stroke="#ec704a" stroke-width="1.6"/></g>
- <g id="fir"><path d="M0 0L-5 12H-3L-8 20H-4L-10 29H-2V33H2V29H10L4 20H8L3 12H5Z"/></g>
+ <linearGradient id="evening" x2=".9" y2="1"><stop stop-color="#101e3b"/><stop offset="1" stop-color="#286467"/></linearGradient>
+ <pattern id="coachWindow" width="10" height="9" patternUnits="userSpaceOnUse"><rect x="1" y="1" width="6" height="5" rx="1" fill="#132441"/></pattern>
+ <g id="silkTower"><path fill="#ffc078" d="M-4 0V-40H4V0Z"/><path d="M-7-40L0-56 7-40Z" fill="#68d9c0"/><path stroke="#fff2bf" stroke-width="3" d="M-6-39H6"/></g>
 </defs>
-<path fill="url(#evening)" d="M0 0H400V150H0z"/>
-<circle cx="345" cy="65" r="35" fill="#ffd48e" opacity=".1"/><circle cx="345" cy="65" r="26" fill="#ffb572"/>
-<path d="M300 56h40m-32 4h20m32 5h34m-92-35h25m-16 3h8" stroke="#ffe1ac" stroke-opacity=".45" stroke-linecap="round"/>
-<path d="M104 109L207 69 225 77 245 61 261 77 272 73 299 93 333 68 350 76 385 42 409 68V145H104" fill="#77a59e"/>
-<path d="M208 70L226 77 245 61 262 78 249 72 245 76 241 68 233 76 225 80ZM354 72L385 42 400 58 386 50 382 56 377 55 371 66 369 63" fill="#d2e0c8"/>
-<path d="M0 96L120 62 203 94 243 86 258 90 282 69 317 95 343 80 366 86 400 66V150H0Z" fill="#31666a"/>
-<path d="M0 87L69 76 142 106 165 100 206 112 243 108 266 95 309 111 330 103 400 75V150H0Z" fill="#194b55"/>
-<path d="M0 117Q140 126 221 123T400 111V150H0" fill="#59847d"/>
-<path d="M0 0H400V120H0Z" fill="url(#veil)"/>
-<g transform="rotate(-3 222 120)">
- <path d="M0 122H400M112 124v25m44-25v25m44-25v25m44-25v25m44-25v25m44-25v25" fill="none" stroke="#092e36" stroke-width="4"/>
- <path d="M80 125l20 13 12-13 22 14 22-14 22 14 22-14 22 14 22-14 22 14 22-14 22 14 22-14" stroke="#103b40" stroke-width="2" fill="none"/>
- <path d="M107 121v-21h10m55 21v-21h10m55 21v-21h10m55 21v-21h10M64 100q18 5 43 0q33 7 65 0q33 7 65 0q33 7 65 0q30 5 87-1" stroke="#112f32" fill="none" stroke-width="1.05"/>
- <g transform="translate(79 112)"><use href="#car"/><use href="#car" x="46"/><use href="#car" x="92"/><use href="#car" x="138"/><path d="M184 0H211Q217 0 227 6V7H184Z" fill="#ffe8bc"/><path d="M184 5H225L227 7H184Z" fill="#ec704a"/><path d="M210 1H216L221 4H212Z" fill="#10343d"/><path d="M186 0h20v4h-20z" fill="url(#windows)"/></g>
-</g>
-<path fill="#0a2c36" d="M0 115Q70 109 108 126Q177 160 256 144Q334 117 400 115V150H0Z"/>
-<g fill="#0a2c36"><use href="#fir" x="12" y="88"/><use href="#fir" x="34" y="94"/><use href="#fir" x="46" y="99"/><use href="#fir" x="61" y="89"/><use href="#fir" x="78" y="101"/><use href="#fir" x="88" y="105"/><use href="#fir" x="328" y="100"/><use href="#fir" x="359" y="89"/><use href="#fir" x="374" y="95"/><use href="#fir" x="389" y="79"/></g>
+<rect width="400" height="150" fill="url(#evening)"/>
+<path fill="#ffda8d" d="M283 15a14 14 0 1 0 15 20 17 17 0 0 1-15-20"/>
+<path stroke="#f9ddae" stroke-width="2" stroke-dasharray="2 27 1 39" d="M200 21h123M186 55h135M24 101h228M291 42h60M308 66h84"/>
+<path fill="#f5ae68" d="M243 122V91H362V122"/>
+<path fill="#4dc9b7" d="M275 91Q264 76 303 52Q342 76 331 91M243 91Q240 78 255 70Q270 78 268 91M338 91Q335 78 350 70Q364 78 362 91"/>
+<path stroke="#ffdc96" d="M303 53V42M244 92h119" stroke-width="2"/>
+<path fill="#11253e" d="M290 122V107Q303 86 316 107V122M250 123V108Q255 98 260 108V123M344 123V108Q350 98 356 108V123"/>
+<use href="#silkTower" x="273" y="121"/><use href="#silkTower" x="332" y="121"/>
+<path fill="#0a2035" d="M0 120h400v30H0Z"/>
+<path fill="#ffcf85" d="M14 107h187l22 12H14Z"/><path fill="url(#coachWindow)" d="M16 108h183v7H16Z"/>
+<path stroke="#132441" stroke-width="3" d="M53 107v12M99 107v12M145 107v12M190 107v12"/>
+<path d="M0 122h400M0 149q25-42 50 0t50 0t50 0t50 0t50 0t50 0t50 0t50 0" stroke="#477878" stroke-width="4" fill="none"/>
 </svg>
 <span class="scenic-title">国际列车<span class="scenic-sep"> · </span><span class="scenic-sub">选线旅行</span></span><small>6 个国家　10 条线路</small></summary>
             <div id="intlChoices"></div>
@@ -744,6 +737,7 @@
         </div>
       </div>
       <div class="map-readouts">
+        <div class="rail-credit" aria-label="铁路地图署名"><a href="https://openrailwaymap.app/" target="_blank" rel="noopener">OpenRailwayMap</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></div>
         <div id="mapLegend" class="map-legend" data-ui-surface="legend" data-window-name="地图图例">
           <details id="mapLegendDetails">
             <summary>图例</summary>

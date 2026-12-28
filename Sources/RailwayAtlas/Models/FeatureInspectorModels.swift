@@ -45,6 +45,15 @@ struct FeatureInspectorModel {
         return routes.compactMap { Self.firstValue(Self.operatorKeys, in: $0.tags) }
             .filter { seen.insert($0).inserted }
     }
+    static func systemLabel(_ tags:[String:String]) -> String? {
+        firstValue(["network:zh-Hans","network:zh","network","operator:zh","operator"], in:tags)
+    }
+
+    var systemName:String? {
+        if let own = Self.systemLabel(tags) { return own }
+        let names = Set(routes.compactMap { Self.systemLabel($0.tags) })
+        return names.count == 1 && routes.allSatisfy { Self.systemLabel($0.tags) != nil } ? names.first : nil
+    }
     var operatorMark: String? {
         // These are actual textual marks, not initials synthesized into a logo.
         let mark = Self.firstValue(["operator:short_name", "operator:short", "operator:abbr", "operator:ref"], in: tags)

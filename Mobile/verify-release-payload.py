@@ -65,7 +65,7 @@ def slots(kind, files):
                 continue
         elif path.startswith("Sources/RailwayAtlas/Resources/") and kind in ("ios", "mac"):
             name = path.removeprefix("Sources/RailwayAtlas/Resources/")
-            if kind == "ios" and "/" in name and not name.startswith(("RailGames/", "world-stations/")):
+            if kind == "ios" and "/" in name and not name.startswith(("RailGames/", "world-stations/", "TravelPrints/")):
                 continue
             dest = ("Resources/" if kind == "mac" else "") + name
         elif path.startswith("Sources/RailwayCore/Resources/") and kind in ("ios", "mac"):
@@ -207,7 +207,7 @@ def verify(args):
         else:
             bad["unexpected"] = sorted(n[len(prefix):] for n in z.namelist()
                                        if n.startswith(tuple(prefix+d for d in ("frontiers/", "station-directory/", "world-stations/",
-                                                                                  "RailGames/", "metro/", "games/")))
+                                                                                  "RailGames/", "metro/", "games/", "TravelPrints/")))
                                        and not n.endswith("/")
                                        and n[len(prefix):] not in expected)
     h = hashlib.sha256()
