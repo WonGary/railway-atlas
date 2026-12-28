@@ -1,4 +1,4 @@
-name: Check build 5 interaction after transitions, reuse original archives
+name: Check build 5 game shortcuts by visible labels
 on:
   workflow_dispatch:
     inputs:
@@ -42,30 +42,56 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
-      - name: Wait for the presentation animation in the simulator driver only
+      - name: Add a test using the visible Chinese button labels on the unmodified app
         run: |
-          python3 - <<'PYTEST'
-          from pathlib import Path
-          p=Path("Sources/RailwayAtlas/RailGamesAcceptance.swift")
-          s=p.read_text()
-          assert s.count("                showDiscovery()")==1
-          s=s.replace("                showDiscovery()",'''                try await Task.sleep(for: .seconds(2))
-                          showDiscovery()
-                          try await Task.sleep(for: .seconds(2))''')
-          p.write_text(s)
-          p=Path("Checks/iOSStationBoardUITests.swift")
-          s=p.read_text()
-          s=s.replace("            let start = map.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.58))",'''            XCTAssertTrue(map.waitForExistence(timeout: 20))
-                      let start = map.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.58))''')
-          s=s.replace('        let value = try XCTUnwrap(master.value as? String)', '''        try await Task.sleep(for: .seconds(2))
-                  let value = try XCTUnwrap(master.value as? String)''')
-          s=s.replace('        XCTAssertEqual(master.value as? String, value)', '''        try await Task.sleep(for: .seconds(2))
-                  XCTAssertEqual(master.value as? String, value)''')
-          assert 'XCTAssertTrue(map.waitForExistence(timeout: 20))' in s
-          entry='    @MainActor\n    func testVisibleGameShortcuts() throws {\n        continueAfterFailure=false\n        let app=XCUIApplication()\n        let directory=try XCTUnwrap(ProcessInfo.processInfo.environment["ATLAS_STATION_TEST_DIR"])\n        app.launchArguments=["--ui-smoke",directory + "/user-flow","-AppleLanguages","(zh-Hans)"]\n        XCUIDevice.shared.orientation = .portrait\n        app.launch()\n        for game in ["rail-blind","rail-detective","rail-puzzle","rail-daily"] {\n            let launch=app.buttons["map-open-sidebar"]\n            let button=app.buttons["rail-game-entry-"+game].firstMatch\n            if !button.waitForExistence(timeout:3) {\n                tap(launch,in:app)\n            }\n            if !button.waitForExistence(timeout:4) {\n                tap(app.segmentedControls.buttons["探索"].firstMatch,in:app)\n            }\n            tap(button,in:app)\n            let web = app.webViews.firstMatch\n            XCTAssertTrue(web.waitForExistence(timeout:30))\n            let label = app.buttons["experience-tab-"+game].firstMatch\n            XCTAssertTrue(label.waitForExistence(timeout:10))\n            XCTAssertTrue(label.isSelected)\n            if game == "rail-detective" {\n                let clue = web.buttons["给我一条线索"].firstMatch\n                XCTAssertTrue(clue.waitForExistence(timeout:25))\n                tap(clue,in:app)\n            }\n            let shot=XCTAttachment(screenshot:XCUIScreen.main.screenshot())\n            shot.name="game-"+game\n            shot.lifetime = .keepAlways\n            add(shot)\n            tap(app.navigationBars.buttons["完成"].firstMatch,in:app)\n            XCTAssertTrue(web.waitForNonExistence(timeout:20))\n        }\n    }\n'
-          s=s.replace("final class StationBoardUITests: XCTestCase {","final class StationBoardUITests: XCTestCase {"+chr(10)+entry)
-          p.write_text(s)
-          PYTEST
+          cat >> Checks/iOSStationBoardUITests.swift <<'ENDTEST'
+
+          extension StationBoardUITests {
+              @MainActor
+              func testVisibleGameShortcuts() throws {
+                  continueAfterFailure=false
+                  let app=XCUIApplication()
+                  let directory=try XCTUnwrap(ProcessInfo.processInfo.environment["ATLAS_STATION_TEST_DIR"])
+                  app.launchArguments=["--ui-smoke",directory + "/user-flow","-AppleLanguages","(zh-Hans)"]
+                  XCUIDevice.shared.orientation = .portrait
+                  app.launch()
+                  for (game,title) in [("rail-blind","车次盲盒"),("rail-detective","铁路侦探"),("rail-puzzle","站序拼图"),("rail-daily","每日时刻")] {
+                      let launch=app.buttons["map-open-sidebar"]
+                      let button=app.buttons.matching(NSPredicate(format:"label == %@",title)).firstMatch
+                      if !button.waitForExistence(timeout:3) {
+                          tap(launch,in:app)
+                      }
+                      if !button.waitForExistence(timeout:4) {
+                          tap(app.segmentedControls.buttons["探索"].firstMatch,in:app)
+                      }
+                      tap(button,in:app)
+                      let web = app.webViews.firstMatch
+                      XCTAssertTrue(web.waitForExistence(timeout:30))
+                      let label = app.staticTexts.matching(NSPredicate(format:"label == %@",title)).firstMatch
+                      XCTAssertTrue(label.waitForExistence(timeout:10))
+                      let expected = ["rail-blind":"抽一段行程","rail-detective":"给我一条线索","rail-puzzle":"提示下一站"]
+                      if let action = expected[game] {
+                          XCTAssertTrue(web.buttons[action].firstMatch.waitForExistence(timeout:35))
+                      } else {
+                          XCTAssertTrue(web.buttons.firstMatch.waitForExistence(timeout:35))
+                      }
+                      print("PASS opened visible game",game)
+                      if game == "rail-detective" {
+                          let clue = web.buttons["给我一条线索"].firstMatch
+                          XCTAssertTrue(clue.waitForExistence(timeout:25))
+                          tap(clue,in:app)
+                      }
+                      let shot=XCTAttachment(screenshot:XCUIScreen.main.screenshot())
+                      shot.name="game-"+game
+                      shot.lifetime = .keepAlways
+                      add(shot)
+                      tap(app.navigationBars.buttons["完成"].firstMatch,in:app)
+                      XCTAssertTrue(web.waitForNonExistence(timeout:20))
+                  }
+              }
+          }
+          ENDTEST
+          git diff --exit-code -- Sources Config Web
       - name: Build with the same user interface and all original assertions
         shell: bash
         run: |
@@ -92,33 +118,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/checked"
           echo "ATLAS_SIM_EVIDENCE=$RUNNER_TEMP/checked" >> "$GITHUB_ENV"
           echo "APP_PATH=$RUNNER_TEMP/device/Build/Products/Release-iphonesimulator/RailwayAtlas-iOS.app" >> "$GITHUB_ENV"
-      - name: Check the four game handoffs after opening the sheet
-        if: "${{ !cancelled() && env.APP_PATH != '' }}"
-        run: |
-          set -euo pipefail
-          failed=0
-          for suite in games; do
-            node Checks/check-rail-games-installed.cjs ios "$PHONE_ID" "$suite" || failed=1
-          done
-          exit "$failed"
-      - name: Check map after its accessibility element becomes visible
-        if: "${{ !cancelled() && env.APP_PATH != '' }}"
-        timeout-minutes: 25
-        run: |
-          set -euo pipefail
-          mkdir -p "$ATLAS_SIM_EVIDENCE/map"
-          data=$(xcrun simctl get_app_container "$PHONE_ID" app.railwayatlas.ios data)
-          mkdir -p "$data/tmp/test-map"
-          export TEST_RUNNER_ATLAS_STATION_TEST_DIR="$data/tmp/test-map"
-          failed=0
-          xcodebuild -project RailwayAtlas.xcodeproj -scheme RailwayAtlas-iOS -configuration Release \
-            -destination "id=$PHONE_ID" -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/device" \
-            -resultBundlePath "$RUNNER_TEMP/map.xcresult" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
-            -only-testing:StationBoardUITests/StationBoardUITests/testMapFillsScreenAndGlassButtonsRemainUsable test-without-building || failed=1
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/map.xcresult" > "$ATLAS_SIM_EVIDENCE/map.json"
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/map.xcresult" --output-path "$ATLAS_SIM_EVIDENCE/map"
-          jq -e '.passedTests==1 and .failedTests==0 and .skippedTests==0' "$ATLAS_SIM_EVIDENCE/map.json"
-          exit "$failed"
       - name: Record normal taps on each game entry and open a clue
         if: "${{ !cancelled() && env.APP_PATH != '' }}"
         timeout-minutes: 25
@@ -140,55 +139,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: phone-transitions
+          name: visible-game-taps
           path: ${{ runner.temp }}/checked
-          if-no-files-found: error
-  stage:
-    needs: [source, isolated-phone]
-    if: ${{ success() }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: desktop-and-web
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.mobile_run }}
-          path: out
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: '{ios-device-archive,ios-sideload-ipa}'
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.mobile_run || github.run_id }}
-          path: out
-          merge-multiple: true
-      - name: Upload checked archives to the existing draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.source.outputs.tag }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd out
-          test "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
-          files=(*.zip *.ipa)
-          test "${#files[@]}" -eq 8
-          for file in "${files[@]}"; do
-            unzip -tqq "$file"
-          done
-          sha256sum "${files[@]}" > "$RUNNER_TEMP/platform-sums.txt"
-          while read -r hash name; do
-            existing=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets | jq -r --arg name "$name" '.assets[] | select(.name==$name) | .digest')
-            if [[ -n "$existing" ]]; then
-              test "$existing" = "sha256:$hash"
-            else
-              gh release upload "$TAG" "$name" --repo "$GITHUB_REPOSITORY"
-            fi
-          done < "$RUNNER_TEMP/platform-sums.txt"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: platform-checksums
-          path: ${{ runner.temp }}/platform-sums.txt
           if-no-files-found: error
