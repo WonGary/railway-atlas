@@ -1,11 +1,11 @@
-name: Stage full-platform packages
+name: Verify 13 public download files of 1.1.4 build 6
 on:
   workflow_dispatch:
     inputs:
       mobile_run:
         description: Earlier run with the completed mobile archives for this release
         type: string
-        required: false
+        required: true
 permissions:
   contents: read
   actions: read
@@ -23,197 +23,49 @@ jobs:
           MOBILE_RUN: ${{ inputs.mobile_run }}
         run: |
           set -euo pipefail
-          tag=$GITHUB_REF_NAME
-          sha=$GITHUB_SHA
-          if [[ -n "$MOBILE_RUN" ]]; then
-            [[ "$MOBILE_RUN" =~ ^[0-9]+$ ]]
-            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MOBILE_RUN")
-            [[ "$(jq -r .path <<< "$run")" == .github/workflows/stage-platform-packages.yml ]]
-            tag=$(jq -r .head_branch <<< "$run")
-            sha=$(jq -r .head_sha <<< "$run")
-          else
-            [[ "$GITHUB_REF_TYPE" == tag ]]
-          fi
-          [[ "$tag" =~ ^web-v[0-9][0-9A-Za-z.-]*$ ]]
+          test "$GITHUB_REPOSITORY" = WonGary/railway-atlas
+          test "$GITHUB_REF" = refs/heads/codex/check-114-build6
+          test "$MOBILE_RUN" = 52388823518
+          tag=web-v1.1.4-build6
+          sha=4569a01bbf905ad68cad87f59718e6f62a48e452
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$sha"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MOBILE_RUN" | jq -e --arg sha "$sha" --arg tag "$tag" '.head_sha==$sha and .head_branch==$tag and .path==".github/workflows/stage-platform-packages.yml" and .event=="workflow_dispatch" and .id==52388823518'
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-  ios:
+  checksums:
     needs: source
-    if: ${{ !inputs.mobile_run }}
-    uses: ./.github/workflows/ios-device.yml
-    with:
-      archive_only: false
-  android:
-    needs: source
-    if: ${{ !inputs.mobile_run }}
-    uses: ./.github/workflows/android-package.yml
-  desktop:
-    needs: source
-    runs-on: macos-26-intel
-    timeout-minutes: 75
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.source.outputs.sha }}
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.26.3'
-          cache: false
-      - name: Package the portable apps and the ticket page
-        run: |
-          set -euo pipefail
-          node Scripts/build-ticket-page.mjs --check
-          python3 -B Scripts/build-release-pages.py --check
-          node Portable/verify.mjs
-          node QA/dispatch.cjs
-          node Scripts/check-route-profile.cjs
-          node Scripts/check-major-rail.cjs
-          node Portable/check-international-journeys.cjs
-          python3 Portable/package.py out
-          python3 Portable/package-points-extension.py out
-      - name: Build and verify the universal native Mac app
-        shell: bash
-        run: |
-          set -euo pipefail
-          export ATLAS_INSTALL_DIR="$RUNNER_TEMP/public-mac"
-          bash Scripts/build-macos.sh release
-          app="$ATLAS_INSTALL_DIR/Railway Atlas.app"
-          binary="$app/Contents/MacOS/RailwayAtlas"
-          if [[ "$(uname -m)" == arm64 ]]; then other=x86_64; else other=arm64; fi
-          export ATLAS_STANDALONE_MAC_RESOURCES=1
-          args=(--arch "$other" -c release --scratch-path "$RUNNER_TEMP/mac-cross" --manifest-cache none -debug-info-format none)
-          swift build "${args[@]}" --product RailwayAtlas
-          cross="$(swift build "${args[@]}" --show-bin-path)/RailwayAtlas"
-          lipo -create "$binary" "$cross" -output "$RUNNER_TEMP/universal"
-          install -m 755 "$RUNNER_TEMP/universal" "$binary"
-          lipo "$binary" -verify_arch arm64 x86_64
-          codesign --force --sign - "$app"
-          codesign --verify --deep --strict --all-architectures "$app"
-          version=$(cat VERSION)
-          test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = "$(plutil -extract CFBundleVersion raw Config/Info.plist)"
-          cmp "$app/Contents/Resources/Resources/RailSpecimenBody-Regular.ttf" Web/fonts/RailSpecimenBody-Regular.ttf
-          ditto -c -k --norsrc --noextattr --keepParent "$app" "out/Railway-Atlas-$version-macOS-Native.zip"
-          python3 -B Mobile/verify-release-payload.py --kind mac --commit "$GITHUB_SHA" --archive "out/Railway-Atlas-$version-macOS-Native.zip" --out out/mac-payload.json
-          for package in out/Railway-Atlas-*-{macOS-universal,Windows-x64,Windows-arm64,Web-PWA}.zip; do
-            python3 -B Mobile/verify-release-payload.py --kind web --commit "$GITHUB_SHA" --archive "$package" --out "out/$(basename "$package" .zip)-payload.json"
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: desktop-and-web
-          path: |
-            out/*.zip
-            out/*-payload.json
-          compression-level: 0
-          if-no-files-found: error
-  launch-portable:
-    needs: [source, desktop]
-    if: ${{ !inputs.mobile_run }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            package: Windows-x64
-            command: Railway-Atlas.exe
-          - os: windows-11-arm
-            package: Windows-arm64
-            command: Railway-Atlas.exe
-          - os: macos-latest
-            package: macOS-universal
-            command: Railway-Atlas
-          - os: macos-15-intel
-            package: macOS-universal
-            command: Railway-Atlas
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: desktop-and-web
-          path: out
-      - name: Extract and run the exact portable package
-        env:
-          ARCHIVE_PATTERN: ${{ matrix.package }}
-          LAUNCHER: ${{ matrix.command }}
+      - name: Fetch all public URLs without credentials and verify each byte
         shell: python
         run: |
-          import hashlib, json, os, pathlib, subprocess, tempfile, time, urllib.request, zipfile
-
-          root = pathlib.Path("out").resolve()
-          archive, = root.glob("*-" + os.environ["ARCHIVE_PATTERN"] + ".zip")
-          receipt = json.loads((root / (archive.stem + "-payload.json")).read_bytes())
-          with archive.open("rb") as stream:
-              assert hashlib.file_digest(stream, "sha256").hexdigest() == receipt["sha256"]
-          assert receipt["status"] == "passed" and receipt["sourceCommit"] == os.environ["GITHUB_SHA"]
-          with tempfile.TemporaryDirectory() as scratch:
-              with zipfile.ZipFile(archive) as src:
-                  src.extractall(scratch)
-              launcher = pathlib.Path(scratch) / os.environ["LAUNCHER"]
-              launcher.chmod(0o755)
-              process = subprocess.Popen([str(launcher), "-no-open"], cwd=scratch)
-              try:
-                  base = "http://127.0.0.1:18763/"
-                  for attempt in range(60):
-                      try:
-                          with urllib.request.urlopen(base, timeout=2) as page:
-                              assert f'id="versionBadge">{receipt["version"]}<'.encode() in page.read()
-                          break
-                      except OSError:
-                          if process.poll() is not None or attempt == 59:
-                              raise
-                          time.sleep(0.25)
-                  for file in ["app.js","route-profile.js","sw.js","guide/index.html","games/transfer-coverage.js"]:
-                      with urllib.request.urlopen(base + file, timeout=5) as response:
-                          assert response.read() == (pathlib.Path(scratch) / "Web" / file).read_bytes()
-                  print(archive.name, receipt["sha256"], "launch and content passed")
-              finally:
-                  process.terminate()
-                  process.wait(timeout=10)
-  stage:
-    needs: [source, desktop, ios, android, launch-portable]
-    if: ${{ !cancelled() && needs.desktop.result == 'success' && (inputs.mobile_run || (needs.launch-portable.result == 'success' && needs.ios.result == 'success' && needs.android.result == 'success')) }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: desktop-and-web
-          path: out
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: '{ios-device-archive,ios-sideload-ipa}'
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.mobile_run || github.run_id }}
-          path: out
-          merge-multiple: true
-      - name: Upload checked archives to the existing draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.source.outputs.tag }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd out
-          test "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
-          files=(*.zip *.ipa)
-          test "${#files[@]}" -eq 8
-          for file in "${files[@]}"; do
-            unzip -tqq "$file"
-          done
-          sha256sum "${files[@]}" > "$RUNNER_TEMP/platform-sums.txt"
-          while read -r hash name; do
-            existing=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets | jq -r --arg name "$name" '.assets[] | select(.name==$name) | .digest')
-            if [[ -n "$existing" ]]; then
-              test "$existing" = "sha256:$hash"
-            else
-              gh release upload "$TAG" "$name" --repo "$GITHUB_REPOSITORY"
-            fi
-          done < "$RUNNER_TEMP/platform-sums.txt"
+          import hashlib, pathlib, json, subprocess, zipfile, urllib.request, time
+          expected={"android-release-receipt.json":[940,"62e9ae4956c4cf3f56fe62490369ca3b3f12033cd329d112f281821646fa9b88",960997570],"desktop-update.json":[891,"afaeb2ba73fa392bdf9c328f33200a237ca8a912d631e4f0adc99deddba36204",961316901],"Railway-Atlas-1.1.4-build6-Android.apk":[155372097,"9183f718c868c45d8286c83962febedf4d0ee25fb987572b81015b1aef82a3db",960997579],"Railway-Atlas-1.1.4-build6-iOS.ipa":[91646377,"e37b0c1b317c9edeb1767f91eb8c466c4f775581a662a84a7fe9a595024c0ef1",961296204],"Railway-Atlas-1.1.4-iOS-xcarchive.zip":[106778541,"5d244f57d43c537232eea3e9fcef50c323ea9c90fc3648ff6b3643e3c5852380",961287124],"Railway-Atlas-1.1.4-macOS-Native.zip":[105914845,"2826f062c3b39d680fc421cb6a2d995dd1b64759d0bf0a0c3352c78477bc6683",961293694],"Railway-Atlas-1.1.4-macOS-universal.zip":[116725653,"86f08ff48cc6f13d9cd50f3a99d600ca840bc9afeb4ae69ee361c7e0a937db0e",961294905],"Railway-Atlas-1.1.4-Web-PWA.zip":[110864149,"f5f25a8bef233e9854464f8724960d30befbc52bfc1904783232c386b27c8e7e",961280185],"Railway-Atlas-1.1.4-Web-Update.zip":[2621099,"2e53d4f716adb8cdf68d610565c379ec9b85ef8353e4ab7e23975a4d28d35b8e",961316899],"Railway-Atlas-1.1.4-Windows-arm64.zip":[113606526,"d85250546fb370f901a31c714dbed6b3e04ba80a770974d079d57403d7cc2b8a",961280713],"Railway-Atlas-1.1.4-Windows-x64.zip":[113944520,"78ec9e1b6f6af9b1da8916b7aaac4123cc3c08d10c75499d295e2e1693104dae",961285637],"railway-passport-points-1.4.1.zip":[16091,"c57907b91623220856dacc8eb035e73fd3a10eb5bf3643dca59210f0629ae1cf",961296043],"SHA256SUMS.txt":[1205,"e23e693c35578ca3c733f19bee8a074ecb6153de42e19607034631e6f2ff20a9",961316910]}
+          rel=json.load(urllib.request.urlopen("https://api.github.com/repos/WonGary/railway-atlas/releases/latest",timeout=30))
+          assert rel["id"]==501495196 and not rel["draft"] and not rel["prerelease"] and rel["tag_name"]=="web-v1.1.4-build6"
+          assets={a["name"]:a for a in rel["assets"]}
+          assert len(rel["assets"])==13 and set(assets)==set(expected)
+          results=[]
+          for n,(size,sha,aid) in sorted(expected.items()):
+              a=assets[n]
+              assert a["id"]==aid and a["digest"]=="sha256:"+sha and a["state"]=="uploaded"
+              url="https://github.com/WonGary/railway-atlas/releases/download/web-v1.1.4-build6/"+n
+              assert url==a["browser_download_url"]
+              subprocess.run(["curl","--fail","--silent","--show-error","--location","--proto","=https","--proto-redir","=https","--connect-timeout","15","--max-time","180","--retry","2","-o",n,url],check=True)
+              p=pathlib.Path(n)
+              assert p.stat().st_size==size
+              with p.open("rb")as f:assert hashlib.file_digest(f,"sha256").hexdigest()==sha
+              crc=n.endswith((".zip",".ipa",".apk"))
+              if crc:
+                  with zipfile.ZipFile(n)as z:assert z.testzip() is None
+              print("MATCH",n,size,sha,flush=True)
+              results.append(dict(name=n,id=aid,bytes=size,sha256=sha,crc=crc))
+          sums={line.split()[1]:line.split()[0]for line in pathlib.Path("SHA256SUMS.txt").read_text().splitlines()}
+          assert sums=={n:r[1]for n,r in expected.items() if n!="SHA256SUMS.txt"}
+          pathlib.Path("public-verification.json").write_text(json.dumps(results,indent=2))
       - uses: actions/upload-artifact@v4
         with:
-          name: platform-checksums
-          path: ${{ runner.temp }}/platform-sums.txt
+          name: verified-public-files
+          path: public-verification.json
           if-no-files-found: error
