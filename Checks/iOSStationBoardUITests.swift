@@ -40,6 +40,7 @@ final class StationBoardUITests: XCTestCase {
 
     @MainActor
     func testCompactRideAndTabletInspector() throws {
+        if UIDevice.current.userInterfaceIdiom == .pad { try testTabletLineSidebar() }
         continueAfterFailure=false
         let app=XCUIApplication()
         let isPad=UIDevice.current.userInterfaceIdiom == .pad
