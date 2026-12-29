@@ -21,7 +21,13 @@ struct MetroDirection: Decodable, Identifiable, Sendable {
         return value.isValid ? value : nil
     }
     var route: RailRoute {
-        RailRoute(id: id, name: name, tags: ["route":type, "colour":color, "ref":ref, "network":network,
+        let system: String
+        switch id {
+        case "relation/1529762", "relation/3413088":
+            system = network.isEmpty ? "南京地铁" : network
+        default: system = network
+        }
+        return RailRoute(id: id, name: name, tags: ["route":type, "colour":color, "ref":ref, "network":system,
                                            "from":from, "to":to], colourSourceID: id)
     }
 }

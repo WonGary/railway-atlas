@@ -31,6 +31,15 @@ struct ContentView: View {
     #endif
     #if os(iOS)
     @State private var showPanelSettings = false
+    // A docked sidebar changes the map viewport. Refitting the same line
+    // must not dismiss the panel the user just explicitly opened.
+    @State private var openedLineID: String?
+    private var explorerPresentation: Binding<Bool> {
+        Binding(get: { showPanel }, set: { visible in
+            openedLineID = visible ? store.selection?.id : nil
+            showPanel = visible
+        })
+    }
     #endif
 
     var body: some View {
@@ -63,13 +72,16 @@ struct ContentView: View {
             .frame(minWidth: 960, minHeight: 650)
             #else
             AtlasInterface(scale: store.uiScale,sizing:store.sizing) {
-                TabletMapWorkspace(showPanel: $showPanel, showPanelSettings: $showPanelSettings)
+                TabletMapWorkspace(showPanel: explorerPresentation, showPanelSettings: $showPanelSettings)
             }
                 .onChange(of: store.selection?.id) { _, value in
+                    openedLineID = nil
                     if value != nil { showPanel = !store.isFramingLine }
                 }
                 .onChange(of: store.cameraRevision) { _, _ in
-                    if store.isFramingLine { showPanel = false }
+                    if store.isFramingLine && (openedLineID == nil || openedLineID != store.selection?.id) {
+                        showPanel = false
+                    }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .railGameDidOpenMap)) { _ in showPanel = false }
             #endif
@@ -100,6 +112,17 @@ struct ContentView: View {
         .task {
             #if targetEnvironment(simulator)
             let launch = CommandLine.arguments
+            if launch.contains("--ui-smoke"), let index = launch.firstIndex(of: "--tablet-line-check"),
+               launch.indices.contains(index + 1) {
+                let relation = launch[index + 1]
+                store.mapMode = .offline
+                guard let snapshot = try? await store.nationalMetroRepository.load(),
+                      let line = snapshot.lines.first(where: { $0.tags["atlas:osm"] == relation }),
+                      let point = line.coordinates.first else { return }
+                store.nationalMetroSnapshot = snapshot
+                store.inspectTrack(line, at: point)
+                return
+            }
             if launch.contains("--ui-smoke"), launch.contains("--compact-ride") {
                 store.mapMode = .offline
                 await store.journeyWorkspace.load()
@@ -196,6 +219,7 @@ struct ContentView: View {
 }
 
 struct MobileMapLauncher: View {
+    var selectedMark: String? = nil
     let title: String
     let open: () -> Void
     @State private var collapsed = false
@@ -226,7 +250,11 @@ struct MobileMapLauncher: View {
                 HStack(spacing: 4) {
                     Button(action: open) {
                         HStack(spacing: 10 * scale) {
-                            RailwayAtlasMark(size: (compact ? 27 : 34) * scale)
+                            if let label = selectedMark, OperatorMarks.byName[OperatorMarks.normalized(label)] != nil {
+                                OperatorGlyph(name: label, prominent: true)
+                            } else {
+                                RailwayAtlasMark(size: (compact ? 27 : 34) * scale)
+                            }
                             VStack(alignment: .leading, spacing: 3 * scale) {
                                 Text(title).atlasFont(.headline).lineLimit(1)
                                 if !compact {

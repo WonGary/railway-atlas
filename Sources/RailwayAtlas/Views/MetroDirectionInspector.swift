@@ -9,7 +9,7 @@ struct MetroDirectionInspector: View {
         let direction = entry.direction
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing:6) {
-                OperatorGlyph(name:FeatureInspectorModel.systemLabel(direction.route.tags) ?? "",prominent:true)
+                OperatorGlyph(name:FeatureInspectorModel.lineMark(for: direction.id) ?? FeatureInspectorModel.systemLabel(direction.route.tags) ?? "",prominent:true)
                 Text(direction.name).font(.headline).textSelection(.enabled)
             }
             HStack {

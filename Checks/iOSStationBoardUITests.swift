@@ -3,6 +3,42 @@ import UIKit
 
 final class StationBoardUITests: XCTestCase {
     @MainActor
+    func testTabletLineSidebar() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("iPad only") }
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for (relation, title) in [("1529762", "南京地铁2号线"), ("13200479", "南京地铁S6号线"), ("15804056", "宁滁线")] {
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-smoke", NSTemporaryDirectory()+"line-"+UUID().uuidString,
+                                   "--tablet-line-check", "relation/"+relation, "-AppleLanguages", "(zh-Hans)"]
+            app.launch()
+            let launcher = app.buttons["map-open-sidebar"].firstMatch
+            let close = app.buttons["sidebar-close"].firstMatch
+            XCTAssertTrue(launcher.waitForExistence(timeout: 60))
+            let line = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+            XCTAssertTrue(line.waitForExistence(timeout: 30))
+            XCTAssertFalse(close.exists)
+            for attempt in 1...2 {
+                tap(launcher, in: app)
+                XCTAssertTrue(close.waitForExistence(timeout: 15))
+                Thread.sleep(forTimeInterval: 1.2)
+                XCTAssertTrue(close.isHittable)
+                XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch.exists)
+                if attempt == 1 {
+                    let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                    shot.name = "sidebar-"+relation
+                    shot.lifetime = .keepAlways
+                    add(shot)
+                }
+                tap(close, in: app)
+                XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+            }
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testCompactRideAndTabletInspector() throws {
         continueAfterFailure=false
         let app=XCUIApplication()

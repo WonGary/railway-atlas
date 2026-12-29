@@ -68,7 +68,11 @@ struct MapScreen: View {
             .ignoresSafeArea()
             workspace
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    MobileMapLauncher(title: store.selection?.name ?? "探索铁道漫游", open: openExplorer)
+                    MobileMapLauncher(selectedMark: store.selection.flatMap { item in
+                        let line = store.line(withID: item.id)
+                        let model = FeatureInspectorModel(item: item, line: line, station: nil)
+                        return model.lineMark ?? model.systemName
+                    }, title: store.selection?.name ?? "探索铁道漫游", open: openExplorer)
                         // Leave MapKit's attribution accessible without shifting its camera center.
                         .padding(.bottom, store.mapMode == .apple ? 18 : 0)
                 }

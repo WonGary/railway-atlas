@@ -170,6 +170,12 @@ struct FeatureInspectorContent: View {
 
     private func heading(_ model: FeatureInspectorModel) -> some View {
         VStack(alignment: .leading, spacing: 5 * uiScale) {
+            if let label = model.lineMark {
+                HStack(spacing: 7) {
+                    OperatorGlyph(name: label, prominent: true)
+                    Text("线路 · " + label).atlasFont(.subheadline.weight(.semibold))
+                }
+            }
             if let network = model.systemName {
                 if !model.isStation, let ref = FeatureInspectorModel.nonempty(model.tags["ref"]),
                    ref.count <= 8, let colour = model.featureColor {

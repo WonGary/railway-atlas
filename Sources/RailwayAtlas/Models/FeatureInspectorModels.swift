@@ -49,6 +49,18 @@ struct FeatureInspectorModel {
         firstValue(["network:zh-Hans","network:zh","network","network:en"] + operatorKeys, in:tags)
     }
 
+    // Only the two verified directions carry the Ningchu line badge.
+    // Do not attribute a line image to the company or to the entire network.
+    static func lineMark(for relation: String?) -> String? {
+        switch relation {
+        case "relation/15804056", "relation/15804057": return "宁滁线"
+        default: return nil
+        }
+    }
+    var lineMark: String? {
+        guard !isStation else { return nil }
+        return Self.lineMark(for: item.osmReference) ?? (routes.count == 1 ? Self.lineMark(for: routes.first?.id) : nil)
+    }
     var systemName:String? {
         if let own = Self.systemLabel(tags) { return own }
         let names = Set(routes.compactMap { Self.systemLabel($0.tags) })
